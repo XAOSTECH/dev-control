@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.5.18] - 2026-11-30
+
+### Added
+- bump YOLO nano model v11n→v26n in streaming container template
+- improve installation + bridge TensorRT and ONNX - remove redundant ffmpeg headers and export compiled headers - improve ONNX version filter - add core runtime libraries to bridge TensorRT and ONNX
+
+### Fixed
+- fetch latest libnvinfer packages in streaming container template
+- bump libnvinfer packages in streaming container template
+- switch back to microsoft onnxruntime via nuget packages in streaming container template
+- switch from microsoft to intel onnxruntime in streaming container template
+- remove huggingface-hub from data-science container template
+- resolve CUDA runtime compatibility via repo-driven version matching
+- accept --exclude and --exclude=values
+
+### Changed
+- chore(templates): sync action versions from .github/workflows
+- chore(deps)(deps): bump XAOSTECH/dev-control/.github/actions/identity
+
 ## [0.5.17] - 2026-11-23 (re-release)
 
 ### Added
