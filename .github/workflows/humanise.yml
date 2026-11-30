@@ -284,7 +284,7 @@ jobs:
 
       - name: Setup bot identity
         if: steps.humanise.outputs.needs_fix == 'true'
-        uses: XAOSTECH/dev-control/.github/actions/identity@a7f2fe60d56304d3724fb6a67f7f74012aa7622d # v2.0.0
+        uses: XAOSTECH/dev-control/.github/actions/identity@824a7cebefde5f038e811c92249ada1748382bd1 # v2.0.0
         with:
           gpg-private-key: ${{ secrets['XB_GK'] }}
           gpg-passphrase: ${{ secrets['XB_GP'] }}
