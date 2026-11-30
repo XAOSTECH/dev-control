@@ -3,10 +3,280 @@
     "repository": "dev-control",
     "current_branch": "main",
     "repo_url": "https://github.com/XAOSTECH/dev-control",
-    "generated": "2026-11-13T03:38:32Z",
+    "generated": "2026-11-30T05:36:55Z",
     "max_commits": 500
   },
   "commits": [
+    {
+      "sha": "9e05700f6f4ae2c201b61f111e9aae356967fad3",
+      "short": "9e05700",
+      "parents": "5ac4167cba9b641d2bddc7c8b64891e1b33409ef",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-11-30T05:36:55Z",
+      "timestamp": 1796017015,
+      "subject": "chore: update CHANGELOG for v0.5.18",
+      "refs": "HEAD -> main, tag: v0.5.18, tag: latest, origin/main"
+    },
+    {
+      "sha": "5ac4167cba9b641d2bddc7c8b64891e1b33409ef",
+      "short": "5ac4167",
+      "parents": "9dad85c6a4405833eaacf25b803bc9180c9f3b13",
+      "author": "github-actions[bot]",
+      "email": "github-actions[bot]@users.noreply.github.com",
+      "date": "2026-11-30T03:18:37Z",
+      "timestamp": 1796008717,
+      "subject": "chore(templates): sync action versions from .github/workflows",
+      "refs": ""
+    },
+    {
+      "sha": "9dad85c6a4405833eaacf25b803bc9180c9f3b13",
+      "short": "9dad85c",
+      "parents": "824a7cebefde5f038e811c92249ada1748382bd1 ade12355f9eebf71da66d09dd66b04a786b8d1a6",
+      "author": "xaostech[bot]",
+      "email": "260314499+xaostech[bot]@users.noreply.github.com",
+      "date": "2026-11-30T03:18:29Z",
+      "timestamp": 1796008709,
+      "subject": "Merge pull request #130 from XAOSTECH:dependabot/github_actions/XAOSTECH/dev-control/dot-github/actions/identity-824a7cebefde5f038e811c92249ada1748382bd1",
+      "refs": ""
+    },
+    {
+      "sha": "ade12355f9eebf71da66d09dd66b04a786b8d1a6",
+      "short": "ade1235",
+      "parents": "824a7cebefde5f038e811c92249ada1748382bd1",
+      "author": "dependabot[bot]",
+      "email": "49699333+dependabot[bot]@users.noreply.github.com",
+      "date": "2026-11-30T03:16:18Z",
+      "timestamp": 1796008578,
+      "subject": "chore(deps)(deps): bump XAOSTECH/dev-control/.github/actions/identity",
+      "refs": ""
+    },
+    {
+      "sha": "824a7cebefde5f038e811c92249ada1748382bd1",
+      "short": "824a7ce",
+      "parents": "collapsed:167f95661300ead6c36ae110293807ee160efafb:abf1494ba37df0cb10eac31a8ed578017acaddb3",
+      "author": "xaoscience",
+      "email": "69734795+xaoscience@users.noreply.github.com",
+      "date": "2026-11-24T05:39:52Z",
+      "timestamp": 1795498792,
+      "subject": "feat(containerise): bump YOLO nano model v11n→v26n in streaming container template",
+      "refs": ""
+    },
+    {
+      "sha": "collapsed:167f95661300ead6c36ae110293807ee160efafb:abf1494ba37df0cb10eac31a8ed578017acaddb3",
+      "short": "8",
+      "parents": "d8965c3b8d3b7720abebe181d5d6d10cfc22ee2b",
+      "author": "",
+      "email": "",
+      "date": "2026-11-24T05:09:05Z",
+      "timestamp": 1795496945,
+      "subject": "8 commits",
+      "refs": "",
+      "collapsed": true,
+      "count": 8
+    },
+    {
+      "sha": "d8965c3b8d3b7720abebe181d5d6d10cfc22ee2b",
+      "short": "d8965c3",
+      "parents": "d9e81c53f5d96ce4c9c0ac88afeace131cd0aa6a 5046942c05e0d9a72266f95213f927dfcdfde88f",
+      "author": "xaostech[bot]",
+      "email": "260314499+xaostech[bot]@users.noreply.github.com",
+      "date": "2026-11-23T05:13:19Z",
+      "timestamp": 1795410799,
+      "subject": "Merge pull request #129 from XAOSTECH:fix/auto-remediate-20261123-051114",
+      "refs": ""
+    },
+    {
+      "sha": "5046942c05e0d9a72266f95213f927dfcdfde88f",
+      "short": "5046942",
+      "parents": "d9e81c53f5d96ce4c9c0ac88afeace131cd0aa6a",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-11-23T05:11:15Z",
+      "timestamp": 1795410675,
+      "subject": "fix(security): apply ShellCheck, shfmt and CodeQL remediation",
+      "refs": ""
+    },
+    {
+      "sha": "d9e81c53f5d96ce4c9c0ac88afeace131cd0aa6a",
+      "short": "d9e81c5",
+      "parents": "6352cf8644216e25ac79c85d0d9ad161e297864f",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-11-23T05:06:45Z",
+      "timestamp": 1795410405,
+      "subject": "chore: update CHANGELOG for v0.5.17 (re-release)",
+      "refs": "tag: v0.5.17"
+    },
+    {
+      "sha": "6352cf8644216e25ac79c85d0d9ad161e297864f",
+      "short": "6352cf8",
+      "parents": "4c8fa6adb29b7ecf2a9863816b0170eba3f934d7",
+      "author": "github-actions[bot]",
+      "email": "github-actions[bot]@users.noreply.github.com",
+      "date": "2026-11-23T03:19:11Z",
+      "timestamp": 1795403951,
+      "subject": "chore(templates): sync action versions from .github/workflows",
+      "refs": ""
+    },
+    {
+      "sha": "4c8fa6adb29b7ecf2a9863816b0170eba3f934d7",
+      "short": "4c8fa6a",
+      "parents": "a7f2fe60d56304d3724fb6a67f7f74012aa7622d 8b2f1041e4e7e2ff44a47d4a1a435015e30a6584",
+      "author": "xaostech[bot]",
+      "email": "260314499+xaostech[bot]@users.noreply.github.com",
+      "date": "2026-11-23T03:19:03Z",
+      "timestamp": 1795403943,
+      "subject": "Merge pull request #128 from XAOSTECH:dependabot/github_actions/XAOSTECH/dev-control/dot-github/actions/identity-a7f2fe60d56304d3724fb6a67f7f74012aa7622d",
+      "refs": ""
+    },
+    {
+      "sha": "8b2f1041e4e7e2ff44a47d4a1a435015e30a6584",
+      "short": "8b2f104",
+      "parents": "a7f2fe60d56304d3724fb6a67f7f74012aa7622d",
+      "author": "dependabot[bot]",
+      "email": "49699333+dependabot[bot]@users.noreply.github.com",
+      "date": "2026-11-23T03:17:18Z",
+      "timestamp": 1795403838,
+      "subject": "chore(deps)(deps): bump XAOSTECH/dev-control/.github/actions/identity",
+      "refs": ""
+    },
+    {
+      "sha": "a7f2fe60d56304d3724fb6a67f7f74012aa7622d",
+      "short": "a7f2fe6",
+      "parents": "collapsed:772bbe2b9b7a1e12dea300c7f552b2dc11f382aa:89dad351d4cb95848497969aa5d4b8bdac64bf23",
+      "author": "xaoscience",
+      "email": "69734795+xaoscience@users.noreply.github.com",
+      "date": "2026-11-21T02:13:26Z",
+      "timestamp": 1795227206,
+      "subject": "fix(containerise): resolve CUDA build break on Ubuntu 26.04",
+      "refs": ""
+    },
+    {
+      "sha": "collapsed:772bbe2b9b7a1e12dea300c7f552b2dc11f382aa:89dad351d4cb95848497969aa5d4b8bdac64bf23",
+      "short": "3",
+      "parents": "cdf9dcd81698b6b37d30d8ef1b920236e946feeb",
+      "author": "",
+      "email": "",
+      "date": "2026-11-21T02:07:49Z",
+      "timestamp": 1795226869,
+      "subject": "3 commits",
+      "refs": "",
+      "collapsed": true,
+      "count": 3
+    },
+    {
+      "sha": "cdf9dcd81698b6b37d30d8ef1b920236e946feeb",
+      "short": "cdf9dcd",
+      "parents": "667311edd1c9eee82f0bb9270a1cc8c88fb6258c 2a05b68fd3d92b11b605cf6603ca0cfca40f6e09",
+      "author": "xaostech[bot]",
+      "email": "260314499+xaostech[bot]@users.noreply.github.com",
+      "date": "2026-11-16T04:15:48Z",
+      "timestamp": 1794802548,
+      "subject": "Merge pull request #127 from XAOSTECH:humanise/20261116-041341",
+      "refs": ""
+    },
+    {
+      "sha": "2a05b68fd3d92b11b605cf6603ca0cfca40f6e09",
+      "short": "2a05b68",
+      "parents": "667311edd1c9eee82f0bb9270a1cc8c88fb6258c",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-11-16T04:13:41Z",
+      "timestamp": 1794802421,
+      "subject": "chore: humanise hard-wrapped comments and prose",
+      "refs": ""
+    },
+    {
+      "sha": "667311edd1c9eee82f0bb9270a1cc8c88fb6258c",
+      "short": "667311e",
+      "parents": "f5f3541df751c8eb550c74650dc776b77fee545b",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-11-16T04:13:09Z",
+      "timestamp": 1794802389,
+      "subject": "chore: update CHANGELOG for v0.5.17",
+      "refs": ""
+    },
+    {
+      "sha": "f3090b0ed85ec2325bf0e1f0d8d7896e4e56808e",
+      "short": "f3090b0",
+      "parents": "f5f3541df751c8eb550c74650dc776b77fee545b",
+      "author": "dependabot[bot]",
+      "email": "49699333+dependabot[bot]@users.noreply.github.com",
+      "date": "2026-11-16T03:17:53Z",
+      "timestamp": 1794799073,
+      "subject": "chore(deps)(deps): bump actions/github-script from 6 to 9",
+      "refs": "origin/dependabot/github_actions/actions/github-script-9"
+    },
+    {
+      "sha": "f5f3541df751c8eb550c74650dc776b77fee545b",
+      "short": "f5f3541",
+      "parents": "a02153528e15976269d6145be3e6b9cec24d95ea 94c21101b12c31c82aa6a2ca6898003bc31d2574",
+      "author": "xaostech[bot]",
+      "email": "260314499+xaostech[bot]@users.noreply.github.com",
+      "date": "2026-11-15T10:07:18Z",
+      "timestamp": 1794737238,
+      "subject": "Merge pull request #125 from XAOSTECH:humanise/20261115-100511",
+      "refs": ""
+    },
+    {
+      "sha": "94c21101b12c31c82aa6a2ca6898003bc31d2574",
+      "short": "94c2110",
+      "parents": "a02153528e15976269d6145be3e6b9cec24d95ea",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-11-15T10:05:11Z",
+      "timestamp": 1794737111,
+      "subject": "chore: humanise hard-wrapped comments and prose",
+      "refs": ""
+    },
+    {
+      "sha": "a02153528e15976269d6145be3e6b9cec24d95ea",
+      "short": "a021535",
+      "parents": "8e4b62813dbba41aa899cf6443b5c8b1b88fc8b1",
+      "author": "xaoscience",
+      "email": "69734795+xaoscience@users.noreply.github.com",
+      "date": "2026-11-13T04:14:58Z",
+      "timestamp": 1794543298,
+      "subject": "fix(codeql): skip push-triggered scan on PR merge commits",
+      "refs": ""
+    },
+    {
+      "sha": "8e4b62813dbba41aa899cf6443b5c8b1b88fc8b1",
+      "short": "8e4b628",
+      "parents": "ea69c54f8468baeede75f846d78b60b9cde31d74 ca3c9820d885e2652c41305b1cf3b188bfd4eda7",
+      "author": "xaostech[bot]",
+      "email": "260314499+xaostech[bot]@users.noreply.github.com",
+      "date": "2026-11-13T03:45:22Z",
+      "timestamp": 1794541522,
+      "subject": "Merge pull request #123 from XAOSTECH:humanise/20261113-033906",
+      "refs": ""
+    },
+    {
+      "sha": "ea69c54f8468baeede75f846d78b60b9cde31d74",
+      "short": "ea69c54",
+      "parents": "collapsed:3c430a3debe877e60b406787d862798f5874c53b:1ad1e8705e9bb159783941c3f0d7ac67ce374c28 2ce5f75e85aa990760e30747cd4a894ab9fba59f",
+      "author": "xaostech[bot]",
+      "email": "260314499+xaostech[bot]@users.noreply.github.com",
+      "date": "2026-11-13T03:45:19Z",
+      "timestamp": 1794541519,
+      "subject": "Merge pull request #124 from XAOSTECH:fix/auto-remediate-20261113-034212",
+      "refs": ""
+    },
+    {
+      "sha": "collapsed:3c430a3debe877e60b406787d862798f5874c53b:1ad1e8705e9bb159783941c3f0d7ac67ce374c28",
+      "short": "2",
+      "parents": "e7279cf9dad52512db13ffe42c9b5aed6d2bc743",
+      "author": "",
+      "email": "",
+      "date": "2026-11-13T03:43:33Z",
+      "timestamp": 1794541413,
+      "subject": "2 commits",
+      "refs": "",
+      "collapsed": true,
+      "count": 2
+    },
     {
       "sha": "2ce5f75e85aa990760e30747cd4a894ab9fba59f",
       "short": "2ce5f75",
@@ -16,7 +286,7 @@
       "date": "2026-11-13T03:42:12Z",
       "timestamp": 1794541332,
       "subject": "fix(security): apply ShellCheck, shfmt and CodeQL remediation",
-      "refs": "origin/fix/auto-remediate-20261113-034212"
+      "refs": ""
     },
     {
       "sha": "ca3c9820d885e2652c41305b1cf3b188bfd4eda7",
@@ -27,7 +297,7 @@
       "date": "2026-11-13T03:39:06Z",
       "timestamp": 1794541146,
       "subject": "chore: humanise hard-wrapped comments and prose",
-      "refs": "origin/humanise/20261113-033906"
+      "refs": ""
     },
     {
       "sha": "e7279cf9dad52512db13ffe42c9b5aed6d2bc743",
@@ -38,7 +308,7 @@
       "date": "2026-11-13T03:38:32Z",
       "timestamp": 1794541112,
       "subject": "chore: update CHANGELOG for v0.5.16",
-      "refs": "HEAD -> main, tag: v0.5.16, tag: latest, origin/main"
+      "refs": "tag: v0.5.16"
     },
     {
       "sha": "collapsed:af555b48d5734b7f53d9b805644760e153cb3415:c2ed0eaf03dd6120974e83772a9668b1c68d3056",
@@ -1225,127 +1495,11 @@
       "timestamp": 1771725676,
       "subject": "security: auto-fix CodeQL alerts",
       "refs": ""
-    },
-    {
-      "sha": "3ac9cac0a3a62b524a71f21a58f8b8237eff825a",
-      "short": "3ac9cac",
-      "parents": "collapsed:95eed723da1b9419469c1c5bd87020a6c9472fb1:22873084ea31853e1216fcf511e2c2e5a86920c7 56d40f92ff0242748fa4ed783b7a08c5bc09c9bc",
-      "author": "xaoscience",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-02-22T02:59:48+01:00",
-      "timestamp": 1771725588,
-      "subject": "Merge branch 'main' of https://github.com/XAOSTECH/dev-control",
-      "refs": ""
-    },
-    {
-      "sha": "collapsed:95eed723da1b9419469c1c5bd87020a6c9472fb1:22873084ea31853e1216fcf511e2c2e5a86920c7",
-      "short": "2",
-      "parents": "e379ba920cf5504e5d4c58d83f5df88af90122bf",
-      "author": "",
-      "email": "",
-      "date": "2026-02-22T02:59:09+01:00",
-      "timestamp": 1771725549,
-      "subject": "2 commits",
-      "refs": "",
-      "collapsed": true,
-      "count": 2
-    },
-    {
-      "sha": "56d40f92ff0242748fa4ed783b7a08c5bc09c9bc",
-      "short": "56d40f9",
-      "parents": "e379ba920cf5504e5d4c58d83f5df88af90122bf 7e35584fd7b3477de2467816c4b9d17cdfeefbce",
-      "author": "χαος",
-      "email": "262248812+xaos-bot@users.noreply.github.com",
-      "date": "2026-02-22T02:52:19+01:00",
-      "timestamp": 1771725139,
-      "subject": "Merge pull request #45 from XAOSTECH/security/autofix-1771725086",
-      "refs": ""
-    },
-    {
-      "sha": "7e35584fd7b3477de2467816c4b9d17cdfeefbce",
-      "short": "7e35584",
-      "parents": "e379ba920cf5504e5d4c58d83f5df88af90122bf",
-      "author": "xaostech-security[bot]",
-      "email": "257152626+xaostech-security[bot]@users.noreply.github.com",
-      "date": "2026-02-22T01:51:27Z",
-      "timestamp": 1771725087,
-      "subject": "security: auto-fix CodeQL alerts",
-      "refs": ""
-    },
-    {
-      "sha": "e379ba920cf5504e5d4c58d83f5df88af90122bf",
-      "short": "e379ba9",
-      "parents": "collapsed:725cf8915759244eac5787b2aea5adecc18a68f7:12eca20e88708cd53db4a8a400449af7de64bc56",
-      "author": "xaoscience",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-02-22T02:49:33+01:00",
-      "timestamp": 1771724973,
-      "subject": "fix: trim spaces from expression capture and handle git diff errors",
-      "refs": ""
-    },
-    {
-      "sha": "collapsed:725cf8915759244eac5787b2aea5adecc18a68f7:12eca20e88708cd53db4a8a400449af7de64bc56",
-      "short": "12",
-      "parents": "f66fa457d1674c7d0bd634800561bd23dd780be2",
-      "author": "",
-      "email": "",
-      "date": "2026-02-22T02:47:18+01:00",
-      "timestamp": 1771724838,
-      "subject": "12 commits",
-      "refs": "",
-      "collapsed": true,
-      "count": 12
-    },
-    {
-      "sha": "f66fa457d1674c7d0bd634800561bd23dd780be2",
-      "short": "f66fa45",
-      "parents": "b96d2790514caeacfcdb0bd598661f7d12c41ffd 96e2dd8c60d9ff3119b6a04f43e296eba494e8d2",
-      "author": "xaoscience",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-02-21T22:06:53+01:00",
-      "timestamp": 1771708013,
-      "subject": "Merge pull request #37 from XAOSTECH:security/autofix-1771640641",
-      "refs": ""
-    },
-    {
-      "sha": "b96d2790514caeacfcdb0bd598661f7d12c41ffd",
-      "short": "b96d279",
-      "parents": "collapsed:f4e8ac22cdd611dcf960d26ef0b8770524c20549:30e3798d3706dc4e449caada8c02500ee57e9e4d",
-      "author": "xaoscience",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-02-21T22:06:53+01:00",
-      "timestamp": 1771708013,
-      "subject": "fix: ensure labels exist before PR creation",
-      "refs": ""
-    },
-    {
-      "sha": "96e2dd8c60d9ff3119b6a04f43e296eba494e8d2",
-      "short": "96e2dd8",
-      "parents": "b96d2790514caeacfcdb0bd598661f7d12c41ffd",
-      "author": "xaoscience",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-02-21T22:06:53+01:00",
-      "timestamp": 1771708013,
-      "subject": "security: auto-fix CodeQL alerts",
-      "refs": ""
-    },
-    {
-      "sha": "collapsed:f4e8ac22cdd611dcf960d26ef0b8770524c20549:30e3798d3706dc4e449caada8c02500ee57e9e4d",
-      "short": "13",
-      "parents": "c002d10d1d8475f604afe564ba0fee437cf9e129",
-      "author": "",
-      "email": "",
-      "date": "2026-02-21T03:22:58+01:00",
-      "timestamp": 1771640578,
-      "subject": "13 commits",
-      "refs": "",
-      "collapsed": true,
-      "count": 13
     }
   ],
   "branches": [
     {
-      "name": "e7279cf9dad52512db13ffe42c9b5aed6d2bc743 chore: update CHANGELOG for v0.5.16",
+      "name": "9e05700f6f4ae2c201b61f111e9aae356967fad3 chore: update CHANGELOG for v0.5.18",
       "sha": "*",
       "current": false,
       "merged": false
@@ -1354,7 +1508,7 @@
   "tags": [
     {
       "name": "latest",
-      "sha": "952e8571ee74452a469ced1e5dd34287a924c36c"
+      "sha": "d3a13e8a9a2a29cde280cc2acadd6fe65e8abc70"
     },
     {
       "name": "v0.1.0",
@@ -1415,6 +1569,14 @@
     {
       "name": "v0.5.16",
       "sha": "c9be371c606ffe8d1dfd8790e369d5352e512ed1"
+    },
+    {
+      "name": "v0.5.17",
+      "sha": "cbcaa4939bcbe26f39d1c801015bb68678e80ea9"
+    },
+    {
+      "name": "v0.5.18",
+      "sha": "56c9004d5b92d35eac41d8ec6a315e71ec2035f3"
     },
     {
       "name": "v0.5.2",
