@@ -151,12 +151,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # Author and GPG-sign the sync commit as the bot, matching every other
-      # commit-creating workflow, for a unified and verified history. The push
-      # itself still uses the default GITHUB_TOKEN (no app token), so it does not
-      # re-trigger this push-driven workflow — the identity action only sets the
-      # commit author/committer and signature, which GitHub verifies against the
-      # bot's registered key regardless of which token pushed it.
+      # Author and GPG-sign the sync commit as the bot, matching every other commit-creating workflow, for a unified and verified history. The push itself still uses the default GITHUB_TOKEN (no app token), so it does not re-trigger this push-driven workflow — the identity action only sets the commit author/committer and signature, which GitHub verifies against the bot's registered key regardless of which token pushed it.
       - name: Setup bot identity
         uses: XAOSTECH/dev-control/.github/actions/identity@824a7cebefde5f038e811c92249ada1748382bd1 # v2.0.0
         with:

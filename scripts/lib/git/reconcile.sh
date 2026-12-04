@@ -2,8 +2,7 @@
 #
 # Dev-Control Shared Library: Reconcile — working-tree hygiene orchestrator.
 #
-# Brings a messy repository back to a clean, pushable state by driving the
-# existing tools in the correct order, rather than hand-fixing each symptom:
+# Brings a messy repository back to a clean, pushable state by driving the existing tools in the correct order, rather than hand-fixing each symptom:
 #
 #   1. Submodules — run module-nesting (dc-modules) to (re)generate .gitmodules
 #      for every nested repository, then register the gitlinks so an embedded
@@ -19,9 +18,7 @@
 #      tree is clean; they are kept on the stash for the user to pop.
 #
 # A preview is always shown first. With --dry-run nothing is changed: the plan
-# (including, via module-nesting's dry-run, the exact URLs each submodule would
-# receive) is printed and the flow stops. Without --dry-run the plan is shown and
-# confirmed (skipped with -y) before anything is applied.
+# (including, via module-nesting's dry-run, the exact URLs each submodule would receive) is printed and the flow stops. Without --dry-run the plan is shown and confirmed (skipped with -y) before anything is applied.
 #
 # Required from the caller (fix-history.sh):
 #   - colours.sh / print.sh sourced (print_info/print_success/print_warning/
@@ -46,8 +43,7 @@ fi
 # Directories reconcile never treats as embedded-repo clutter.
 _RECONCILE_SKIP_RE='/(\.git|node_modules|\.tmp|\.bak|\.cache|vendor|dist|build|\.venv|__pycache__)(/|$)'
 
-# Echo the paths (relative to repo root) of nested git repositories that are NOT
-# already registered as gitlinks — i.e. embedded-repo clutter to convert.
+# Echo the paths (relative to repo root) of nested git repositories that are NOT already registered as gitlinks — i.e. embedded-repo clutter to convert.
 _reconcile_embedded_repos() {
     local root="$1" gitentry dir rel
     while IFS= read -r gitentry; do
