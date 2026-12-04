@@ -54,12 +54,14 @@ source "$SCRIPT_DIR/lib/git/blossom.sh"
 source "$SCRIPT_DIR/lib/git/dedu.sh"
 source "$SCRIPT_DIR/lib/git/combine.sh"
 source "$SCRIPT_DIR/lib/git/batch-restore.sh"
+source "$SCRIPT_DIR/lib/git/reconcile.sh"
 
 # Configuration
 RANGE="HEAD=10"
 INTERACTIVE=true
 DRY_RUN=false
 FULL_FIX_MODE=false
+RECONCILE_MODE=false
 FULL_FIX_DEPTH=20
 ASSUME_YES=false
 BATCH_MODE=false
@@ -209,6 +211,12 @@ Options:
                                                          If a single commit is provided, rewrites from that commit to HEAD
   --full-fix, -ff [N]        Dedup then GPG-sign the last N commits (default 20). Prompts for N
                              unless supplied on the command line. Use -y to skip all prompts.
+  --reconcile, --tidy        Reconcile a messy working tree back to a clean, pushable state:
+                             register embedded-repo clutter as submodules (dc-modules), refresh
+                             stale dc-init templates (workflows + actions), commit those stages
+                             atomically, push, then stash any unrelated leftovers. Honours
+                             --dry-run (preview the plan, including resolved submodule URLs) and
+                             -y (skip the confirmation prompt).
   -y, --yes                  Auto-confirm all rewrite prompts (non-interactive / batch-safe).
   -b, --batch                Run the specified operation on every git repo found under the current
                              directory. Implies -y. Supported operations:
@@ -391,6 +399,10 @@ parse_args() {
                 else
                     shift
                 fi
+                ;;
+            --reconcile | --tidy)
+                RECONCILE_MODE=true
+                shift
                 ;;
             --batch | -b)
                 BATCH_MODE=true
@@ -1437,6 +1449,14 @@ main() {
             cleanup_tmp_and_backup_refs
         fi
         exit 0
+    fi
+
+    # Handle reconcile mode — working-tree hygiene (submodules + templates + stash + push).
+    # Operates on the dirty tree directly, so skip the uncommitted-changes gate.
+    if [[ "$RECONCILE_MODE" == "true" ]]; then
+        check_git_repo true
+        reconcile_working_tree
+        exit $?
     fi
 
     # Normalise RANGE syntax EARLY: support 'HEAD=all' and 'HEAD=N' forms

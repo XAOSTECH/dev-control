@@ -155,6 +155,7 @@ ${BOLD}EXAMPLES${NC}
   dc repo                   Create GitHub repo from current folder
   dc pr                     Create pull request
   dc fix --range HEAD=5     Fix last 5 commits
+  dc fix --reconcile        Reconcile a messy tree (submodules + templates, commit + push)
   dc licences --deep        Audit licences including submodules
   dc aliases                Install bash aliases
 
