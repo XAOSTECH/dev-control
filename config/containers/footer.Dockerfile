@@ -84,3 +84,7 @@ LABEL dev-control.category="${CATEGORY}" \
 USER ${CATEGORY}
 
 WORKDIR /workspaces
+
+# Copy the agent binaries directly from your local dev-agent image
+COPY --from=localhost/dev-agent:latest /usr/local/bin/agent /usr/local/bin/agent
+COPY --from=localhost/dev-agent:latest /usr/local/bin/mcp_server.sh /usr/local/bin/mcp_server.sh
