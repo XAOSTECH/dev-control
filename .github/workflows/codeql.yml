@@ -29,7 +29,9 @@ jobs:
   detect:
     name: Detect languages
     # Skip push-triggered runs for PR merge commits — the PR scan already covered them
-    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Merge pull request')
+    if: >-
+      github.event_name != 'push'
+      || !startsWith(github.event.head_commit.message, 'Merge pull request')
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.detect.outputs.matrix }}
@@ -143,8 +145,11 @@ jobs:
   sync-templates:
     name: Sync action versions to templates
     runs-on: ubuntu-latest
-    # Only on push to default branch — keeps templates in sync after dependabot merges
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push'
+          && (github.ref == 'refs/heads/main'
+              || github.ref == 'refs/heads/master'))
     permissions:
       contents: write
     steps:
