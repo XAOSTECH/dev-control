@@ -263,14 +263,23 @@ find_git_repos_for_parent() {
 
     # If this is a git repo, add it as a submodule
     if is_git_repo "$current_dir"; then
-        local rel_path name url
+        local rel_path name url url_source
         rel_path=$(get_relative_path "$parent_repo" "$current_dir")
         name=$(get_submodule_name "$current_dir")
         url=$(get_remote_url "$current_dir")
 
-        # If no remote URL, use relative path from root
-        if [[ -z "$url" ]]; then
+        # Prefer the configured remote origin; fall back to a path relative to the root
+        if [[ -n "$url" ]]; then
+            url_source="remote origin"
+        else
             url=$(get_relative_path "$root_dir" "$current_dir")
+            url_source="local path (no remote configured)"
+        fi
+
+        # Surface the exact entry recorded so dry-runs (and DEBUG runs) reveal which
+        # URL is written for each module and whether it came from a remote or a local path.
+        if [[ "$DRY_RUN" == "true" || "${DEBUG:-false}" == "true" ]]; then
+            print_info "    + submodule '${name}': path = ${rel_path}  ->  url = ${url}  [${url_source}]"
         fi
 
         content_ref+="[submodule \"$name\"]"$'\n'
@@ -281,7 +290,7 @@ find_git_repos_for_parent() {
         # Increment the caller's counter without triggering 'set -e' when the previous value is 0 (using arithmetic expansion with direct assignment)
         count_ref=$((count_ref + 1))
         print_debug "count_ref now: ${count_ref} (parent_repo=${parent_repo}, current_dir=${current_dir})"
-        print_debug "Added submodule: name=${name} rel_path=${rel_path} url=${url}"
+        print_debug "Added submodule: name=${name} rel_path=${rel_path} url=${url} source=${url_source}"
         print_debug "Returning from find_git_repos_for_parent: parent=${parent_repo} current=${current_dir}"
         # Don't recurse into this git repo (it has its own submodules)
         return
@@ -324,14 +333,29 @@ write_gitmodules() {
     print_debug "First line of content: $(printf '%s' "$content" | sed -n '1p')"
 
     if [[ "$DRY_RUN" == "true" ]]; then
-        local line_count
+        local line_count action proposed_tmp
         line_count=$(printf '%s' "$content" | wc -l)
-        print_info "DRY-RUN: Would write .gitmodules (${line_count} lines) to $gitmodules_path for repo $(basename "$repo_dir")"
-        if [[ "${DEBUG:-false}" == "true" ]]; then
-            echo -e "DRY-RUN: .gitmodules content preview (first 120 lines):"
-            printf '%s
-' "$content" | sed -n '1,120p'
+        [[ -f "$gitmodules_path" ]] && action="update" || action="create"
+        print_info "DRY-RUN: Would ${action} .gitmodules (${line_count} lines) at $gitmodules_path for repo $(basename "$repo_dir")"
+
+        # Render exactly what a live run would write, so the preview is faithful.
+        proposed_tmp=$(mktemp)
+        echo -e "$content" >"$proposed_tmp"
+        echo -e "${CYAN}---------- .gitmodules (would be written) ----------${NC}"
+        cat "$proposed_tmp"
+        echo -e "${CYAN}----------------------------------------------------${NC}"
+
+        # When replacing an existing file, show the precise change so nothing is hidden.
+        if [[ "$action" == "update" ]]; then
+            if diff -q "$gitmodules_path" "$proposed_tmp" >/dev/null 2>&1; then
+                print_info "DRY-RUN: existing .gitmodules already matches the proposed content - no change"
+            else
+                echo -e "${CYAN}---------- .gitmodules (diff: current -> proposed) ----------${NC}"
+                diff -u "$gitmodules_path" "$proposed_tmp" || true
+                echo -e "${CYAN}------------------------------------------------------------${NC}"
+            fi
         fi
+        rm -f "$proposed_tmp"
     else
         echo -e "$content" >"$gitmodules_path"
         # Use a simple, unescaped basename expansion to avoid embedding stray quote characters
