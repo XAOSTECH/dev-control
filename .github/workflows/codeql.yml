@@ -165,7 +165,7 @@ jobs:
           user-token: ${{ secrets['XB_UT'] }}
           bot-name: ${{ vars.BOT_NAME || 'xaos-bot' }}
 
-      - name: Sync action versions from .github/workflows to workflows-templates
+      - name: Sync action versions in both workflow directions
         run: |
           set -euo pipefail
           changed=()
@@ -173,26 +173,41 @@ jobs:
             filename=$(basename "$template")
             live=".github/workflows/$filename"
             [[ -f "$live" ]] || continue
+
+            cp "$live" "$live.bak"
             cp "$template" "$template.bak"
-            while IFS= read -r line; do
-              if [[ "$line" =~ ^[[:space:]]*uses:[[:space:]]*(([^@[:space:]]+)@([^[:space:]#]+)) ]]; then
-                full="${BASH_REMATCH[1]}"
-                action="${BASH_REMATCH[2]}"
-                sed -i "s|uses: ${action}@[^[:space:]#]*|uses: ${full}|g" "$template"
-              fi
-            done < "$live"
-            if ! diff -q "$template.bak" "$template" > /dev/null 2>&1; then
-              changed+=("$template")
-              diff "$template.bak" "$template" || true
+            declare -A highest=()
+            for file in "$live" "$template"; do
+              while IFS= read -r line; do
+                if [[ "$line" =~ ^[[:space:]]*uses:[[:space:]]*([^@[:space:]]+)@v([0-9]+)([[:space:]#]|$) ]]; then
+                  action="${BASH_REMATCH[1]}"
+                  version="${BASH_REMATCH[2]}"
+                  if [[ -z "${highest[$action]:-}" ]] || (( 10#${highest[$action]} < 10#$version)); then
+                    highest["$action"]="$version"
+                  fi
+                fi
+              done < "$file"
+            done
+
+            for action in "${!highest[@]}"; do
+              version="${highest[$action]}"
+              sed -i "s|uses: ${action}@[^[:space:]#]*|uses: ${action}@v${version}|g" "$live" "$template"
+            done
+
+            if ! diff -q "$live.bak" "$live" >/dev/null 2>&1 || \
+               ! diff -q "$template.bak" "$template" >/dev/null 2>&1; then
+              changed+=("$live" "$template")
+              diff -u "$live.bak" "$live" || true
+              diff -u "$template.bak" "$template" || true
             fi
-            rm "$template.bak"
+            rm "$live.bak" "$template.bak"
           done < <(find workflows-templates -name '*.yml' -type f | sort)
           if [[ ${#changed[@]} -eq 0 ]]; then
-            echo "Templates already in sync" >> "$GITHUB_STEP_SUMMARY"
+            echo "Live workflows and templates already in sync" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          echo "Updated ${#changed[@]} template(s):" >> "$GITHUB_STEP_SUMMARY"
-          printf '  - %s\n' "${changed[@]}" >> "$GITHUB_STEP_SUMMARY"
-          git add workflows-templates/
-          git commit -m "chore(templates): sync action versions from .github/workflows"
+          echo "Updated ${#changed[@]} workflow file(s):" >> "$GITHUB_STEP_SUMMARY"
+          printf '  - %s\n' "${changed[@]}" | sort -u >> "$GITHUB_STEP_SUMMARY"
+          git add .github/workflows/ workflows-templates/
+          git commit -m "chore(workflows): sync action versions bidirectionally"
           git push
