@@ -33,17 +33,24 @@ fi
 # GPG KEY GENERATION
 # ============================================================================
 
-# Generate GPG key for GitHub Actions bot from config file
+# Generate GPG key for the repository bot from a profile
 # Usage: generate_bot_gpg_key [config_file]
 # Args:
-#   config_file: Path to YAML config (default: config/profiles/github_actions[bot]_gpg.yml)
+#   config_file: Path to YAML config (default: config/profiles/xaos-bot[bot]_gpg.yml)
 # Returns:
 #   0 on success, 1 on error
 # Outputs:
 #   GPG_KEY_ID environment variable set to the generated key ID
 #   GPG_PASSPHRASE environment variable set to the passphrase
 generate_bot_gpg_key() {
-    local config_file="${1:-config/profiles/github_actions[bot]_gpg.yml}"
+    local dev_control_dir="${DEV_CONTROL_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+    local default_profile="$dev_control_dir/config/profiles/xaos-bot[bot]_gpg.yml"
+    [[ -f "$default_profile" ]] || default_profile="$dev_control_dir/config/profiles/github_actions[bot]_gpg.yml"
+    local config_file="${1:-$default_profile}"
+
+    if [[ "$config_file" != /* && -f "$dev_control_dir/$config_file" ]]; then
+        config_file="$dev_control_dir/$config_file"
+    fi
 
     if [[ ! -f "$config_file" ]]; then
         print_error "Config file not found: $config_file"
@@ -56,9 +63,22 @@ generate_bot_gpg_key() {
     local key_type key_length name_real name_email expire_date
     key_type=$(grep "^Key-Type:" "$config_file" | awk '{print $2}')
     key_length=$(grep "^Key-Length:" "$config_file" | awk '{print $2}')
-    name_real=$(grep "^Name-Real:" "$config_file" | sed 's/^Name-Real: //')
-    name_email=$(grep "^Name-Email:" "$config_file" | awk '{print $2}')
     expire_date=$(grep "^Expire-Date:" "$config_file" | awk '{print $2}')
+
+    # Identity comes from repoVars.env, never from a profile's legacy
+    # github-actions UID or BOT_ID placeholder. A profile supplies only the
+    # key algorithm and expiry settings.
+    local repovars="$dev_control_dir/config/profiles/repoVars.env"
+    if [[ -f "$repovars" ]]; then
+        # shellcheck source=/dev/null
+        source "$repovars"
+    fi
+    name_real="${BOT_NAME:-$(grep "^Name-Real:" "$config_file" | sed 's/^Name-Real: //')}"
+    name_email="${BOT_EMAIL:-$(grep "^Name-Email:" "$config_file" | awk '{print $2}')}"
+    if [[ -z "$name_real" || -z "$name_email" ]]; then
+        print_error "Bot identity unresolved — set BOT_NAME and BOT_EMAIL in repoVars.env"
+        return 1
+    fi
 
     # Generate secure passphrase (in memory only, never saved to file)
     local passphrase
@@ -215,6 +235,14 @@ add_gpg_secrets_to_repo() {
     local key_id="$1"
     local passphrase="$2"
     local repo="${3:-}"
+    local dev_control_dir="${DEV_CONTROL_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+    local repovars="$dev_control_dir/config/profiles/repoVars.env"
+    if [[ -f "$repovars" ]]; then
+        # shellcheck source=/dev/null
+        source "$repovars"
+    fi
+    local private_key_secret="${GPG_PRIVATE_KEY_SECRET:-GPG_PRIVATE_KEY}"
+    local passphrase_secret="${GPG_PASSPHRASE_SECRET:-GPG_PASSPHRASE}"
 
     if [[ -z "$key_id" || -z "$passphrase" ]]; then
         print_error "Key ID and passphrase required"
@@ -253,16 +281,16 @@ add_gpg_secrets_to_repo() {
     fi
 
     # Add secrets using gh CLI
-    print_info "Adding GPG_PRIVATE_KEY secret..."
-    if ! gh secret set GPG_PRIVATE_KEY --repo "$repo" <"$temp_key"; then
-        print_error "Failed to add GPG_PRIVATE_KEY secret"
+    print_info "Adding $private_key_secret secret..."
+    if ! gh secret set "$private_key_secret" --repo "$repo" <"$temp_key"; then
+        print_error "Failed to add $private_key_secret secret"
         rm -f "$temp_key"
         return 1
     fi
 
-    print_info "Adding GPG_PASSPHRASE secret..."
-    if ! echo "$passphrase" | gh secret set GPG_PASSPHRASE --repo "$repo"; then
-        print_error "Failed to add GPG_PASSPHRASE secret"
+    print_info "Adding $passphrase_secret secret..."
+    if ! echo "$passphrase" | gh secret set "$passphrase_secret" --repo "$repo"; then
+        print_error "Failed to add $passphrase_secret secret"
         rm -f "$temp_key"
         return 1
     fi
@@ -274,12 +302,12 @@ add_gpg_secrets_to_repo() {
 
     # Get actual secret sizes for verification
     local key_size passphrase_size
-    key_size=$(gh secret list --repo "$repo" --json name,updatedAt | jq -r '.[] | select(.name=="GPG_PRIVATE_KEY") | .updatedAt' | wc -c)
+    key_size=$(gh secret list --repo "$repo" --json name,updatedAt | jq -r ".[] | select(.name==\"$private_key_secret\") | .updatedAt" | wc -c)
     passphrase_size=${#passphrase}
 
     print_info "Secrets added:"
-    print_info "  - GPG_PRIVATE_KEY (exported successfully)"
-    print_info "  - GPG_PASSPHRASE ($passphrase_size chars)"
+    print_info "  - $private_key_secret (exported successfully)"
+    print_info "  - $passphrase_secret ($passphrase_size chars)"
 
     return 0
 }
@@ -291,10 +319,13 @@ add_gpg_secrets_to_repo() {
 # Complete workflow: Generate GPG key and add to GitHub repo
 # Usage: setup_bot_gpg_for_repo [config_file] [repo]
 # Args:
-#   config_file: Path to GPG config YAML (optional)
+#   config_file: Path to GPG profile YAML (optional)
 #   repo: GitHub repo (optional, auto-detected from git remote)
 setup_bot_gpg_for_repo() {
-    local config_file="${1:-config/profiles/github_actions[bot]_gpg.yml}"
+    local dev_control_dir="${DEV_CONTROL_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+    local default_profile="$dev_control_dir/config/profiles/xaos-bot[bot]_gpg.yml"
+    [[ -f "$default_profile" ]] || default_profile="$dev_control_dir/config/profiles/github_actions[bot]_gpg.yml"
+    local config_file="${1:-$default_profile}"
     local repo="${2:-}"
 
     print_info "🔐 Setting up GPG bot key for GitHub Actions"
@@ -316,8 +347,13 @@ setup_bot_gpg_for_repo() {
 
     echo ""
     print_warning "This will add the following secrets to $repo_display:"
-    echo "  - GPG_PRIVATE_KEY (private key)"
-    echo "  - GPG_PASSPHRASE (passphrase)"
+    local repovars="$dev_control_dir/config/profiles/repoVars.env"
+    if [[ -f "$repovars" ]]; then
+        # shellcheck source=/dev/null
+        source "$repovars"
+    fi
+    echo "  - ${GPG_PRIVATE_KEY_SECRET:-GPG_PRIVATE_KEY} (private key)"
+    echo "  - ${GPG_PASSPHRASE_SECRET:-GPG_PASSPHRASE} (passphrase)"
     echo ""
     read -rp "Continue? [y/N]: " confirm
 
@@ -337,7 +373,7 @@ setup_bot_gpg_for_repo() {
     print_info "Next steps:"
     print_info "  1. Your release workflow will now sign tags automatically"
     print_info "  2. Run a release: gh workflow run release.yml -f version=X.Y.Z"
-    print_info "  3. Tags will be signed with: github_actions[bot] <actions@github.com>"
+    print_info "  3. Tags will be signed with: ${BOT_NAME:-xaos-bot} <${BOT_EMAIL:-262248812+xaos-bot@users.noreply.github.com}>"
     echo ""
     print_info "Key details:"
     print_info "  Expires: $(grep "^Expire-Date:" "$config_file" | awk '{print $2}')"
