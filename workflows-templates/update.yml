@@ -225,8 +225,7 @@ jobs:
             local label="$3"
             local run_id=""
 
-            # Workflow dispatch registration can take over a minute. Use a
-            # deliberate 15-second refresh, for up to 6 minutes, not a fast 3-second poll.
+            # Workflow dispatch registration can take over a minute. Use a deliberate 15-second refresh, for up to 6 minutes, not a fast 3-second poll.
             for _i in $(seq 1 24); do
               sleep 15
               run_id=$(gh run list --workflow "$workflow" --limit 10 \
