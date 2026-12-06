@@ -333,6 +333,15 @@ jobs:
           fi
 
           echo "security_ready=$security_ready" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout post-security state
+        if: steps.security_gate.outputs.security_ready == 'true' && github.event.inputs.dry_run != 'true'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          token: ${{ steps.app_token.outputs.token }}
+
       - name: Check for release trigger
         id: check_release
         if: ${{ github.event.inputs.check_release != 'false' }}
