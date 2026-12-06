@@ -48,9 +48,6 @@ permissions:
   contents: write
   pull-requests: write
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 # One humanise run per ref at a time so overlapping runs cannot race.
 concurrency:
   group: humanise-${{ github.ref }}

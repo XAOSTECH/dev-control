@@ -17,9 +17,6 @@ permissions:
   checks: read
   actions: read
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 jobs:
   validate:
     name: Validate PR eligibility

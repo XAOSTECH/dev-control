@@ -35,9 +35,6 @@ concurrency:
   group: auto-remediate-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 jobs:
   remediate:
     name: Collect findings and apply fixes

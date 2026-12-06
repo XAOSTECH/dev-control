@@ -50,9 +50,6 @@ concurrency:
   group: keygen-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 jobs:
   rotate:
     name: Rotate Bot GPG Key

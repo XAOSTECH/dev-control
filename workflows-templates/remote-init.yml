@@ -52,9 +52,6 @@ permissions:
   contents: write
   pull-requests: write
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 jobs:
   init-templates:
     uses: xaoscience/dev-control/.github/workflows/central-loader.yml@main
