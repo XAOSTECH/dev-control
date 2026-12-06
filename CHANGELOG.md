@@ -9,6 +9,10 @@
 - plug agent files into shared footer
 
 ### Fixed
+- pass workflow run URL through environment
+- remove fixed API delay and fix code injection
+- wait for maintenance patches before release
+- remove forced JavaScript Node24 override
 - refresh main after security gate
 - wait for CodeQL API ingestion on dispatch
 - gate releases and updates on security scans
