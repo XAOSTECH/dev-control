@@ -116,7 +116,7 @@ reconcile_working_tree() {
             echo -e "     ${CYAN}•${NC} $rel"
         done
         print_info "   Resolved .gitmodules URLs (dc-modules dry-run):"
-        bash "$SCRIPT_DIR/module-nesting.sh" "$root" --dry-run <<< "y" 2>/dev/null \
+        bash "$SCRIPT_DIR/module-nesting.sh" "$root" --dry-run <<<"y" 2>/dev/null \
             | grep -E '\+ submodule|Would (create|update) \.gitmodules' \
             | sed 's/^/     /' || true
     else
@@ -149,8 +149,8 @@ reconcile_working_tree() {
     if [[ ${#embedded[@]} -gt 0 ]]; then
         echo ""
         print_step "Stage 1 — registering submodules"
-        bash "$SCRIPT_DIR/module-nesting.sh" "$root" <<< "y" || \
-            print_warning "dc-modules reported an issue; continuing with gitlink registration."
+        bash "$SCRIPT_DIR/module-nesting.sh" "$root" <<<"y" \
+            || print_warning "dc-modules reported an issue; continuing with gitlink registration."
         local rel
         for rel in "${embedded[@]}"; do
             print_info "Registering gitlink: $rel"
