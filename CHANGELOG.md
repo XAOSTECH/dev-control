@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.5.19] - 2026-12-06
+
+### Added
+- add workflow-run URLs and PR/run trailers to its commits
+- add working-tree reconcile flow for dc fix --reconcile
+- reveal resolved module URLs and .gitmodules diff in dry-run
+- plug agent files into shared footer
+
+### Fixed
+- guard automerge by PR author
+- make bot guards repository-agnostic
+- align legacy bot identity with repoVars
+- rebase automated PRs without merge commits
+- remove duplicate dependency commit scopes
+- sync action versions bidirectionally
+- format workflow expressions and enable manual template sync
+- attribute sync-templates commit to signed bot identity
+
+### Changed
+- chore: humanise hard-wrapped comments and prose
+
 ## [0.5.18] - 2026-11-30
 
 ### Added
