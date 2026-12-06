@@ -331,6 +331,8 @@ jobs:
       
       - name: Direct commit
         if: ${{ !inputs.create_pr }}
+        env:
+          WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -341,6 +343,6 @@ jobs:
             echo "No changes to commit"
           else
             git commit -m "docs: initialise repository templates via Dev-Control" \
-              -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              -m "Workflow run: $WORKFLOW_RUN_URL"
             git push
           fi
