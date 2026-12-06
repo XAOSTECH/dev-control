@@ -65,9 +65,7 @@ generate_bot_gpg_key() {
     key_length=$(grep "^Key-Length:" "$config_file" | awk '{print $2}')
     expire_date=$(grep "^Expire-Date:" "$config_file" | awk '{print $2}')
 
-    # Identity comes from repoVars.env, never from a profile's legacy
-    # github-actions UID or BOT_ID placeholder. A profile supplies only the
-    # key algorithm and expiry settings.
+    # Identity comes from repoVars.env, never from a profile's legacy github-actions UID or BOT_ID placeholder. A profile supplies only the key algorithm and expiry settings.
     local repovars="$dev_control_dir/config/profiles/repoVars.env"
     if [[ -f "$repovars" ]]; then
         # shellcheck source=/dev/null
