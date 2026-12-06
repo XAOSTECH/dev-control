@@ -145,7 +145,8 @@ jobs:
               prNumbers = [context.payload.pull_request.number];
             }
             
-            const isXaosBot = (login) => /^(?:xaostech\[bot\]|xaos-tech)$/i.test(login || '');
+            const isBotAuthor = (login) =>
+              login === '{{BOT_APP_LOGIN}}' || login === '{{BOT_SYSTEM_LOGIN}}';
 
             if (prNumbers.length === 0) {
               core.info('No PR numbers found, scanning open PRs with automerge label or xaos[bot] author.');
@@ -179,11 +180,16 @@ jobs:
                 const pr = prRes.data;
                 const author = pr.user && pr.user.login;
                 const labels = (pr.labels || []).map(l => l.name);
-                const isDependabot = /^(?:dependabot\[bot\]|app\/dependabot)$/i.test(author || '');
+                const isDependabot = author === 'dependabot[bot]';
+                const isRepoOwner = author === owner;
+                const isCloudflare = author === 'cloudflare-workers-and-pages[bot]';
+                const isPages = author === 'github-pages[bot]' || author === 'github-pages-deploy-action[bot]';
+                const isGitHubActions = author === 'github-actions[bot]';
                 const isLabel = labels.includes('automerge');
-                const isTrustedAuthor = isDependabot;
+                const isTrustedAuthor =
+                  isDependabot || isRepoOwner || isCloudflare || isPages || isGitHubActions;
 
-                if (isXaosBot(author)) {
+                if (isBotAuthor(author)) {
                   validPRs.push(prNum);
                   core.info(`PR #${prNum} auto-approved (xaos bot author: ${author})`);
                 } else if (isLabel && isTrustedAuthor) {
@@ -239,7 +245,14 @@ jobs:
               return;
             }
             const author = pr.data.user && pr.data.user.login;
-            const automated = /^(?:dependabot\[bot\]|app\/dependabot|xaostech\[bot\]|xaos-tech)$/i.test(author || '');
+            const automated =
+              author === 'dependabot[bot]' ||
+              author === '{{BOT_APP_LOGIN}}' ||
+              author === '{{BOT_SYSTEM_LOGIN}}' ||
+              author === 'github-actions[bot]' ||
+              author === 'github-pages[bot]' ||
+              author === 'github-pages-deploy-action[bot]' ||
+              author === 'cloudflare-workers-and-pages[bot]';
             if (automated) {
               await github.rest.pulls.merge({
                 owner,
@@ -276,7 +289,14 @@ jobs:
               if (!Number.isInteger(prNumber)) continue;
               const pr = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
               const author = pr.data.user && pr.data.user.login;
-              const automated = /^(?:dependabot\[bot\]|app\/dependabot|xaostech\[bot\]|xaos-tech)$/i.test(author || '');
+              const automated =
+                author === 'dependabot[bot]' ||
+                author === '{{BOT_APP_LOGIN}}' ||
+                author === '{{BOT_SYSTEM_LOGIN}}' ||
+                author === 'github-actions[bot]' ||
+                author === 'github-pages[bot]' ||
+                author === 'github-pages-deploy-action[bot]' ||
+                author === 'cloudflare-workers-and-pages[bot]';
               if (automated) {
                 await github.rest.pulls.merge({
                   owner,

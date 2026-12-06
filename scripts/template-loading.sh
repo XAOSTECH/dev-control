@@ -489,6 +489,18 @@ get_repo_info() {
             BOT_EMAIL="$cached_bot_email"
         fi
 
+        local cached_bot_app_login
+        cached_bot_app_login=$(git config --local dc-init.bot-app-login 2>/dev/null || echo "")
+        if [[ -n "$cached_bot_app_login" ]]; then
+            BOT_APP_LOGIN="$cached_bot_app_login"
+        fi
+
+        local cached_bot_system_login
+        cached_bot_system_login=$(git config --local dc-init.bot-system-login 2>/dev/null || echo "")
+        if [[ -n "$cached_bot_system_login" ]]; then
+            BOT_SYSTEM_LOGIN="$cached_bot_system_login"
+        fi
+
         local cached_bot_app_id_secret
         cached_bot_app_id_secret=$(git config --local dc-init.bot-app-id-secret 2>/dev/null || echo "")
         if [[ -n "$cached_bot_app_id_secret" ]]; then
@@ -783,6 +795,20 @@ collect_project_info() {
         fi
     fi
 
+    if [[ -n "${BOT_APP_LOGIN:-}" ]]; then
+        read -rp "Bot GitHub App login [${BOT_APP_LOGIN}]: " input
+        BOT_APP_LOGIN="${input:-$BOT_APP_LOGIN}"
+    else
+        read -rp "Bot GitHub App login (optional, e.g. my-app[bot]): " BOT_APP_LOGIN
+    fi
+
+    if [[ -n "${BOT_SYSTEM_LOGIN:-}" ]]; then
+        read -rp "Bot system account login [${BOT_SYSTEM_LOGIN}]: " input
+        BOT_SYSTEM_LOGIN="${input:-$BOT_SYSTEM_LOGIN}"
+    else
+        read -rp "Bot system account login (optional, e.g. my-system-account): " BOT_SYSTEM_LOGIN
+    fi
+
     if [[ -n "${BOT_CLIENT_ID_SECRET:-$BOT_APP_ID_SECRET}" ]]; then
         local _cid_default="${BOT_CLIENT_ID_SECRET:-$BOT_APP_ID_SECRET}"
         read -rp "Bot client-id [$_cid_default]: " input
@@ -862,6 +888,8 @@ process_template() {
         -e "s|{{CURRENT_YEAR}}|$CURRENT_YEAR|g" \
         -e "s|{{BOT_NAME}}|${BOT_NAME:-}|g" \
         -e "s|{{BOT_EMAIL}}|${BOT_EMAIL:-}|g" \
+        -e "s|{{BOT_APP_LOGIN}}|${BOT_APP_LOGIN:-${BOT_NAME:+${BOT_NAME}[bot]}}|g" \
+        -e "s|{{BOT_SYSTEM_LOGIN}}|${BOT_SYSTEM_LOGIN:-}|g" \
         -e "s|{{BOT_APP_ID_SECRET}}|${BOT_APP_ID_SECRET:-}|g" \
         -e "s|{{BOT_CLIENT_ID_SECRET}}|${BOT_CLIENT_ID_SECRET:-${BOT_APP_ID_SECRET}}|g" \
         -e "s|{{BOT_PRIVATE_KEY_SECRET}}|${BOT_PRIVATE_KEY_SECRET:-}|g" \
@@ -2027,6 +2055,8 @@ save_project_metadata() {
         [[ -n "$WEBSITE_URL" ]] && git config --local dc-init.website-url "$WEBSITE_URL" 2>/dev/null || true
         [[ -n "$BOT_NAME" ]] && git config --local dc-init.bot-name "$BOT_NAME" 2>/dev/null || true
         [[ -n "$BOT_EMAIL" ]] && git config --local dc-init.bot-email "$BOT_EMAIL" 2>/dev/null || true
+        [[ -n "$BOT_APP_LOGIN" ]] && git config --local dc-init.bot-app-login "$BOT_APP_LOGIN" 2>/dev/null || true
+        [[ -n "$BOT_SYSTEM_LOGIN" ]] && git config --local dc-init.bot-system-login "$BOT_SYSTEM_LOGIN" 2>/dev/null || true
         [[ -n "$BOT_APP_ID_SECRET" ]] && git config --local dc-init.bot-app-id-secret "$BOT_APP_ID_SECRET" 2>/dev/null || true
         [[ -n "$BOT_PRIVATE_KEY_SECRET" ]] && git config --local dc-init.bot-private-key-secret "$BOT_PRIVATE_KEY_SECRET" 2>/dev/null || true
         [[ -n "$GPG_PRIVATE_KEY_SECRET" ]] && git config --local dc-init.gpg-private-key-secret "$GPG_PRIVATE_KEY_SECRET" 2>/dev/null || true

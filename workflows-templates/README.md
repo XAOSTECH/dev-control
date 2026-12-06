@@ -31,6 +31,8 @@ This README is for maintainers editing templates in this repo. It is not copied 
 `{{SECURITY_APP_ID_SECRET}}`, `{{SECURITY_PRIVATE_KEY_SECRET}}`.
 - Needs identity signing inputs (templates using the identity action):
 `{{GPG_PRIVATE_KEY_SECRET}}`, `{{GPG_PASSPHRASE_SECRET}}`, `{{USER_TOKEN_SECRET}}`, and `vars.BOT_NAME`.
+- Bot-guard templates use exact bot login values from `repoVars.env`:
+  `{{BOT_APP_LOGIN}}` and `{{BOT_SYSTEM_LOGIN}}`. If `BOT_APP_LOGIN` is unset, `dc init` derives `<BOT_NAME>[bot]`; `BOT_SYSTEM_LOGIN` remains optional.
 - `codeql.yml` and `security-autofix.yml` require Code Scanning/Advanced Security features to be enabled.
 - `security-autofix.yml` currently expects `secrets.XSS_AI` and `secrets.XSS_PK` as its app credentials.
 - `automerge.yml` depends on `validate-pr.yml` and uses local action path `./.github/actions/identity` in generated repos.
