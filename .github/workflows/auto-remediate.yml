@@ -109,7 +109,6 @@ jobs:
           bot-name: ${{ vars.BOT_NAME || 'xaos-bot' }}
 
       - name: Wait for API ingestion
-        if: github.event_name == 'workflow_run'
         run: sleep 90
 
       - name: Install tools

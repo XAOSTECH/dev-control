@@ -71,6 +71,9 @@ jobs:
           user-token: ${{ secrets['{{USER_TOKEN_SECRET}}'] }}
           bot-name: ${{ vars.BOT_NAME || '{{BOT_NAME}}' }}
 
+      - name: Wait for API ingestion
+        run: sleep 90
+
       - name: Install tools
         run: |
           sudo apt-get update
