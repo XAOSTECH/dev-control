@@ -206,11 +206,11 @@ jobs:
             --base main \
             --head "$BRANCH" \
             --title "Auto-Remediation: Security and Lint Fixes" \
-            --body-file /tmp/pr_body.md)
+            --body-file /tmp/pr_body.md \
+            --label "security,automated,automerge")
           PR_NUMBER=${PR_URL##*/}
           git commit --amend --no-edit --trailer "PR: #$PR_NUMBER"
           git push origin "$BRANCH" --force-with-lease
-            --label "security,automated,automerge"
 
       - name: Open tracking issue when nothing could be patched
         if: steps.changes.outputs.has_changes == 'false' && steps.alerts.outputs.count > 0
