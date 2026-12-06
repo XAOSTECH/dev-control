@@ -142,7 +142,7 @@ jobs:
               prNumbers = [context.payload.pull_request.number];
             }
             
-            const isXaosBot = (login) => /xaos.*\[bot\]/i.test(login);
+            const isXaosBot = (login) => /^(?:xaostech\[bot\]|xaos-tech)$/i.test(login || '');
 
             if (prNumbers.length === 0) {
               core.info('No PR numbers found, scanning open PRs with automerge label or xaos[bot] author.');
@@ -176,15 +176,11 @@ jobs:
                 const pr = prRes.data;
                 const author = pr.user && pr.user.login;
                 const labels = (pr.labels || []).map(l => l.name);
-                const isDependabot = author === 'dependabot[bot]';
-                const isRepoOwner = author === owner;
-                const isCloudflare = author === 'cloudflare-workers-and-pages[bot]';
-                const isPages = author === 'github-pages[bot]' || author === 'github-pages-deploy-action[bot]';
-                const isGitHubActions = author === 'github-actions[bot]';
+                    const isDependabot = /^(?:dependabot\[bot\]|app\/dependabot)$/i.test(author || '');
                 const isLabel = labels.includes('automerge');
-                const isTrustedAuthor = isDependabot || isRepoOwner || isCloudflare || isPages || isGitHubActions;
+                    const isTrustedAuthor = isDependabot;
 
-                if (isXaosBot(author)) {
+                    if (isXaosBot(author)) {
                   validPRs.push(prNum);
                   core.info(`PR #${prNum} auto-approved (xaos bot author: ${author})`);
                 } else if (isLabel && isTrustedAuthor) {
@@ -239,16 +235,29 @@ jobs:
               core.setFailed(`Head SHA changed for PR #${prNumber}; expected ${expectedHead}, got ${pr.data.head.sha}`);
               return;
             }
-            await github.rest.pulls.merge({
-              owner,
-              repo,
-              pull_number: prNumber,
-              sha: pr.data.head.sha,
-              merge_method: 'merge',
-              commit_title: `Merge pull request #${prNumber} from ${pr.data.head.label}`,
-              commit_message: pr.data.title,
-            });
-            core.info(`✅ Merged PR #${prNumber} via workflow_run artifact validation`);
+            const author = pr.data.user && pr.data.user.login;
+            const automated = /^(?:dependabot\[bot\]|app\/dependabot|xaostech\[bot\]|xaos-tech)$/i.test(author || '');
+            if (automated) {
+              await github.rest.pulls.merge({
+                owner,
+                repo,
+                pull_number: prNumber,
+                sha: pr.data.head.sha,
+                merge_method: 'rebase',
+              });
+              core.info(`✅ Rebased automated PR #${prNumber} (${author}) without a merge commit`);
+            } else {
+              await github.rest.pulls.merge({
+                owner,
+                repo,
+                pull_number: prNumber,
+                sha: pr.data.head.sha,
+                merge_method: 'merge',
+                commit_title: `Merge pull request #${prNumber} from ${pr.data.head.label}`,
+                commit_message: pr.data.title,
+              });
+              core.info(`✅ Merged human PR #${prNumber} via workflow_run artifact validation`);
+            }
       - name: Merge PRs from manual/anglicise via API (safe path)
         if: needs.guard.outputs.should_merge == 'true'
         uses: actions/github-script@v9
@@ -263,15 +272,28 @@ jobs:
               const prNumber = parseInt(String(raw), 10);
               if (!Number.isInteger(prNumber)) continue;
               const pr = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
-              await github.rest.pulls.merge({
-                owner,
-                repo,
-                pull_number: prNumber,
-                sha: pr.data.head.sha,
-                merge_method: 'merge',
-                commit_title: `Merge pull request #${prNumber} from ${pr.data.head.label}`,
-                commit_message: pr.data.title,
-              });
-              core.info(`✅ Merged PR #${prNumber} via guarded manual path`);
+              const author = pr.data.user && pr.data.user.login;
+              const automated = /^(?:dependabot\[bot\]|app\/dependabot|xaostech\[bot\]|xaos-tech)$/i.test(author || '');
+              if (automated) {
+                await github.rest.pulls.merge({
+                  owner,
+                  repo,
+                  pull_number: prNumber,
+                  sha: pr.data.head.sha,
+                  merge_method: 'rebase',
+                });
+                core.info(`✅ Rebased automated PR #${prNumber} (${author}) without a merge commit`);
+              } else {
+                await github.rest.pulls.merge({
+                  owner,
+                  repo,
+                  pull_number: prNumber,
+                  sha: pr.data.head.sha,
+                  merge_method: 'merge',
+                  commit_title: `Merge pull request #${prNumber} from ${pr.data.head.label}`,
+                  commit_message: pr.data.title,
+                });
+                core.info(`✅ Merged human PR #${prNumber} via guarded manual path`);
+              }
             }
 
