@@ -1,6 +1,6 @@
 name: Dependabot Auto-Label
 
-# Runs in base-branch (privileged) context — safe because we gate on github.actor == 'dependabot[bot]' and never execute PR code.
+# Runs in base-branch (privileged) context — safe because it verifies the PR author is exactly dependabot[bot] and never executes PR code.
 on:
   pull_request_target:
     types: [opened, synchronize, reopened]
@@ -16,7 +16,6 @@ jobs:
   autolabel:
     name: Label Dependabot PR for automerge
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
 
     steps:
       - name: Get bot token
@@ -30,7 +29,14 @@ jobs:
         id: decide
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
+          if [[ "$PR_AUTHOR" != "dependabot[bot]" ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "reason=not authored by Dependabot" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           # Grouped PRs ("Bump the X group with Y updates") are always minor/patch by config
           if echo "$PR_TITLE" | grep -qiE 'bump the .+ group'; then
             echo "skip=false" >> "$GITHUB_OUTPUT"
