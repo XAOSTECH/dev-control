@@ -311,7 +311,8 @@ jobs:
 
             if ! git diff --quiet CHANGELOG.md 2>/dev/null; then
               git add CHANGELOG.md
-              git commit -m "chore: consolidate releases — absorb changes into v${VERSION}"
+              git commit -m "chore: consolidate releases — absorb changes into v${VERSION}" \
+                -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
               git push
             fi
           fi
@@ -488,7 +489,8 @@ jobs:
           # Collapse any consecutive blank lines down to one
           cat -s CHANGELOG.md > /tmp/cl_normalized.md && mv /tmp/cl_normalized.md CHANGELOG.md
           git add CHANGELOG.md
-          git commit -m "$COMMIT_MSG"
+          git commit -m "$COMMIT_MSG" \
+            -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git push
           echo "✅ CHANGELOG.md updated for v${VERSION}"
 

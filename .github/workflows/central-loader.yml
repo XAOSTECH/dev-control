@@ -343,6 +343,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "No changes to commit"
           else
-            git commit -m "docs: initialise repository templates via Dev-Control"
+            git commit -m "docs: initialise repository templates via Dev-Control" \
+              -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             git push
           fi

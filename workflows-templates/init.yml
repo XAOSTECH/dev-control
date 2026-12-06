@@ -303,7 +303,8 @@ jobs:
           if git diff --staged --quiet; then
             echo "No changes to commit"
           else
-            git commit -m "docs: initialise repository templates"
+            git commit -m "docs: initialise repository templates" \
+              -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             git push
             echo "✓ Templates committed directly to ${{ github.ref_name }}"
           fi

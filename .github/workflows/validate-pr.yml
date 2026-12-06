@@ -37,7 +37,7 @@ jobs:
             
             // Validation logic (same as automerge guard)
             const isXaosBot = (login) => /^(?:xaostech\[bot\]|xaos-tech)$/i.test(login || '');
-            const isDependabot = /^(?:dependabot\[bot\]|app\/dependabot)$/i.test(author);
+            const isDependabot = author === 'dependabot[bot]';
             const hasAutomergeLabel = labels.includes('automerge');
             const isTrustedAuthor = isDependabot;
             

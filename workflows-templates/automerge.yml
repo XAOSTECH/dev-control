@@ -270,7 +270,7 @@ jobs:
                 sha: pr.data.head.sha,
                 merge_method: 'merge',
                 commit_title: `Merge pull request #${prNumber} from ${pr.data.head.label}`,
-                commit_message: pr.data.title,
+                commit_message: `${pr.data.title}\n\nPR: #${prNumber}\nWorkflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               });
               core.info(`✅ Merged human PR #${prNumber} via workflow_run artifact validation`);
             }
@@ -314,7 +314,7 @@ jobs:
                   sha: pr.data.head.sha,
                   merge_method: 'merge',
                   commit_title: `Merge pull request #${prNumber} from ${pr.data.head.label}`,
-                  commit_message: pr.data.title,
+                  commit_message: `${pr.data.title}\n\nPR: #${prNumber}\nWorkflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
                 });
                 core.info(`✅ Merged human PR #${prNumber} via guarded manual path`);
               }

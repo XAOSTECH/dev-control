@@ -209,5 +209,6 @@ jobs:
           echo "Updated ${#changed[@]} workflow file(s):" >> "$GITHUB_STEP_SUMMARY"
           printf '  - %s\n' "${changed[@]}" | sort -u >> "$GITHUB_STEP_SUMMARY"
           git add .github/workflows/ workflows-templates/
-          git commit -m "chore(workflows): sync action versions bidirectionally"
+          git commit -m "chore(workflows): sync action versions bidirectionally" \
+            -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git push
