@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.5.19] - 2026-12-06
+## [0.5.19] - 2026-12-06 (re-release)
 
 ### Added
 - add workflow-run URLs and PR/run trailers to its commits
@@ -9,6 +9,11 @@
 - plug agent files into shared footer
 
 ### Fixed
+- refresh main after security gate
+- wait for CodeQL API ingestion on dispatch
+- gate releases and updates on security scans
+- keep PR label inside gh command
+- apply ShellCheck, shfmt and CodeQL remediation
 - guard automerge by PR author
 - make bot guards repository-agnostic
 - align legacy bot identity with repoVars
