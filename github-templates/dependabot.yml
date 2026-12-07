@@ -9,7 +9,7 @@ updates:
       time: "03:00"
       timezone: "UTC"
     commit-message:
-      prefix: "chore(deps)"
+      prefix: "chore"
       include: "scope"
     labels:
       - "dependencies"
@@ -31,7 +31,7 @@ updates:
   #     time: "03:00"
   #     timezone: "UTC"
   #   commit-message:
-  #     prefix: "chore(deps)"
+  #     prefix: "chore"
   #   labels:
   #     - "dependencies"
   #     - "automated"
