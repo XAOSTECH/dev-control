@@ -1784,6 +1784,12 @@ run_prune_mode() {
     fi
     print_header_success "Prune complete"
 }
+
+nest_set_terminal_title() {
+    [[ -n "${TERM:-}" && "$TERM" != "dumb" ]] || return 0
+    printf '\033]0;%s\007' "$1" >&2
+}
+
 run_nest_mode() {
     local start_dir="${1:-$(pwd)}"
     local include_root=false
@@ -1794,6 +1800,7 @@ run_nest_mode() {
         include_root=true
         start_dir="$(pwd)"
     fi
+    nest_set_terminal_title "dc-contain: Nest | Scanning $start_dir"
 
     # Route buildah/podman layer writes to the real filesystem.
     if [[ -z "${TMPDIR:-}" || "$TMPDIR" == /tmp* || "$TMPDIR" == /run* ]]; then
@@ -2097,6 +2104,7 @@ run_nest_mode() {
     if [[ ! -f "$nest_json.tmp" ]] || [[ ! -s "$nest_json.tmp" ]]; then
         print_error "No valid projects detected"
         rm -f "$nest_json.tmp"
+        nest_set_terminal_title "dc-contain: Nest | No projects detected"
         return 1
     fi
 
@@ -2139,6 +2147,7 @@ run_nest_mode() {
     if [[ ${#known_projects[@]} -eq 0 ]]; then
         print_warning "No recognised category projects found"
         rm -f "$nest_json.tmp"
+        nest_set_terminal_title "dc-contain: Nest | No recognised projects"
         return 1
     fi
 
@@ -2185,6 +2194,7 @@ run_nest_mode() {
         if ! confirm "Proceed?"; then
             print_info "Aborted - no changes made"
             rm -f "$nest_json.tmp"
+            nest_set_terminal_title "dc-contain: Nest | Cancelled"
             return 0
         fi
         echo ""
@@ -2243,6 +2253,25 @@ run_nest_mode() {
     print_header "Building recognised containers"
     echo ""
 
+    local nest_total=0
+    local count_proj count_full_path count_path count_type count_category
+    for count_proj in "${build_projects[@]}"; do
+        IFS='|' read -r count_path count_type count_category <<<"$count_proj"
+        count_full_path="$start_dir/$count_path"
+        [[ "$count_path" == "." ]] && count_full_path="$start_dir"
+        [[ -d "$count_full_path" ]] || continue
+        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] && nest_path_is_excluded "$count_full_path" "$start_dir"; then
+            continue
+        fi
+        nest_total=$((nest_total + 1))
+    done
+    if [[ "$include_root" == true ]]; then
+        if [[ ${#EXCLUDE_DIRS[@]} -eq 0 ]] || ! nest_path_is_excluded "$start_dir" "$start_dir"; then
+            nest_total=$((nest_total + 1))
+        fi
+    fi
+    local nest_index=0
+
     for proj in "${build_projects[@]}"; do
         IFS='|' read -r path type category <<<"$proj"
         local full_path="$start_dir/$path"
@@ -2257,9 +2286,12 @@ run_nest_mode() {
             continue
         fi
 
+        nest_index=$((nest_index + 1))
         echo ""
         print_info "$type: $path ($category)"
+        nest_set_terminal_title "dc-contain: Nest $nest_index/$nest_total | $path | $category"
         (cd "$full_path" && NESTED=true "$SCRIPT_DIR/containerise.sh" --defaults --"${type,,}" --"$category" <<<y)
+        nest_set_terminal_title "dc-contain: Nest $nest_index/$nest_total complete | $path"
     done
 
     # Regenerate the root scaffold
@@ -2270,12 +2302,16 @@ run_nest_mode() {
         else
             echo ""
             print_info "Root scaffold: $start_dir (dev-tools img)"
+            nest_index=$((nest_index + 1))
+            nest_set_terminal_title "dc-contain: Nest $nest_index/$nest_total | $start_dir | dev-tools"
             (cd "$start_dir" && NESTED=true "$SCRIPT_DIR/containerise.sh" --defaults --img --dev-tools <<<y)
+            nest_set_terminal_title "dc-contain: Nest $nest_index/$nest_total complete | root"
         fi
     fi
 
     rm -f "$nest_json.tmp"
     echo ""
+    nest_set_terminal_title "dc-contain: Nest complete | $nest_index/$nest_total containers"
     print_header_success "Nest Mode Complete"
 }
 
