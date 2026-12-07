@@ -42,7 +42,7 @@ source "$SCRIPT_DIR/lib/container.sh"
 # CLI options
 MODE="" # "base" or "image"
 CATEGORY_FLAG=""
-CATEGORY_FLAGS=() # All category flags (for --nest filter)
+CATEGORY_FLAGS=()  # All category flags (for --nest filter)
 PRIORITY_VALUES=() # Folder names or categories to build first
 BARE_MODE=false
 USE_DEFAULTS=false
