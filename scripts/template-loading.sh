@@ -1359,7 +1359,7 @@ stage_template_paths() {
     for _p in .github/workflows .github/actions .github/ISSUE_TEMPLATE docs; do
         [[ -d "$_p" ]] && git add -A "$_p" 2>/dev/null || true
     done
-    for _p in .github/PULL_REQUEST_TEMPLATE.md LICENSE LICENCE LICENSE.md LICENCE.md LICENSE.txt LICENCE.txt; do
+    for _p in .github/dependabot.yml .github/PULL_REQUEST_TEMPLATE.md LICENSE LICENCE LICENSE.md LICENCE.md LICENSE.txt LICENCE.txt; do
         [[ -f "$_p" ]] && git add "$_p" 2>/dev/null || true
     done
 }
