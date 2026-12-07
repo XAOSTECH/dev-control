@@ -101,6 +101,8 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
+          # TRAP cache writes can contend across matching workflow runs.
+          trap-caching: false
           # security-and-quality is the most thorough suite (security-extended + maintainability).
           queries: security-and-quality
           config: |
