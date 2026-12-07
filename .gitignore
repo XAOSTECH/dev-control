@@ -2,6 +2,8 @@
 .bak
 .tmp
 .vscode
+!/.vscode/
+!/.vscode/mcp.json
 .devcontainer
 **/AGENT.md
 

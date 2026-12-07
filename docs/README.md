@@ -233,7 +233,7 @@ Configure Model Context Protocol servers for AI coding assistants.
 dc mcp                              # Interactive server selection
 dc mcp --test                       # Verify GitHub MCP connection
 dc mcp --create-pat                 # Interactive Github PAT creation
-dc mcp --config                     # Only generate .vscode/mcp.json
+dc mcp --config                     # Generate VS Code and Copilot-native MCP configs
 ```
 
 ### `dc container` — Devcontainer Generator

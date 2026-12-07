@@ -82,8 +82,22 @@ detect_config_dir() {
     fi
 }
 
+detect_project_root() {
+    local cwd="$PWD"
+    if git -C "$cwd" rev-parse --is-inside-work-tree &>/dev/null; then
+        git -C "$cwd" rev-parse --show-toplevel 2>/dev/null
+    elif git -C "$DEV_CONTROL_DIR" rev-parse --is-inside-work-tree &>/dev/null; then
+        git -C "$DEV_CONTROL_DIR" rev-parse --show-toplevel 2>/dev/null
+    fi
+}
+
+MCP_PROJECT_ROOT="$(detect_project_root)"
 MCP_CONFIG_DIR="$(detect_config_dir)"
 MCP_CONFIG_FILE="${MCP_CONFIG_DIR}/mcp.json"
+MCP_NATIVE_CONFIG_FILE=""
+if [[ -n "$MCP_PROJECT_ROOT" ]]; then
+    MCP_NATIVE_CONFIG_FILE="${MCP_PROJECT_ROOT}/.github/mcp.json"
+fi
 MCP_ENDPOINT="https://api.githubcopilot.com/mcp/"
 TOKEN_SCOPES="repo,workflow,read:user"
 TOKEN_EXPIRY_DAYS=90
@@ -347,7 +361,7 @@ get_github_token() {
     # Try to extract from mcp.json (if it was embedded)
     if [[ -f "$MCP_CONFIG_FILE" ]] && command -v grep &>/dev/null; then
         local embedded_token
-        embedded_token=$(grep -oP '"Authorisation":\s*"Bearer\s+\K[^"]+' "$MCP_CONFIG_FILE" 2>/dev/null || echo "")
+        embedded_token=$(grep -oP '"Authorization":\s*"Bearer\s+\K[^"]+' "$MCP_CONFIG_FILE" 2>/dev/null || echo "")
         # Check if it's an actual token (not a variable reference or spurious output)
         if [[ -n "$embedded_token" && "$embedded_token" != *'${'* && "$embedded_token" != *'[INFO]'* && "$embedded_token" != *'[ERROR]'* ]]; then
             echo "$embedded_token"
@@ -592,8 +606,8 @@ create_mcp_config() {
             "url": "https://mcp.stackoverflow.com"
         },
         "firecrawl": {
-            "command": "bash",
-            "args": ["-lc", "source \$HOME/.bashrc && npx -y firecrawl-mcp"],
+            "command": "npx",
+            "args": ["-y", "firecrawl-mcp"],
             "env": {
                 "FIRECRAWL_API_KEY": "\${input:firecrawlApiKey}",
                 "NPM_CONFIG_CACHE": "/tmp/npm-cache",
@@ -606,64 +620,43 @@ create_mcp_config() {
 }
 MCP_EOF
 
-    print_success "Created: $MCP_CONFIG_FILE"
-    print_info "Firecrawl will source NVM from ~/.bashrc dynamically"
-    print_info "VS Code will prompt for tokens on first use"
-}
-
-# Create MCP config with embedded token (for --create-pat mode)
-create_mcp_config_with_token() {
-    local token="$1"
-
-    print_info "Creating MCP configuration with embedded token..."
-
-    # Ensure directory exists
-    mkdir -p "$MCP_CONFIG_DIR"
-    local agnt_config_entry
-    agnt_config_entry=$(agnt_config_entry)
-
-    # Create config with token embedded in Authorisation header
-    cat >"$MCP_CONFIG_FILE" <<EOF
+        if [[ -n "$MCP_NATIVE_CONFIG_FILE" ]]; then
+            mkdir -p "$(dirname "$MCP_NATIVE_CONFIG_FILE")"
+            cat >"$MCP_NATIVE_CONFIG_FILE" <<'MCP_NATIVE_EOF'
 {
-  "inputs": [
-    {
-      "type": "promptString",
-      "id": "firecrawlApiKey",
-      "description": "Firecrawl API Key (optional)",
-      "password": true
-    }
-  ],
-    "servers": {
+  "mcpServers": {
         "github": {
-            "type": "http",
-            "url": "https://api.githubcopilot.com/mcp/",
-            "headers": {
-                "Authorization": "Bearer $token"
-            }
+          "type": "http",
+          "url": "https://api.githubcopilot.com/mcp/",
+          "tools": ["*"]
         },
         "stackoverflow": {
-            "type": "http",
-            "url": "https://mcp.stackoverflow.com"
+          "type": "http",
+          "url": "https://mcp.stackoverflow.com",
+          "tools": ["*"]
         },
         "firecrawl": {
-            "command": "bash",
-            "args": ["-lc", "source \$HOME/.bashrc && npx -y firecrawl-mcp"],
-            "env": {
-                "FIRECRAWL_API_KEY": "\${input:firecrawlApiKey}",
-                "NPM_CONFIG_CACHE": "/tmp/npm-cache",
-                "npm_config_cache": "/tmp/npm-cache"
-            },
-            "type": "stdio"
+          "type": "local",
+          "command": "npx",
+          "args": ["-y", "firecrawl-mcp"],
+          "env": {
+            "FIRECRAWL_API_KEY": "${FIRECRAWL_API_KEY:-}",
+            "NPM_CONFIG_CACHE": "/tmp/npm-cache",
+            "npm_config_cache": "/tmp/npm-cache"
+          },
+          "tools": ["*"]
         }
-        ${agnt_config_entry}
-    }
+  }
 }
-EOF
+MCP_NATIVE_EOF
+        fi
 
     print_success "Created: $MCP_CONFIG_FILE"
-    print_info "Firecrawl will source NVM from ~/.bashrc dynamically"
-    print_info "Token embedded in config (secure file permissions recommended)"
-    chmod 600 "$MCP_CONFIG_FILE" 2>/dev/null || true
+        if [[ -n "$MCP_NATIVE_CONFIG_FILE" ]]; then
+            print_success "Created: $MCP_NATIVE_CONFIG_FILE"
+        fi
+        print_info "Firecrawl uses npx"
+    print_info "VS Code will prompt for tokens on first use"
 }
 
 test_mcp_connection() {
@@ -686,6 +679,17 @@ test_mcp_connection() {
         else
             print_error "Invalid JSON in MCP config"
             return 1
+        fi
+    fi
+
+    if [[ -n "$MCP_NATIVE_CONFIG_FILE" && -f "$MCP_NATIVE_CONFIG_FILE" ]]; then
+        if command -v jq &>/dev/null; then
+            if jq empty "$MCP_NATIVE_CONFIG_FILE" 2>/dev/null; then
+                print_success "Native Copilot MCP config is valid JSON: $MCP_NATIVE_CONFIG_FILE"
+            else
+                print_error "Invalid native Copilot MCP JSON: $MCP_NATIVE_CONFIG_FILE"
+                return 1
+            fi
         fi
     fi
 
@@ -875,6 +879,9 @@ main() {
 
                 print_section "MCP Configuration:"
                 print_list_item "Config created at: ${CYAN}$MCP_CONFIG_FILE${NC}"
+                if [[ -n "$MCP_NATIVE_CONFIG_FILE" ]]; then
+                    print_list_item "Native Copilot config: ${CYAN}$MCP_NATIVE_CONFIG_FILE${NC}"
+                fi
                 print_list_item "Uses VS Code secure inputs (no hardcoded token)"
 
                 print_section "Next Steps:"
@@ -953,6 +960,9 @@ main() {
             echo -e "     Required scopes: ${CYAN}repo, workflow, read:user${NC}"
             echo -e "  4. Or run ${CYAN}dc-mcp --create-pat${NC} to create automatically"
             echo -e "  5. Start using MCP tools in Copilot Chat"
+            if [[ -n "$MCP_NATIVE_CONFIG_FILE" ]]; then
+                echo -e "  6. Native Copilot config: ${CYAN}$MCP_NATIVE_CONFIG_FILE${NC}"
+            fi
             echo ""
             ;;
     esac
