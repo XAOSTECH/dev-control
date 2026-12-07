@@ -1,8 +1,7 @@
 # Environment
 .bak
 .tmp
-.vscode
-!/.vscode/
+.vscode/*
 !/.vscode/mcp.json
 .devcontainer
 **/AGENT.md
