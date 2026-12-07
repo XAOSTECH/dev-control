@@ -87,6 +87,9 @@ MCP_CONFIG_FILE="${MCP_CONFIG_DIR}/mcp.json"
 MCP_ENDPOINT="https://api.githubcopilot.com/mcp/"
 TOKEN_SCOPES="repo,workflow,read:user"
 TOKEN_EXPIRY_DAYS=90
+AGNT_REPOSITORY="XAOSTECH/AGNT"
+AGNT_REF="7ccfa97b528efc25bdd0db428203e3b55de24fe0"
+AGNT_INSTALL_DIR="${HOME}/.local/share/dev-control/AGNT"
 
 # Scope presets for interactive selection
 declare -A SCOPE_PRESETS=(
@@ -111,12 +114,15 @@ OPTIONS:
   --create-pat      Create GitHub PAT and store in keyring (recommended)
   --test            Test GitHub MCP connection only
   --show-token      Display current GitHub token info (masked)
+  --agnt            Install or update the pinned AGNT host checkout
+  --agnt-test       Verify AGNT scripts and local llama endpoint
   --help            Show this help message
 
 SERVERS CONFIGURED:
   - GitHub MCP      Core integration for repo/PR management
   - Stack Overflow  Search and retrieve Q&A content
   - Firecrawl       Web scraping and search (requires Node.js)
+  - AGNT            Optional local coding agent/MCP server
 
 REQUIREMENTS:
   - GitHub CLI (gh) installed and authenticated
@@ -425,6 +431,14 @@ create_mcp_config() {
                 "npm_config_cache": "/tmp/npm-cache"
             },
             "type": "stdio"
+        },
+        "agnt": {
+            "command": "bash",
+            "args": ["-lc", "/usr/local/bin/agent"],
+            "env": {
+                "LLAMA_API_URL": "\${env:LLAMA_API_URL}"
+            },
+            "type": "stdio"
         }
     }
 }
@@ -474,6 +488,14 @@ create_mcp_config_with_token() {
                 "FIRECRAWL_API_KEY": "\${input:firecrawlApiKey}",
                 "NPM_CONFIG_CACHE": "/tmp/npm-cache",
                 "npm_config_cache": "/tmp/npm-cache"
+            },
+            "type": "stdio"
+        },
+        "agnt": {
+            "command": "bash",
+            "args": ["-lc", "/usr/local/bin/agent"],
+            "env": {
+                "LLAMA_API_URL": "\${env:LLAMA_API_URL}"
             },
             "type": "stdio"
         }
@@ -542,6 +564,74 @@ test_mcp_connection() {
 }
 
 # ============================================================================
+# AGNT HOST INTEGRATION
+# ============================================================================
+
+agnt_install() {
+    command -v curl &>/dev/null || {
+        print_error "curl is required to install AGNT"
+        return 1
+    }
+    command -v jq &>/dev/null || {
+        print_error "jq is required to run AGNT"
+        return 1
+    }
+
+    mkdir -p "$AGNT_INSTALL_DIR"
+    local archive="$AGNT_INSTALL_DIR/AGNT.tar.gz"
+    local staging="$AGNT_INSTALL_DIR/.staging"
+
+    rm -rf "$staging"
+    mkdir -p "$staging"
+
+    if ! curl -fsSL --retry 3 --retry-delay 2 \
+        "https://github.com/$AGNT_REPOSITORY/archive/$AGNT_REF.tar.gz" \
+        -o "$archive"; then
+        print_error "Could not download pinned AGNT source at $AGNT_REF"
+        rm -f "$archive"
+        return 1
+    fi
+
+    if ! tar -xzf "$archive" -C "$staging" --strip-components=1; then
+        print_error "Could not extract AGNT source"
+        rm -f "$archive"
+        rm -rf "$staging"
+        return 1
+    fi
+
+    install -m 0755 "$staging/agent.sh" "$HOME/.local/bin/agent"
+    install -m 0755 "$staging/mcp_server.sh" "$HOME/.local/bin/mcp_server.sh"
+    printf '%s\n' "$AGNT_REF" >"$AGNT_INSTALL_DIR/.ref"
+    rm -f "$archive"
+    rm -rf "$staging"
+
+    print_success "AGNT installed at $HOME/.local/bin/agent"
+    print_info "Pinned source: $AGNT_REPOSITORY@$AGNT_REF"
+
+    create_mcp_config
+}
+
+agnt_test() {
+    local agent="$HOME/.local/bin/agent"
+    [[ -x "$agent" ]] && {
+        print_success "AGNT agent script found: $agent"
+    } || {
+        print_warning "AGNT agent script not installed"
+        print_info "Run: ${CYAN}dc-mcp --agnt${NC}"
+        return 1
+    }
+
+    local llama_url="${LLAMA_API_URL:-http://127.0.0.1:9931/v1/chat/completions}"
+    if command -v curl &>/dev/null; then
+        if curl -fsS --max-time 3 "${llama_url%/chat/completions}/models" >/dev/null 2>&1; then
+            print_success "Local llama endpoint reachable: $llama_url"
+        else
+            print_warning "Local llama endpoint unavailable: $llama_url"
+        fi
+    fi
+}
+
+# ============================================================================
 # MAIN
 # ============================================================================
 
@@ -567,6 +657,14 @@ main() {
                 mode="token"
                 shift
                 ;;
+            --agnt)
+                mode="agnt"
+                shift
+                ;;
+            --agnt-test)
+                mode="agnt-test"
+                shift
+                ;;
             -h | --help)
                 show_help
                 exit 0
@@ -583,6 +681,12 @@ main() {
     case "$mode" in
         token)
             show_token_info
+            ;;
+        agnt)
+            agnt_install
+            ;;
+        agnt-test)
+            agnt_test
             ;;
         create-pat)
             require_gh_cli
