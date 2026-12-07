@@ -1364,6 +1364,26 @@ stage_template_paths() {
     done
 }
 
+reconcile_codeql_default_setup() {
+    [[ -f ".github/workflows/codeql.yml" ]] || return 0
+    command -v gh &>/dev/null || return 0
+
+    local nwo
+    nwo=$(gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null || true)
+    [[ -n "$nwo" ]] || return 0
+
+    local state
+    state=$(gh api "repos/$nwo/code-scanning/default-setup" --jq .state 2>/dev/null || true)
+    [[ "$state" == "configured" ]] || return 0
+
+    print_info "Advanced CodeQL workflow detected; disabling repository default setup to avoid duplicate SARIF configuration"
+    if gh api "repos/$nwo/code-scanning/default-setup" --method PATCH -f state=not-configured >/dev/null 2>&1; then
+        print_success "Default CodeQL setup disabled for $nwo"
+    else
+        print_warning "Could not disable default CodeQL setup for $nwo — disable it manually in Settings > Code security"
+    fi
+}
+
 # Commit staged template changes and push (gcda-style amend when prior dc-init commit exists).  Callers must stage changes and verify there is something to commit before calling this function.
 #
 # Usage: dc_init_commit_and_push <verb> <description> <dir_label>
@@ -1393,6 +1413,7 @@ dc_init_commit_and_push() {
                 print_warning "Force-push failed for $dir_label (amended locally)"
             fi
         fi
+        reconcile_codeql_default_setup
     else
         git commit -m "chore(dc-init): ${verb} ${description}" --quiet
         print_success "Committed template ${verb} for $dir_label"
@@ -1401,6 +1422,7 @@ dc_init_commit_and_push() {
                 print_warning "Push failed for $dir_label (committed locally)"
             fi
         fi
+        reconcile_codeql_default_setup
     fi
 }
 
