@@ -718,8 +718,7 @@ jobs:
           # Create commit
           UPDATES_COUNT="${{ steps.check_submodules.outputs.updates_needed }}"
           git commit -m "chore: update ${UPDATES_COUNT} submodule(s) to latest" \
-            -m "Automated update of submodules that were 5+ commits behind." \
-            -m "See workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            -m "Automated update of submodules that were 5+ commits behind."
           
           git push origin "$BRANCH_NAME"
           
@@ -737,7 +736,9 @@ jobs:
             --head "$BRANCH_NAME" \
             --label "automerge")
           PR_NUMBER=${PR_URL##*/}
-          git commit --amend --no-edit --trailer "PR: #$PR_NUMBER"
+          git commit --amend --no-edit \
+            --trailer "PR: #$PR_NUMBER" \
+            --trailer "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git push origin "$BRANCH_NAME" --force-with-lease
           
           echo "✅ Pull request created successfully"
@@ -868,8 +869,7 @@ jobs:
           
           UPDATES_COUNT="${{ steps.check_dependencies.outputs.updates_count }}"
           git commit -m "chore: update $UPDATES_COUNT dependencies to latest" \
-            -m "Automated dependency updates." \
-            -m "See workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            -m "Automated dependency updates."
           
           git push origin "$BRANCH_NAME"
           
@@ -886,7 +886,9 @@ jobs:
             --head "$BRANCH_NAME" \
             --label "automerge")
           PR_NUMBER=${PR_URL##*/}
-          git commit --amend --no-edit --trailer "PR: #$PR_NUMBER"
+          git commit --amend --no-edit \
+            --trailer "PR: #$PR_NUMBER" \
+            --trailer "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git push origin "$BRANCH_NAME" --force-with-lease
           
           echo "" >> $GITHUB_STEP_SUMMARY
