@@ -85,21 +85,8 @@ USER ${CATEGORY}
 
 WORKDIR /workspaces
 
-# Reproducible AGNT local-agent integration.
-# Use the source-pinned scripts; never rely on a host-only `localhost/dev-agent`
-# image that may not exist in a fresh Buildah/Podman/CI build environment.
+# Host-mounted AGNT integration. The scripts come from the host checkout;
+# the model and llama-server remain on the host.
 USER root
-RUN mkdir -p /tmp/agnt /usr/local/bin \
-    && curl -fsSL --retry 3 --retry-delay 2 \
-         https://raw.githubusercontent.com/XAOSTECH/AGNT/7ccfa97b528efc25bdd0db428203e3b55de24fe0/agent.sh \
-         -o /tmp/agnt/agent.sh \
-    && curl -fsSL --retry 3 --retry-delay 2 \
-         https://raw.githubusercontent.com/XAOSTECH/AGNT/7ccfa97b528efc25bdd0db428203e3b55de24fe0/mcp_server.sh \
-         -o /tmp/agnt/mcp_server.sh \
-    && test -s /tmp/agnt/agent.sh \
-    && test -s /tmp/agnt/mcp_server.sh \
-    && install -m 0755 /tmp/agnt/agent.sh /usr/local/bin/agent \
-    && install -m 0755 /tmp/agnt/mcp_server.sh /usr/local/bin/mcp_server.sh \
-    && rm -rf /tmp/agnt
-
+RUN mkdir -p /opt/agnt
 USER ${CATEGORY}

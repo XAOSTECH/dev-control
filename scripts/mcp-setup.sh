@@ -88,8 +88,10 @@ MCP_ENDPOINT="https://api.githubcopilot.com/mcp/"
 TOKEN_SCOPES="repo,workflow,read:user"
 TOKEN_EXPIRY_DAYS=90
 AGNT_REPOSITORY="XAOSTECH/AGNT"
-AGNT_REF="7ccfa97b528efc25bdd0db428203e3b55de24fe0"
-AGNT_INSTALL_DIR="${HOME}/.local/share/dev-control/AGNT"
+AGNT_RELEASE_REF="latest"
+AGNT_FALLBACK_REF="7ccfa97b528efc25bdd0db428203e3b55de24fe0"
+AGNT_CONTAINER_DIR="/opt/agnt"
+AGNT_DIR=""
 
 # Scope presets for interactive selection
 declare -A SCOPE_PRESETS=(
@@ -114,7 +116,7 @@ OPTIONS:
   --create-pat      Create GitHub PAT and store in keyring (recommended)
   --test            Test GitHub MCP connection only
   --show-token      Display current GitHub token info (masked)
-  --agnt            Install or update the pinned AGNT host checkout
+  --agnt            Recognise or install the AGNT host checkout
   --agnt-test       Verify AGNT scripts and local llama endpoint
   --help            Show this help message
 
@@ -378,6 +380,171 @@ show_token_info() {
 # HELPER FUNCTIONS
 # ============================================================================
 
+# AGNT HOST INTEGRATION
+# ============================================================================
+
+agnt_running_in_container() {
+    [[ -f "/.dockerenv" ]] || [[ -n "${REMOTE_CONTAINERS:-}" ]] || [[ -n "${CODESPACES:-}" ]]
+}
+
+agnt_load_dir() {
+    local repovars="$DEV_CONTROL_DIR/config/profiles/repoVars.env"
+    if [[ -f "$repovars" ]]; then
+        # shellcheck source=/dev/null
+        source "$repovars"
+    fi
+
+    AGNT_DIR="${AGNT_DIR:-${HOME}/.local/share/dev-control/AGNT}"
+    AGNT_DIR="${AGNT_DIR/#\~/$HOME}"
+}
+
+agnt_is_host_checkout() {
+    agnt_load_dir
+    [[ -f "$AGNT_DIR/agent.sh" && -f "$AGNT_DIR/mcp_server.sh" ]]
+}
+
+agnt_resolve_launcher() {
+    AGNT_LAUNCHER=""
+    if agnt_running_in_container; then
+        if [[ -x "$AGNT_CONTAINER_DIR/agent.sh" ]]; then
+            AGNT_LAUNCHER="$AGNT_CONTAINER_DIR/agent.sh"
+        fi
+    else
+        agnt_load_dir
+        if [[ -x "$AGNT_DIR/agent.sh" ]]; then
+            AGNT_LAUNCHER="$AGNT_DIR/agent.sh"
+        fi
+    fi
+}
+
+agnt_config_entry() {
+    agnt_resolve_launcher
+    [[ -n "$AGNT_LAUNCHER" ]] || return 0
+    command -v jq &>/dev/null || return 0
+
+    local llama_url
+    local agnt_object
+    if agnt_running_in_container; then
+        llama_url='${env:LLAMA_API_URL}'
+        agnt_object=$(jq -nc \
+            --arg launcher "$AGNT_LAUNCHER" \
+            --arg llama "$llama_url" \
+            '{command:"bash",args:["-lc","exec \"$1\"","bash",$launcher],env:{LLAMA_API_URL:$llama},type:"stdio"}')
+    else
+        llama_url="${LLAMA_API_URL:-http://127.0.0.1:9931/v1/chat/completions}"
+        agnt_object=$(jq -nc \
+            --arg launcher "$AGNT_LAUNCHER" \
+            --arg llama "$llama_url" \
+            '{command:"bash",args:["-lc","exec \"$1\"","bash",$launcher],env:{LLAMA_API_URL:$llama},type:"stdio"}')
+    fi
+
+    printf ',\n        "agnt": %s' "$agnt_object"
+}
+
+agnt_install() {
+    if agnt_running_in_container; then
+        print_warning "AGNT host installation is skipped inside a container"
+        print_info "Run dc-mcp --agnt on the host"
+        return 1
+    fi
+
+    command -v git &>/dev/null || {
+        print_error "git is required to install AGNT"
+        return 1
+    }
+    command -v jq &>/dev/null || {
+        print_error "jq is required to run AGNT"
+        return 1
+    }
+
+    agnt_load_dir
+    if agnt_is_host_checkout; then
+        chmod 755 "$AGNT_DIR/agent.sh" "$AGNT_DIR/mcp_server.sh" 2>/dev/null || true
+        print_success "AGNT host checkout found: $AGNT_DIR"
+        if [[ -f "$AGNT_DIR/.ref" ]]; then
+            print_info "Pinned source: $AGNT_REPOSITORY@$(tr -d '[:space:]' <"$AGNT_DIR/.ref")"
+        fi
+        return 0
+    fi
+
+    local parent staging resolved_ref repo_url
+    parent=$(dirname "$AGNT_DIR")
+    staging="$parent/.AGNT.install.$$"
+    repo_url="https://github.com/$AGNT_REPOSITORY.git"
+
+    mkdir -p "$parent"
+    rm -rf "$staging"
+
+    if git ls-remote --exit-code --refs "$repo_url" "refs/tags/$AGNT_RELEASE_REF" >/dev/null 2>&1; then
+        print_info "Installing AGNT $AGNT_RELEASE_REF tag"
+        if ! git clone --depth 1 --branch "$AGNT_RELEASE_REF" "$repo_url" "$staging"; then
+            print_error "Could not clone the AGNT $AGNT_RELEASE_REF tag"
+            rm -rf "$staging"
+            return 1
+        fi
+    else
+        print_warning "AGNT $AGNT_RELEASE_REF tag is unavailable; using the pinned fallback"
+        if ! git clone "$repo_url" "$staging"; then
+            print_error "Could not clone $AGNT_REPOSITORY"
+            rm -rf "$staging"
+            return 1
+        fi
+        if ! git -C "$staging" checkout --detach "$AGNT_FALLBACK_REF"; then
+            print_error "Could not check out AGNT fallback $AGNT_FALLBACK_REF"
+            rm -rf "$staging"
+            return 1
+        fi
+    fi
+
+    resolved_ref=$(git -C "$staging" rev-parse HEAD)
+    mkdir -p "$AGNT_DIR"
+    cp -a "$staging"/. "$AGNT_DIR"/
+    chmod 755 "$AGNT_DIR/agent.sh" "$AGNT_DIR/mcp_server.sh"
+    printf '%s\n' "$resolved_ref" >"$AGNT_DIR/.ref"
+    rm -rf "$staging"
+
+    print_success "AGNT installed at $AGNT_DIR"
+    print_info "Pinned source: $AGNT_REPOSITORY@$resolved_ref"
+}
+
+agnt_ensure_host() {
+    if agnt_running_in_container; then
+        return 0
+    fi
+    agnt_load_dir
+    agnt_is_host_checkout && return 0
+    agnt_install
+}
+
+agnt_test() {
+    agnt_resolve_launcher
+    if [[ -n "$AGNT_LAUNCHER" ]]; then
+        print_success "AGNT agent script found: $AGNT_LAUNCHER"
+    else
+        print_warning "AGNT agent script not available"
+        if agnt_running_in_container; then
+            print_info "Mount $AGNT_CONTAINER_DIR/agent.sh from the host checkout"
+        else
+            print_info "Run: ${CYAN}dc-mcp --agnt${NC}"
+        fi
+        return 1
+    fi
+
+    local llama_url
+    if agnt_running_in_container; then
+        llama_url="${LLAMA_API_URL:-http://host.containers.internal:9931/v1/chat/completions}"
+    else
+        llama_url="${LLAMA_API_URL:-http://127.0.0.1:9931/v1/chat/completions}"
+    fi
+    if command -v curl &>/dev/null; then
+        if curl -fsS --max-time 3 "${llama_url%/chat/completions}/models" >/dev/null 2>&1; then
+            print_success "Local llama endpoint reachable: $llama_url"
+        else
+            print_warning "Local llama endpoint unavailable: $llama_url"
+        fi
+    fi
+}
+
 # ============================================================================
 # MCP CONFIGURATION
 # ============================================================================
@@ -392,6 +559,8 @@ create_mcp_config() {
     fi
 
     mkdir -p "$MCP_CONFIG_DIR"
+    local agnt_config_entry
+    agnt_config_entry=$(agnt_config_entry)
 
     # Generate config with secure inputs
     cat >"$MCP_CONFIG_FILE" <<MCP_EOF
@@ -431,15 +600,8 @@ create_mcp_config() {
                 "npm_config_cache": "/tmp/npm-cache"
             },
             "type": "stdio"
-        },
-        "agnt": {
-            "command": "bash",
-            "args": ["-lc", "/usr/local/bin/agent"],
-            "env": {
-                "LLAMA_API_URL": "\${env:LLAMA_API_URL}"
-            },
-            "type": "stdio"
         }
+        ${agnt_config_entry}
     }
 }
 MCP_EOF
@@ -457,6 +619,8 @@ create_mcp_config_with_token() {
 
     # Ensure directory exists
     mkdir -p "$MCP_CONFIG_DIR"
+    local agnt_config_entry
+    agnt_config_entry=$(agnt_config_entry)
 
     # Create config with token embedded in Authorisation header
     cat >"$MCP_CONFIG_FILE" <<EOF
@@ -490,15 +654,8 @@ create_mcp_config_with_token() {
                 "npm_config_cache": "/tmp/npm-cache"
             },
             "type": "stdio"
-        },
-        "agnt": {
-            "command": "bash",
-            "args": ["-lc", "/usr/local/bin/agent"],
-            "env": {
-                "LLAMA_API_URL": "\${env:LLAMA_API_URL}"
-            },
-            "type": "stdio"
         }
+        ${agnt_config_entry}
     }
 }
 EOF
@@ -563,73 +720,6 @@ test_mcp_connection() {
     fi
 }
 
-# ============================================================================
-# AGNT HOST INTEGRATION
-# ============================================================================
-
-agnt_install() {
-    command -v curl &>/dev/null || {
-        print_error "curl is required to install AGNT"
-        return 1
-    }
-    command -v jq &>/dev/null || {
-        print_error "jq is required to run AGNT"
-        return 1
-    }
-
-    mkdir -p "$AGNT_INSTALL_DIR"
-    local archive="$AGNT_INSTALL_DIR/AGNT.tar.gz"
-    local staging="$AGNT_INSTALL_DIR/.staging"
-
-    rm -rf "$staging"
-    mkdir -p "$staging"
-
-    if ! curl -fsSL --retry 3 --retry-delay 2 \
-        "https://github.com/$AGNT_REPOSITORY/archive/$AGNT_REF.tar.gz" \
-        -o "$archive"; then
-        print_error "Could not download pinned AGNT source at $AGNT_REF"
-        rm -f "$archive"
-        return 1
-    fi
-
-    if ! tar -xzf "$archive" -C "$staging" --strip-components=1; then
-        print_error "Could not extract AGNT source"
-        rm -f "$archive"
-        rm -rf "$staging"
-        return 1
-    fi
-
-    install -m 0755 "$staging/agent.sh" "$HOME/.local/bin/agent"
-    install -m 0755 "$staging/mcp_server.sh" "$HOME/.local/bin/mcp_server.sh"
-    printf '%s\n' "$AGNT_REF" >"$AGNT_INSTALL_DIR/.ref"
-    rm -f "$archive"
-    rm -rf "$staging"
-
-    print_success "AGNT installed at $HOME/.local/bin/agent"
-    print_info "Pinned source: $AGNT_REPOSITORY@$AGNT_REF"
-
-    create_mcp_config
-}
-
-agnt_test() {
-    local agent="$HOME/.local/bin/agent"
-    [[ -x "$agent" ]] && {
-        print_success "AGNT agent script found: $agent"
-    } || {
-        print_warning "AGNT agent script not installed"
-        print_info "Run: ${CYAN}dc-mcp --agnt${NC}"
-        return 1
-    }
-
-    local llama_url="${LLAMA_API_URL:-http://127.0.0.1:9931/v1/chat/completions}"
-    if command -v curl &>/dev/null; then
-        if curl -fsS --max-time 3 "${llama_url%/chat/completions}/models" >/dev/null 2>&1; then
-            print_success "Local llama endpoint reachable: $llama_url"
-        else
-            print_warning "Local llama endpoint unavailable: $llama_url"
-        fi
-    fi
-}
 
 # ============================================================================
 # MAIN
@@ -679,11 +769,27 @@ main() {
     print_header "Dev-Control MCP Setup"
 
     case "$mode" in
+        agnt)
+            if ! agnt_install; then
+                exit 1
+            fi
+            create_mcp_config
+            ;;
+        config | create-pat | full)
+            if ! agnt_running_in_container; then
+                if ! agnt_ensure_host; then
+                    print_warning "AGNT host setup unavailable; continuing without the local AGNT server"
+                fi
+            fi
+            ;;
+    esac
+
+    case "$mode" in
         token)
             show_token_info
             ;;
         agnt)
-            agnt_install
+            print_success "AGNT MCP configuration ready"
             ;;
         agnt-test)
             agnt_test
@@ -831,6 +937,7 @@ main() {
             print_list_item "GitHub MCP - Repository and PR management"
             print_list_item "Stack Overflow - Q&A search"
             print_list_item "Firecrawl - Web scraping (requires npx)"
+            print_list_item "AGNT - Local host llama agent (when installed)"
 
             print_section "Token Configuration:"
             if detect_keyring_support; then
@@ -852,4 +959,6 @@ main() {
     esac
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi

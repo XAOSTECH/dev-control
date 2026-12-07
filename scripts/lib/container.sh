@@ -421,6 +421,32 @@ is_in_devcontainer() {
     [[ -f "/.dockerenv" ]] || [[ -n "${REMOTE_CONTAINERS:-}" ]] || [[ -n "${CODESPACES:-}" ]]
 }
 
+# Resolve the host AGNT checkout for devcontainer mount generation.
+# AGNT_DIR is host-owned and may come from repoVars.env or the process environment.
+resolve_agnt_dir() {
+    (
+        local agnt_dir="${AGNT_DIR:-}"
+        local repovars="$DEV_CONTROL_DIR/config/profiles/repoVars.env"
+        if [[ -f "$repovars" ]]; then
+            # shellcheck source=/dev/null
+            source "$repovars"
+        fi
+        agnt_dir="${AGNT_DIR:-$agnt_dir}"
+        agnt_dir="${agnt_dir:-$HOME/.local/share/dev-control/AGNT}"
+        agnt_dir="${agnt_dir/#\~/$HOME}"
+        printf '%s\n' "$agnt_dir"
+    )
+}
+
+# Escape a value for insertion into generated devcontainer JSON.
+json_escape_string() {
+    local value="$1"
+    value="${value//\\/\\\\}"
+    value="${value//\"/\\\"}"
+    value="${value//$'\n'/\\n}"
+    printf '%s' "$value"
+}
+
 # Check rootless podman availability
 check_podman() {
     if ! command -v podman &>/dev/null; then

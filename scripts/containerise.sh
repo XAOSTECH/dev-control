@@ -700,6 +700,16 @@ USER ${CFG_CONTAINER_NAME}
 WORKDIR /home/${CFG_CONTAINER_NAME}
 DOCKERFILE_EOF
 
+        # AGNT scripts are mounted from the host at /opt/agnt; create the target directory in custom images.
+        cat >>"$dockerfile_path" <<DOCKERFILE_EOF
+
+USER root
+RUN mkdir -p /opt/agnt
+
+USER ${CFG_CONTAINER_NAME}
+WORKDIR /home/${CFG_CONTAINER_NAME}
+DOCKERFILE_EOF
+
         # Add hush login if enabled
         if [[ "$CFG_HUSH_LOGIN" == "true" ]]; then
             cat >>"$dockerfile_path" <<DOCKERFILE_EOF
@@ -767,6 +777,7 @@ generate_devcontainer_json() {
     local use_image="${2:-}"                     # Optional: image tag to use instead of building
     local category="${3:-}"                      # Optional: category for header comments
     local skip_category_extensions="${4:-false}" # Optional: do not inject category extensions
+    local include_agnt_mount="${5:-true}"        # Optional: omit personal host mounts in tracked variants
     local devcontainer_file="$devcontainer_dir/devcontainer.json"
     local project_name
     project_name=$(basename "${PROJECT_PATH:-$(pwd)}")
@@ -807,6 +818,18 @@ generate_devcontainer_json() {
     if [[ "$CFG_MOUNT_WRANGLER" == "true" ]]; then
         if [[ -n "$mounts" ]]; then mounts+=","; fi
         mounts+="\"source=\${localEnv:HOME}/.config/.wrangler,target=/home/${remote_user}/.config/.wrangler,type=bind,consistency=cached\""
+    fi
+
+    # Mount only the AGNT launcher scripts; the host-owned model and llama-server stay host-side.
+    local agnt_dir
+    agnt_dir=$(resolve_agnt_dir)
+    if [[ "$include_agnt_mount" == "true" && -f "$agnt_dir/agent.sh" && -f "$agnt_dir/mcp_server.sh" ]]; then
+        local agnt_agent_json agnt_server_json
+        agnt_agent_json=$(json_escape_string "$agnt_dir/agent.sh")
+        agnt_server_json=$(json_escape_string "$agnt_dir/mcp_server.sh")
+        if [[ -n "$mounts" ]]; then mounts+=","; fi
+        mounts+="\"source=${agnt_agent_json},target=/opt/agnt/agent.sh,type=bind,readonly,consistency=cached\","
+        mounts+="\"source=${agnt_server_json},target=/opt/agnt/mcp_server.sh,type=bind,readonly,consistency=cached\""
     fi
 
     # Add Wayland/X11 mounts for NVIDIA categories
@@ -879,7 +902,8 @@ generate_devcontainer_json() {
     \"GITHUB_USER\": \"${CFG_GITHUB_USER}\",
     \"DOCKER_HOST\": \"unix:///var/run/docker.sock\",
     \"DISPLAY\": \"\${localEnv:DISPLAY}\",
-    \"TZ\": \"${CFG_TIMEZONE}\""
+    \"TZ\": \"${CFG_TIMEZONE}\",
+    \"LLAMA_API_URL\": \"http://host.containers.internal:9931/v1/chat/completions\""
 
     if [[ "$CFG_ENABLE_NVIDIA_DEVICES" == "true" || "$category" == "streaming" ]]; then
         container_env+=",
@@ -1202,11 +1226,11 @@ _generate_variant() {
     fi
 
     if [[ "$mode" == "image" ]]; then
-        generate_devcontainer_json "$devcontainer_dir" "$image_tag" "$category" "$skip_category_extensions"
+        generate_devcontainer_json "$devcontainer_dir" "$image_tag" "$category" "$skip_category_extensions" "false"
     elif [[ "$mode" == "base" ]]; then
-        generate_devcontainer_json "$devcontainer_dir" "$image_tag" "$category" "$skip_category_extensions"
+        generate_devcontainer_json "$devcontainer_dir" "$image_tag" "$category" "$skip_category_extensions" "false"
     else
-        generate_devcontainer_json "$devcontainer_dir" "" "" "$skip_category_extensions"
+        generate_devcontainer_json "$devcontainer_dir" "" "" "$skip_category_extensions" "false"
     fi
     mv "$devcontainer_dir/devcontainer.json" "$devcontainer_dir/devcontainer${suffix}.json"
     print_success "Created: devcontainer${suffix}.json"
@@ -2240,4 +2264,6 @@ main() {
     show_activation_instructions
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
