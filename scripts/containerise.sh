@@ -43,6 +43,7 @@ source "$SCRIPT_DIR/lib/container.sh"
 MODE="" # "base" or "image"
 CATEGORY_FLAG=""
 CATEGORY_FLAGS=() # All category flags (for --nest filter)
+PRIORITY_VALUES=() # Folder names or categories to build first
 BARE_MODE=false
 USE_DEFAULTS=false
 CONFIG_FILE=""
@@ -75,6 +76,7 @@ MODES:
   --nest    Recursively rebuild all base and img containers in subdirectories
             Use --nest . to include the root directory itself
             Optionally filter to one or more categories: --nest --dev-tools
+            Optionally prioritise folders or categories: --priority=FS/dev-control,WEBDEV
   --regen   Delete all .devcontainer dirs before nest rebuild (forces regeneration)
             Category filters apply here too: --nest --regen --dev-tools
   --no-cache  Build base images without layer cache (force full image rebuild)
@@ -107,6 +109,9 @@ EXAMPLES:
   # Rebuild multiple categories at once
   cd ~/PRO && containerise.sh --nest --web-dev --streaming
 
+  # Prioritize folders or categories (FS/ is optional for folder basenames)
+  cd ~/PRO && containerise.sh --nest --priority=FS/dev-control,WEBDEV
+
   # Rebuild current directory as root + all subdirectories
   cd ~/PRO/ART && containerise.sh --nest .
 
@@ -128,7 +133,24 @@ EOF
 # CLI Argument Parsing
 ################################################################################
 
+nest_priority_parse_values() {
+    local csv="${1:-}"
+    local item
+    IFS=',' read -ra priority_items <<<"$csv"
+    for item in "${priority_items[@]}"; do
+        item=$(printf '%s' "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        [[ -n "$item" ]] || continue
+        local duplicate=false
+        local existing
+        for existing in "${PRIORITY_VALUES[@]}"; do
+            [[ "$existing" == "$item" ]] && duplicate=true && break
+        done
+        [[ "$duplicate" == false ]] && PRIORITY_VALUES+=("$item")
+    done
+}
+
 parse_args() {
+    local priority_pending=false
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -h | --help)
@@ -197,6 +219,22 @@ parse_args() {
                 EXCLUDE_DIRS+=("${1#*=}")
                 shift
                 ;;
+            --priority=*)
+                nest_priority_parse_values "${1#*=}"
+                [[ "${1#*=}" == *, ]] && priority_pending=true
+                shift
+                ;;
+            --priority)
+                if [[ -n "${2:-}" && "$2" != -* ]]; then
+                    nest_priority_parse_values "$2"
+                    [[ "$2" == *, ]] && priority_pending=true
+                    [[ "$2" != *, ]] && priority_pending=false
+                    shift 2
+                else
+                    print_error "--priority requires a folder or category"
+                    exit 1
+                fi
+                ;;
             --game-dev | --art | --data-science | --streaming | --web-dev | --dev-tools)
                 CATEGORY_FLAG="${1#--}"
                 CATEGORY_FLAGS+=("$1") # Keep -- prefix for run_nest_mode passthrough
@@ -221,11 +259,17 @@ parse_args() {
                 exit 1
                 ;;
             *)
-                # Positional argument = project path
-                if [[ -z "$PROJECT_PATH" ]]; then
-                    PROJECT_PATH="$1"
+                if [[ "$priority_pending" == true ]]; then
+                    nest_priority_parse_values "$1"
+                    [[ "$1" != *, ]] && priority_pending=false
+                    shift
+                else
+                    # Positional argument = project path
+                    if [[ -z "$PROJECT_PATH" ]]; then
+                        PROJECT_PATH="$1"
+                    fi
+                    shift
                 fi
-                shift
                 ;;
         esac
     done
@@ -1423,6 +1467,116 @@ generate_image_devcontainer() {
 # Nest Mode - Recursively rebuild all base and img containers
 ################################################################################
 
+nest_priority_normalise() {
+    local value="${1:-}"
+    value="${value#--}"
+    value="${value#./}"
+    value="${value%/}"
+    printf '%s' "${value,,}"
+}
+
+nest_priority_matches_project() {
+    local path="${1:-}"
+    local category="${2:-}"
+    local selector="${3:-}"
+
+    path="${path#./}"
+    path="${path%/}"
+
+    local path_normalised
+    local category_normalised
+    local selector_normalised
+    local basename_normalised
+    local selector_basename
+
+    path_normalised=$(nest_priority_normalise "$path")
+    category_normalised=$(nest_priority_normalise "$category")
+    selector_normalised=$(nest_priority_normalise "$selector")
+    basename_normalised="${path_normalised##*/}"
+    selector_basename="${selector_normalised##*/}"
+
+    [[ "$category_normalised" == "$selector_normalised" ]] && return 0
+    [[ "$path_normalised" == "$selector_normalised" ]] && return 0
+    [[ "$basename_normalised" == "$selector_normalised" ]] && return 0
+    [[ "$basename_normalised" == "$selector_basename" ]] && return 0
+    [[ "$path_normalised" == */"$selector_normalised" ]] && return 0
+
+    return 1
+}
+
+nest_priority_build_order() {
+    local -a projects=("$@")
+    local -a category_order=()
+    local -a seen_categories=()
+    local proj path type category selector cat
+
+    # Categories touched by priority selectors lead the build.
+    for selector in "${PRIORITY_VALUES[@]}"; do
+        for proj in "${projects[@]}"; do
+            IFS='|' read -r path type category <<<"$proj"
+            if nest_priority_matches_project "$path" "$category" "$selector"; then
+                cat="${category,,}"
+                local duplicate=false
+                local seen
+                for seen in "${seen_categories[@]}"; do
+                    [[ "$seen" == "$cat" ]] && duplicate=true && break
+                done
+                [[ "$duplicate" == false ]] && {
+                    seen_categories+=("$cat")
+                    category_order+=("$cat")
+                }
+            fi
+        done
+    done
+
+    # Preserve the remaining categories in discovery order.
+    for proj in "${projects[@]}"; do
+        IFS='|' read -r path type category <<<"$proj"
+        cat="${category,,}"
+        local duplicate=false
+        local seen
+        for seen in "${seen_categories[@]}"; do
+            [[ "$seen" == "$cat" ]] && duplicate=true && break
+        done
+        [[ "$duplicate" == false ]] && {
+            seen_categories+=("$cat")
+            category_order+=("$cat")
+        }
+    done
+
+    # Within each category, priority entries lead while every BASE precedes every IMG.
+    for cat in "${category_order[@]}"; do
+        local -a priority_bases=()
+        local -a remaining_bases=()
+        local -a priority_images=()
+        local -a remaining_images=()
+
+        for proj in "${projects[@]}"; do
+            IFS='|' read -r path type category <<<"$proj"
+            [[ "${category,,}" != "$cat" ]] && continue
+
+            local prioritised=false
+            for selector in "${PRIORITY_VALUES[@]}"; do
+                if nest_priority_matches_project "$path" "$category" "$selector"; then
+                    prioritised=true
+                    break
+                fi
+            done
+
+            if [[ "$type" == "BASE" ]]; then
+                [[ "$prioritised" == true ]] && priority_bases+=("$proj") || remaining_bases+=("$proj")
+            else
+                [[ "$prioritised" == true ]] && priority_images+=("$proj") || remaining_images+=("$proj")
+            fi
+        done
+
+        [[ ${#priority_bases[@]} -gt 0 ]] && printf '%s\n' "${priority_bases[@]}"
+        [[ ${#remaining_bases[@]} -gt 0 ]] && printf '%s\n' "${remaining_bases[@]}"
+        [[ ${#priority_images[@]} -gt 0 ]] && printf '%s\n' "${priority_images[@]}"
+        [[ ${#remaining_images[@]} -gt 0 ]] && printf '%s\n' "${remaining_images[@]}"
+    done
+}
+
 # Return 0 if an ABSOLUTE candidate path falls under any --exclude entry.
 # EXCLUDE_DIRS entries may be absolute, or relative to the nest root ($2); both forms (and "./"-prefixed relatives) are normalised before comparison.
 nest_path_is_excluded() {
@@ -1673,6 +1827,9 @@ run_nest_mode() {
     print_kv "Starting from" "$start_dir"
     if [[ -n "$allowed_cats" ]]; then
         print_kv "Filter to categories" "$allowed_cats"
+    fi
+    if [[ ${#PRIORITY_VALUES[@]} -gt 0 ]]; then
+        print_kv "Priority" "${PRIORITY_VALUES[*]}"
     fi
     [[ "$include_root" == true ]] && print_kv "Include root" "yes"
     if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]]; then
@@ -1987,8 +2144,11 @@ run_nest_mode() {
         return 1
     fi
 
+    local -a build_projects
+    mapfile -t build_projects < <(nest_priority_build_order "${known_projects[@]}")
+
     local idx=1
-    for proj in "${known_projects[@]}"; do
+    for proj in "${build_projects[@]}"; do
         IFS='|' read -r path type category <<<"$proj"
         printf "  ${CYAN}%d.${NC} %-30s ${YELLOW}%s${NC} ${GREEN}(%s)${NC}\n" "$idx" "$path" "$type" "$category"
         ((idx++))
@@ -2082,7 +2242,7 @@ run_nest_mode() {
     print_header "Building recognised containers"
     echo ""
 
-    for proj in "${known_projects[@]}"; do
+    for proj in "${build_projects[@]}"; do
         IFS='|' read -r path type category <<<"$proj"
         local full_path="$start_dir/$path"
         [[ "$path" == "." ]] && full_path="$start_dir"
