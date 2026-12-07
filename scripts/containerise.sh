@@ -1542,9 +1542,7 @@ nest_priority_build_order() {
         }
     done
 
-    # Within each category, priority entries lead and all BASE entries precede
-    # the IMG entries. This keeps category base images reused before projects
-    # that depend on them.
+    # Within each category, priority entries lead and all BASE entries precede the IMG entries. This keeps category base images reused before projects that depend on them.
     for cat in "${category_order[@]}"; do
         local -a priority_bases=()
         local -a remaining_bases=()
