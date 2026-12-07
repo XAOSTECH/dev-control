@@ -1413,7 +1413,6 @@ dc_init_commit_and_push() {
                 print_warning "Force-push failed for $dir_label (amended locally)"
             fi
         fi
-        reconcile_codeql_default_setup
     else
         git commit -m "chore(dc-init): ${verb} ${description}" --quiet
         print_success "Committed template ${verb} for $dir_label"
@@ -1422,8 +1421,8 @@ dc_init_commit_and_push() {
                 print_warning "Push failed for $dir_label (committed locally)"
             fi
         fi
-        reconcile_codeql_default_setup
     fi
+    reconcile_codeql_default_setup
 }
 
 # ============================================================================
