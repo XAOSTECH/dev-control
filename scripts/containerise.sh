@@ -109,7 +109,7 @@ EXAMPLES:
   # Rebuild multiple categories at once
   cd ~/PRO && containerise.sh --nest --web-dev --streaming
 
-  # Prioritize folders or categories (FS/ is optional for folder basenames)
+  # Prioritise folders or categories (folder prefixes are optional)
   cd ~/PRO && containerise.sh --nest --priority=FS/dev-control,WEBDEV
 
   # Rebuild current directory as root + all subdirectories
@@ -150,7 +150,6 @@ nest_priority_parse_values() {
 }
 
 parse_args() {
-    local priority_pending=false
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -h | --help)
@@ -221,14 +220,11 @@ parse_args() {
                 ;;
             --priority=*)
                 nest_priority_parse_values "${1#*=}"
-                [[ "${1#*=}" == *, ]] && priority_pending=true
                 shift
                 ;;
             --priority)
                 if [[ -n "${2:-}" && "$2" != -* ]]; then
                     nest_priority_parse_values "$2"
-                    [[ "$2" == *, ]] && priority_pending=true
-                    [[ "$2" != *, ]] && priority_pending=false
                     shift 2
                 else
                     print_error "--priority requires a folder or category"
@@ -259,17 +255,11 @@ parse_args() {
                 exit 1
                 ;;
             *)
-                if [[ "$priority_pending" == true ]]; then
-                    nest_priority_parse_values "$1"
-                    [[ "$1" != *, ]] && priority_pending=false
-                    shift
-                else
-                    # Positional argument = project path
-                    if [[ -z "$PROJECT_PATH" ]]; then
-                        PROJECT_PATH="$1"
-                    fi
-                    shift
+                # Positional argument = project path
+                if [[ -z "$PROJECT_PATH" ]]; then
+                    PROJECT_PATH="$1"
                 fi
+                shift
                 ;;
         esac
     done
@@ -1475,6 +1465,11 @@ nest_priority_normalise() {
     printf '%s' "${value,,}"
 }
 
+nest_priority_alphanumeric() {
+    local value="${1:-}"
+    printf '%s' "$value" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]//g'
+}
+
 nest_priority_matches_project() {
     local path="${1:-}"
     local category="${2:-}"
@@ -1483,11 +1478,9 @@ nest_priority_matches_project() {
     path="${path#./}"
     path="${path%/}"
 
-    local path_normalised
-    local category_normalised
-    local selector_normalised
-    local basename_normalised
-    local selector_basename
+    local path_normalised category_normalised selector_normalised
+    local basename_normalised selector_basename
+    local category_key selector_key basename_key selector_basename_key
 
     path_normalised=$(nest_priority_normalise "$path")
     category_normalised=$(nest_priority_normalise "$category")
@@ -1495,11 +1488,16 @@ nest_priority_matches_project() {
     basename_normalised="${path_normalised##*/}"
     selector_basename="${selector_normalised##*/}"
 
-    [[ "$category_normalised" == "$selector_normalised" ]] && return 0
+    category_key=$(nest_priority_alphanumeric "$category_normalised")
+    selector_key=$(nest_priority_alphanumeric "$selector_normalised")
+    basename_key=$(nest_priority_alphanumeric "$basename_normalised")
+    selector_basename_key=$(nest_priority_alphanumeric "$selector_basename")
+
+    [[ "$category_key" == "$selector_key" ]] && return 0
     [[ "$path_normalised" == "$selector_normalised" ]] && return 0
     [[ "$basename_normalised" == "$selector_normalised" ]] && return 0
     [[ "$basename_normalised" == "$selector_basename" ]] && return 0
-    [[ "$path_normalised" == */"$selector_normalised" ]] && return 0
+    [[ "$basename_key" == "$selector_basename_key" ]] && return 0
 
     return 1
 }
@@ -1544,7 +1542,9 @@ nest_priority_build_order() {
         }
     done
 
-    # Within each category, priority entries lead while every BASE precedes every IMG.
+    # Within each category, priority entries lead and all BASE entries precede
+    # the IMG entries. This keeps category base images reused before projects
+    # that depend on them.
     for cat in "${category_order[@]}"; do
         local -a priority_bases=()
         local -a remaining_bases=()
@@ -2144,6 +2144,8 @@ run_nest_mode() {
         return 1
     fi
 
+    # build_projects is the priority-derived execution order.
+    # known_projects remains the discovery source for nest.json.
     local -a build_projects
     mapfile -t build_projects < <(nest_priority_build_order "${known_projects[@]}")
 
@@ -2155,7 +2157,8 @@ run_nest_mode() {
     done
     echo ""
 
-    # Save to nest.json (only known projects)
+    # Save nest.json in discovery order (only known projects).
+    # The runtime priority is a one-off build-order overlay, not a nest.json rewrite.
     mkdir -p "$start_dir/.devcontainer"
     {
         echo "{"

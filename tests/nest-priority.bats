@@ -32,8 +32,21 @@ setup() {
     assert_equal "${build_order[2]}" "WEB|BASE|web-dev"
 }
 
+@test "priority folder prefix is optional at every depth" {
+    PRIORITY_VALUES=("UNRELATED/PREFIX/dev-control")
+    mapfile -t build_order < <(
+        nest_priority_build_order \
+            "SYS|IMG|dev-tools" \
+            "WEB|BASE|web-dev" \
+            "ANY/DEPTH/dev-control|BASE|dev-tools"
+    )
+    assert_equal "${build_order[0]}" "ANY/DEPTH/dev-control|BASE|dev-tools"
+    assert_equal "${build_order[1]}" "SYS|IMG|dev-tools"
+    assert_equal "${build_order[2]}" "WEB|BASE|web-dev"
+}
+
 @test "category priority places matching category first with bases first" {
-    PRIORITY_VALUES=("web-dev")
+    PRIORITY_VALUES=("WEBDEV")
     mapfile -t build_order < <(
         nest_priority_build_order \
             "SYS|IMG|dev-tools" \
