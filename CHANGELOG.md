@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.20] - 2026-12-07
+
+### Added
+- add nest priority flag
+- share host AGNT scripts across containers
+
+### Fixed
+- apply ShellCheck, shfmt and CodeQL remediation
+- refine nest priority matching and category order
+- run AGNT bootstrap with root permissions
+- reconcile setup after every dc-init
+- reformat generated commit scopes
+- detect C and C++ only with build evidence
+- reconcile advanced CodeQL setup
+- stage generated Dependabot config
+- pin AGNT source instead of local dev-agent image
+
+### Changed
+- chore: humanise hard-wrapped comments and prose
+
 ## [0.5.19] - 2026-12-06 (re-release)
 
 ### Added
