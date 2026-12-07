@@ -85,6 +85,14 @@ USER ${CATEGORY}
 
 WORKDIR /workspaces
 
-# Copy the agent binaries directly from your local dev-agent image
-COPY --from=localhost/dev-agent:latest /usr/local/bin/agent /usr/local/bin/agent
-COPY --from=localhost/dev-agent:latest /usr/local/bin/mcp_server.sh /usr/local/bin/mcp_server.sh
+# Reproducible AGNT local-agent integration.
+# Use the source-pinned scripts; never rely on a host-only `localhost/dev-agent`
+# image that may not exist in a fresh Buildah/Podman/CI build environment.
+RUN mkdir -p /usr/local/bin \
+    && curl -fsSL --retry 3 --retry-delay 2 \
+         https://raw.githubusercontent.com/XAOSTECH/AGNT/7ccfa97b528efc25bdd0db428203e3b55de24fe0/agent.sh \
+         -o /usr/local/bin/agent \
+    && curl -fsSL --retry 3 --retry-delay 2 \
+         https://raw.githubusercontent.com/XAOSTECH/AGNT/7ccfa97b528efc25bdd0db428203e3b55de24fe0/mcp_server.sh \
+         -o /usr/local/bin/mcp_server.sh \
+    && chmod 755 /usr/local/bin/agent /usr/local/bin/mcp_server.sh
