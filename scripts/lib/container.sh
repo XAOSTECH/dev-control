@@ -464,6 +464,41 @@ check_podman() {
     fi
 }
 
+# Configure build temporary storage on a real filesystem.
+# DC_BUILD_TMPDIR overrides automatic discovery.  Podman's graph root is the
+# preferred fallback because Buildah layer writes must share the host storage
+# filesystem rather than a container tmpfs or /run.
+configure_build_tmpdir() {
+    if [[ -n "${DC_BUILD_TMPDIR:-}" ]]; then
+        export TMPDIR="${DC_BUILD_TMPDIR/#\~/$HOME}"
+    elif [[ -n "${TMPDIR:-}" && "$TMPDIR" != /tmp/* && "$TMPDIR" != /run/* && "$TMPDIR" != /tmp && "$TMPDIR" != /run ]]; then
+        return 0
+    else
+        local graph_root
+        graph_root=$(podman info --format '{{.Store.GraphRoot}}' 2>/dev/null || true)
+        if [[ -n "$graph_root" ]]; then
+            export TMPDIR="${graph_root%/*}/.build-tmp"
+        else
+            export TMPDIR="$HOME/.cache/dev-control/.build-tmp"
+        fi
+    fi
+
+    mkdir -p "$TMPDIR"
+    print_info "Build TMPDIR → $TMPDIR"
+}
+
+# Report rootless Podman storage location and available capacity before builds.
+check_build_storage() {
+    command -v podman >/dev/null 2>&1 || return 0
+
+    local graph_root
+    graph_root=$(podman info --format '{{.Store.GraphRoot}}' 2>/dev/null || true)
+    if [[ -n "$graph_root" ]]; then
+        print_info "Podman graph root → $graph_root"
+        df -h "$graph_root" 2>/dev/null | tail -n 1 | awk '{print "Storage capacity → "$4" available ("$5" used)"}'
+    fi
+}
+
 # Install rootless podman on Ubuntu
 install_rootless_podman() {
     print_header "Installing Rootless Podman"

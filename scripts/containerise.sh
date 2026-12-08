@@ -921,19 +921,24 @@ generate_devcontainer_json() {
     fi
     mounts+=",\"source=${remote_user}-ssh,target=/home/${remote_user}/.ssh,type=volume,U=true\""
     mounts+=",\"source=${remote_user}-${proj_slug}-cache,target=/home/${remote_user}/.cache,type=volume,U=true\""
+    # Use disk-backed volumes for temporary files. The previous 512 MiB tmpfs
+    # was host-memory backed and exhausted before the container's real storage.
+    mounts+=",\"source=${remote_user}-${proj_slug}-tmp,target=/tmp,type=volume,U=true\""
+    mounts+=",\"source=${remote_user}-${proj_slug}-var-tmp,target=/var/tmp,type=volume,U=true\""
     mounts+=",\"source=${remote_user}-${proj_slug}-devcontainer,target=/home/${remote_user}/.devcontainer,type=volume,U=true\""
 
     # Build NVIDIA device mounts if enabled.
     # --userns=keep-id is intentionally omitted: VS Code Dev Containers auto-adds it for Podman when container UID matches host UID, so including it in runArgs duplicates the flag, breaks user namespace mapping, and produces EACCES on .gnupg / .ssh / .cache at runtime.
-    # The tmpfs on /tmp is always required: build-layer /tmp perms are unreliable on fuse-overlayfs (loses sticky/world-write bits → 755 root:root at start), which blocks the devcontainers CLI from staging its session dir and silently skips postCreateCommand. A tmpfs mount guarantees 1777 from the start.
-    local run_args="\"--tmpfs=/tmp:exec,nosuid,size=512m,mode=1777\""
+    # /tmp and /var/tmp are disk-backed named volumes above. PostCreate fixes
+    # their sticky permissions because fuse-overlayfs can strip them.
+    local run_args=""
     if [[ "$CFG_ENABLE_NVIDIA_DEVICES" == "true" ]]; then
-        run_args+=",\"--shm-size=1g\",\"--device=/dev/dri\",\"--device=/dev/nvidia0\",\"--device=/dev/nvidiactl\",\"--device=/dev/nvidia-modeset\",\"--device=/dev/nvidia-uvm\",\"--device=/dev/nvidia-uvm-tools\""
+        run_args="\"--shm-size=1g\",\"--device=/dev/dri\",\"--device=/dev/nvidia0\",\"--device=/dev/nvidiactl\",\"--device=/dev/nvidia-modeset\",\"--device=/dev/nvidia-uvm\",\"--device=/dev/nvidia-uvm-tools\""
     fi
 
     # Streaming category: always enable NVIDIA devices and DRI/KMS access. Do not hard-require a specific USB video node at start time.
     if [[ "$category" == "streaming" ]]; then
-        run_args="\"--tmpfs=/tmp:exec,nosuid,size=512m,mode=1777\",\"--shm-size=1g\",\"--device=/dev/dri\",\"--device=/dev/nvidia0\",\"--device=/dev/nvidiactl\",\"--device=/dev/nvidia-modeset\",\"--device=/dev/nvidia-uvm\",\"--device=/dev/nvidia-uvm-tools\",\"--group-add=video\",\"--group-add=render\",\"--security-opt=label=disable\""
+        run_args="\"--shm-size=1g\",\"--device=/dev/dri\",\"--device=/dev/nvidia0\",\"--device=/dev/nvidiactl\",\"--device=/dev/nvidia-modeset\",\"--device=/dev/nvidia-uvm\",\"--device=/dev/nvidia-uvm-tools\",\"--group-add=video\",\"--group-add=render\",\"--security-opt=label=disable\""
     fi
 
     # Build extensions array (default + category-specific)
@@ -1032,7 +1037,7 @@ generate_devcontainer_json() {
     ${container_env}
   },
   "postCreateCommand": {
-    "fixPerms": "CID=\$(cat /etc/hostname) && docker exec -u root \$CID chmod u+s /usr/bin/sudo 2>/dev/null || true && docker exec -u root \$CID chown ${uid}:${uid} /home/${remote_user} 2>/dev/null || true && docker exec -u root \$CID chmod 755 /home/${remote_user} 2>/dev/null || true && docker exec -u root \$CID chmod 700 /home/${remote_user}/.gnupg /home/${remote_user}/.ssh 2>/dev/null || true && sudo chown -R ${uid}:${uid} . 2>/dev/null || true && sudo mkdir -p /run/user/${uid}/gnupg && sudo chown -R ${uid}:${uid} /run/user/${uid} 2>/dev/null || true && ln -sf /tmp/wayland-0 /run/user/${uid}/wayland-0 2>/dev/null || true",
+    "fixPerms": "CID=\$(cat /etc/hostname) && docker exec -u root \$CID chmod u+s /usr/bin/sudo 2>/dev/null || true && docker exec -u root \$CID chown ${uid}:${uid} /home/${remote_user} 2>/dev/null || true && docker exec -u root \$CID chmod 755 /home/${remote_user} 2>/dev/null || true && docker exec -u root \$CID chmod 1777 /tmp /var/tmp 2>/dev/null || true && docker exec -u root \$CID chmod 700 /home/${remote_user}/.gnupg /home/${remote_user}/.ssh 2>/dev/null || true && sudo chown -R ${uid}:${uid} . 2>/dev/null || true && sudo mkdir -p /run/user/${uid}/gnupg && sudo chown -R ${uid}:${uid} /run/user/${uid} 2>/dev/null || true && ln -sf /tmp/wayland-0 /run/user/${uid}/wayland-0 2>/dev/null || true",
     "gitCfg": "${git_config_json}",
     ${gpg_fwd_step}
     "ghAuth": "command -v gh >/dev/null 2>&1 && { gh auth status -h github.com 2>/dev/null || echo 'WARNING: gh credentials stale — run: gh auth login -h github.com'; } || true",
@@ -1364,18 +1369,8 @@ build_base_image() {
         local build_args=(--pull=true)
         [[ "$NO_CACHE" == "true" ]] && build_args+=("--no-cache")
 
-        # Ensure buildah layer tarballs go to the real filesystem.
-        if [[ -z "${TMPDIR:-}" || "$TMPDIR" == /tmp* || "$TMPDIR" == /run* ]]; then
-            local _gr
-            _gr=$(podman info --format '{{.Store.GraphRoot}}' 2>/dev/null || true)
-            if [[ -n "$_gr" ]]; then
-                export TMPDIR="${_gr%/*}/.build-tmp"
-            else
-                export TMPDIR="$HOME/.cache/dev-control/.build-tmp"
-            fi
-            mkdir -p "$TMPDIR"
-            print_info "Build TMPDIR → $TMPDIR"
-        fi
+        check_build_storage
+        configure_build_tmpdir
 
         if podman build "${build_args[@]}" --format=docker -t "$image_tag" .; then
             echo ""
@@ -1967,17 +1962,8 @@ run_nest_mode() {
     nest_set_terminal_title "dc-contain: Nest | Scanning $start_dir"
 
     # Route buildah/podman layer writes to the real filesystem.
-    if [[ -z "${TMPDIR:-}" || "$TMPDIR" == /tmp* || "$TMPDIR" == /run* ]]; then
-        local _gr
-        _gr=$(podman info --format '{{.Store.GraphRoot}}' 2>/dev/null || true)
-        if [[ -n "$_gr" ]]; then
-            export TMPDIR="${_gr%/*}/.build-tmp"
-        else
-            export TMPDIR="$HOME/.cache/dev-control/.build-tmp"
-        fi
-        mkdir -p "$TMPDIR"
-        print_info "Build TMPDIR → $TMPDIR"
-    fi
+    check_build_storage
+    configure_build_tmpdir
     # Collect allowed categories from remaining args (--art, --game-dev, etc.)
     local allowed_cats=""
     for arg in "$@"; do
