@@ -1,11 +1,5 @@
 # ============================================================================
-# Repository Update Workflow Template (update.yml)
-# ============================================================================
-#
-# ORIGIN: https://github.com/XAOSTECH/dev-control
-# This workflow template is part of the dev-control toolkit.
-# See: https://github.com/XAOSTECH/dev-control/blob/main/workflows-templates/
-#
+# Repository Update Workflow (update.yml)
 # ============================================================================
 #
 # Automates repository maintenance tasks including:

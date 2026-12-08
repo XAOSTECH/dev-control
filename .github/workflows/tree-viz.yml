@@ -2,12 +2,6 @@
 # Git Tree Visualisation Workflow (tree-viz.yml)
 # ============================================================================
 #
-# ORIGIN: https://github.com/XAOSTECH/dev-control
-# This workflow template is part of the dev-control toolkit.
-# See: https://github.com/XAOSTECH/dev-control/blob/main/workflows-templates/
-#
-# ============================================================================
-#
 # Generates an interactive HTML visualisation of the repository's git tree.
 # Produces a fractal-style tree with waving leaves, showing commits, branches, merges, and tags in an animated, scrollable canvas.
 #

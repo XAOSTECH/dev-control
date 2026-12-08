@@ -1,11 +1,5 @@
 # ============================================================================
-# Release Workflow Template (release.yml)
-# ============================================================================
-#
-# ORIGIN: https://github.com/XAOSTECH/dev-control
-# This workflow template is part of the dev-control toolkit.
-# See: https://github.com/XAOSTECH/dev-control/blob/main/workflows-templates/
-#
+# Release Workflow (release.yml)
 # ============================================================================
 #
 # Automates GitHub releases for any project using packaging.sh.
@@ -1343,7 +1337,7 @@ jobs:
           fi
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "---" >> $GITHUB_STEP_SUMMARY
-          echo "*Workflow template from [dev-control](https://github.com/XAOSTECH/dev-control)*" >> $GITHUB_STEP_SUMMARY
+          echo "*Release workflow powered by [dev-control](https://github.com/XAOSTECH/dev-control)*" >> $GITHUB_STEP_SUMMARY
 
   # Visible placeholder so the Actions log URL never 404s when fix mode is active.
   release_routing:
