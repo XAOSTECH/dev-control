@@ -68,7 +68,7 @@ jobs:
             echo "Both scans complete on $SHA"
           else
             echo "proceed=false" >> "$GITHUB_OUTPUT"
-            echo "Peer ($PEER) not yet complete on $SHA — skipping"
+            echo "Peer ($PEER) not yet complete on $SHA – skipping"
           fi
 
   remediate:
@@ -207,7 +207,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ALERT_LIST=$(jq -r '.[] | "- [\(.severity | ascii_upcase)] \(.rule) — \(.file):\(.line) — \(.message)"' \
+          ALERT_LIST=$(jq -r '.[] | "- [\(.severity | ascii_upcase)] \(.rule) – \(.file):\(.line) – \(.message)"' \
             /tmp/alerts.json 2>/dev/null | head -20 || true)
           echo "alert_list<<EOF" >> "$GITHUB_OUTPUT"
           echo "$ALERT_LIST" >> "$GITHUB_OUTPUT"
@@ -266,7 +266,7 @@ jobs:
             --jq '[.[] | select(.title == "Auto-Remediation: Security and Lint Fixes")] | length' \
             2>/dev/null || echo 0)
           if [[ "$OPEN" -gt 0 ]]; then
-            echo "An auto-remediate PR is already open — skipping duplicate creation"
+            echo "An auto-remediate PR is already open – skipping duplicate creation"
             git push origin --delete "$BRANCH" 2>/dev/null || true
             exit 0
           fi
