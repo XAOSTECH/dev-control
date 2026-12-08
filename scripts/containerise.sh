@@ -57,6 +57,7 @@ PRUNE_MODE=false
 PRUNE_ALL=false
 PRUNE_IMAGES=false
 EXCLUDE_DIRS=()
+ONLY_DIRS=()
 
 ################################################################################
 # Help
@@ -86,6 +87,10 @@ MODES:
                          or category names. Comma-separated lists are supported.
                          Forms: --exclude dev-control, --exclude=FS/dev-control,web-dev,
                          --exclude:FS/dev-control,web-dev
+  --only DIR [DIR..]     Rebuild only matching directories or categories.
+                         Opposite of --exclude; accepts absolute paths, paths relative
+                         to the nest root, folder names, or category names.
+                         Forms: --only dev-control, --only=FS/dev-control,DATA,web-dev
   -y, --yes, --force     Assume "yes" to every confirmation prompt (non-interactive)
 
 CATEGORIES:
@@ -108,6 +113,9 @@ EXAMPLES:
 
   # Rebuild only dev-tools containers (base + img) in a project tree
   cd ~/PRO && containerise.sh --nest --dev-tools cd ~/PRO && containerise.sh --nest --regen --dev-tools
+
+  # Rebuild only selected folders or categories
+  cd ~/PRO && containerise.sh --nest --only=FS/dev-control,DATA,web-dev
 
   # Rebuild multiple categories at once
   cd ~/PRO && containerise.sh --nest --web-dev --streaming
@@ -155,12 +163,26 @@ nest_priority_parse_values() {
 nest_exclude_parse_values() {
     local csv="${1:-}"
     local item
-    local -a exclude_items=()
-    IFS=',' read -ra exclude_items <<<"$csv"
-    for item in "${exclude_items[@]}"; do
+    nest_selector_parse_values "$csv" EXCLUDE_DIRS
+}
+
+nest_only_parse_values() {
+    local csv="${1:-}"
+    nest_selector_parse_values "$csv" ONLY_DIRS
+}
+
+nest_selector_parse_values() {
+    local csv="${1:-}"
+    local target_name="${2:-}"
+    local item
+    local -a selector_items=()
+    local -n target_array="$target_name"
+    IFS=',' read -ra selector_items <<<"$csv"
+    for item in "${selector_items[@]}"; do
         item=$(printf '%s' "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
         item="${item#--exclude}"
         item="${item#--skip}"
+        item="${item#--only}"
         item="${item#=}"
         item="${item#:}"
         item="${item#./}"
@@ -169,10 +191,10 @@ nest_exclude_parse_values() {
 
         local duplicate=false
         local existing
-        for existing in "${EXCLUDE_DIRS[@]}"; do
+        for existing in "${target_array[@]}"; do
             [[ "$existing" == "$item" ]] && duplicate=true && break
         done
-        [[ "$duplicate" == false ]] && EXCLUDE_DIRS+=("$item")
+        [[ "$duplicate" == false ]] && target_array+=("$item")
     done
 }
 
@@ -238,6 +260,21 @@ parse_args() {
                 ;;
             --exclude:* | --skip:*)
                 nest_exclude_parse_values "${1#*:}"
+                shift
+                ;;
+            --only)
+                shift
+                while [[ $# -gt 0 && ! "$1" =~ ^- ]]; do
+                    nest_only_parse_values "$1"
+                    shift
+                done
+                ;;
+            --only=*)
+                nest_only_parse_values "${1#*=}"
+                shift
+                ;;
+            --only:*)
+                nest_only_parse_values "${1#*:}"
                 shift
                 ;;
             --priority=*)
@@ -1487,36 +1524,68 @@ nest_priority_alphanumeric() {
     printf '%s' "$value" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]//g'
 }
 
+# Match one candidate against the shared selector syntax used by priority,
+# --exclude and --only.
+nest_selector_matches() {
+    local candidate="${1%/}"
+    local start_dir="${2%/}"
+    local category="${3:-}"
+    local selector="${4:-}"
+
+    selector="${selector#--}"
+    selector="${selector#./}"
+    selector="${selector%/}"
+    [[ -n "$selector" ]] || return 1
+
+    if [[ -n "$start_dir" && "$candidate" != /* ]]; then
+        candidate="${candidate#./}"
+        if [[ "$candidate" == "." ]]; then
+            candidate="$start_dir"
+        else
+            candidate="$start_dir/$candidate"
+        fi
+    fi
+    candidate="${candidate%/}"
+
+    local candidate_basename="${candidate##*/}"
+    local candidate_key category_key selector_key selector_basename
+    candidate_key=$(nest_priority_alphanumeric "$candidate_basename")
+    selector_basename="${selector##*/}"
+
+    if [[ -n "$category" ]]; then
+        category_key=$(nest_priority_alphanumeric "$category")
+        selector_key=$(nest_priority_alphanumeric "$selector")
+        [[ "$category_key" == "$selector_key" ]] && return 0
+    fi
+
+    if [[ "$selector" == /* ]]; then
+        [[ "$candidate" == "$selector" || "$candidate" == "$selector/"* ]] && return 0
+        return 1
+    fi
+
+    local relative=""
+    if [[ -n "$start_dir" && "$candidate" == "$start_dir/"* ]]; then
+        relative="${candidate#"$start_dir"/}"
+    fi
+
+    [[ "$candidate_basename" == "$selector" || "$candidate_basename" == "$selector_basename" ]] && return 0
+    [[ "$candidate_key" == "$(nest_priority_alphanumeric "$selector_basename")" ]] && return 0
+    [[ -n "$relative" && ( "$relative" == "$selector" || "$relative" == "$selector/"* ) ]] && return 0
+
+    if [[ -n "$start_dir" ]]; then
+        local absolute_selector="${start_dir}/${selector}"
+        absolute_selector="${absolute_selector%/}"
+        [[ "$candidate" == "$absolute_selector" || "$candidate" == "$absolute_selector/"* ]] && return 0
+    fi
+
+    return 1
+}
+
 nest_priority_matches_project() {
     local path="${1:-}"
     local category="${2:-}"
     local selector="${3:-}"
-
-    path="${path#./}"
-    path="${path%/}"
-
-    local path_normalised category_normalised selector_normalised
-    local basename_normalised selector_basename
-    local category_key selector_key basename_key selector_basename_key
-
-    path_normalised=$(nest_priority_normalise "$path")
-    category_normalised=$(nest_priority_normalise "$category")
-    selector_normalised=$(nest_priority_normalise "$selector")
-    basename_normalised="${path_normalised##*/}"
-    selector_basename="${selector_normalised##*/}"
-
-    category_key=$(nest_priority_alphanumeric "$category_normalised")
-    selector_key=$(nest_priority_alphanumeric "$selector_normalised")
-    basename_key=$(nest_priority_alphanumeric "$basename_normalised")
-    selector_basename_key=$(nest_priority_alphanumeric "$selector_basename")
-
-    [[ "$category_key" == "$selector_key" ]] && return 0
-    [[ "$path_normalised" == "$selector_normalised" ]] && return 0
-    [[ "$basename_normalised" == "$selector_normalised" ]] && return 0
-    [[ "$basename_normalised" == "$selector_basename" ]] && return 0
-    [[ "$basename_key" == "$selector_basename_key" ]] && return 0
-
-    return 1
+    nest_selector_matches "$path" "" "$category" "$selector"
 }
 
 nest_priority_build_order() {
@@ -1647,71 +1716,42 @@ nest_category_for_path() {
     printf 'unknown'
 }
 
-# Return 0 if candidate project path or category matches any --exclude selector.
-# Folder selectors match by the final path component, regardless of parent prefixes.
-nest_path_is_excluded() {
+nest_selectors_match() {
     local candidate="${1%/}"
     local start_dir="${2%/}"
     local category="${3:-}"
+    local selectors_name="${4:-}"
+    local selector
+    local -n selectors="$selectors_name"
 
-    if [[ "$candidate" != /* ]]; then
-        candidate="${candidate#./}"
-        if [[ "$candidate" == "." ]]; then
-            candidate="$start_dir"
-        else
-            candidate="$start_dir/$candidate"
-        fi
-    fi
-    candidate="${candidate%/}"
-
-    local candidate_basename="${candidate##*/}"
-    local category_key=""
-    if [[ -n "$category" ]]; then
-        category_key=$(nest_priority_alphanumeric "$category")
-    fi
-
-    local _excl abs_excl selector selector_basename selector_key
-    for _excl in "${EXCLUDE_DIRS[@]}"; do
-        _excl="${_excl%/}"
-        [[ -n "$_excl" ]] || continue
-
-        if [[ "$_excl" == /* ]]; then
-            abs_excl="${_excl%/}"
-            if [[ "$candidate" == "$abs_excl" || "$candidate" == "$abs_excl/"* ]]; then
-                return 0
-            fi
-            continue
-        fi
-
-        selector="${_excl#./}"
-        selector="${selector#--}"
-        selector="${selector%/}"
-        selector_basename="${selector##*/}"
-
-        if [[ -n "$category_key" ]]; then
-            selector_key=$(nest_priority_alphanumeric "$selector")
-            [[ "$category_key" == "$selector_key" ]] && return 0
-        fi
-
-        if [[ "$candidate_basename" == "$selector_basename" || "$candidate_basename" == "$selector" ]]; then
-            return 0
-        fi
-
-        if [[ "$selector" == */* ]]; then
-            abs_excl="${start_dir}/${selector}"
-            abs_excl="${abs_excl%/}"
-            if [[ "$candidate" == "$abs_excl" || "$candidate" == "$abs_excl/"* ]]; then
-                return 0
-            fi
-            if [[ "$candidate" == *"/${selector}" || "$candidate" == *"/${selector}/"* ]]; then
-                return 0
-            fi
-        else
-            if [[ "$candidate" == "$selector" || "$candidate" == *"/$selector" || "$candidate" == *"/$selector/"* ]]; then
-                return 0
-            fi
-        fi
+    for selector in "${selectors[@]}"; do
+        nest_selector_matches "$candidate" "$start_dir" "$category" "$selector" && return 0
     done
+    return 1
+}
+
+# Return 0 if candidate project path or category matches any --exclude selector.
+# Reuses the same matcher used by --only and priority selectors.
+nest_path_is_excluded() {
+    nest_selectors_match "$1" "$2" "${3:-}" EXCLUDE_DIRS
+}
+
+nest_path_is_only_selected() {
+    [[ ${#ONLY_DIRS[@]} -eq 0 ]] && return 0
+    nest_selectors_match "$1" "$2" "${3:-}" ONLY_DIRS
+}
+
+nest_path_should_process() {
+    nest_path_is_excluded "$1" "$2" "${3:-}" && return 1
+    nest_path_is_only_selected "$1" "$2" "${3:-}"
+}
+
+nest_path_should_preserve() {
+    nest_path_is_excluded "$1" "$2" "${3:-}" && return 0
+    if [[ ${#ONLY_DIRS[@]} -gt 0 ]]; then
+        nest_path_is_only_selected "$1" "$2" "${3:-}" && return 1
+        return 0
+    fi
     return 1
 }
 
@@ -1720,11 +1760,13 @@ nest_excluded_project_basenames() {
     local -a basenames=()
     local _excl project_obj path category candidate
 
-    for _excl in "${EXCLUDE_DIRS[@]}"; do
-        _excl="${_excl%/}"
-        [[ -n "$_excl" ]] || continue
-        basenames+=("${_excl##*/}")
-    done
+    if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]]; then
+        for _excl in "${EXCLUDE_DIRS[@]}"; do
+            _excl="${_excl%/}"
+            [[ -n "$_excl" ]] || continue
+            basenames+=("${_excl##*/}")
+        done
+    fi
 
     local nest_json="$start_dir/.devcontainer/nest.json"
     [[ -f "$nest_json" ]] || nest_json="$SCRIPT_DIR/../config/containers/nest.json"
@@ -1735,13 +1777,13 @@ nest_excluded_project_basenames() {
             [[ -n "$path" && -n "$category" ]] || continue
             candidate="$start_dir"
             [[ "$path" != "." ]] && candidate="$start_dir/${path#./}"
-            if nest_path_is_excluded "$candidate" "$start_dir" "$category"; then
+            if nest_path_should_preserve "$candidate" "$start_dir" "$category"; then
                 basenames+=("${candidate##*/}")
             fi
         done < <(grep -oP '\{"path"[^}]+\}' "$nest_json" 2>/dev/null)
     fi
 
-    if nest_path_is_excluded "$start_dir" "$start_dir" "dev-tools"; then
+    if nest_path_should_preserve "$start_dir" "$start_dir" "dev-tools"; then
         basenames+=("${start_dir##*/}")
     fi
 
@@ -1750,7 +1792,7 @@ nest_excluded_project_basenames() {
         project_dir="$(dirname "$devcontainer_dir")"
         category=$(nest_category_for_path "$project_dir" "$start_dir")
         [[ "$category" == "unknown" ]] && continue
-        if nest_path_is_excluded "$project_dir" "$start_dir" "$category"; then
+        if nest_path_should_preserve "$project_dir" "$start_dir" "$category"; then
             basenames+=("${project_dir##*/}")
         fi
     done < <(find "$start_dir" -type d -name ".devcontainer" 2>/dev/null | sort)
@@ -1793,11 +1835,11 @@ run_prune_mode() {
             continue
         fi
 
-        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 && -n "$folder" ]]; then
+        if [[ -n "$folder" ]] && { [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] || [[ ${#ONLY_DIRS[@]} -gt 0 ]]; }; then
             local folder_category
             folder_category=$(nest_category_for_path "$folder" "$start_dir")
         fi
-        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 && -n "$folder" ]] && nest_path_is_excluded "$folder" "$start_dir" "${folder_category:-unknown}"; then
+        if [[ -n "$folder" ]] && nest_path_should_preserve "$folder" "$start_dir" "${folder_category:-unknown}"; then
             kept_container_ids+=("$container_id")
         else
             container_ids+=("$container_id")
@@ -1805,7 +1847,11 @@ run_prune_mode() {
     done
 
     if [[ ${#kept_container_ids[@]} -gt 0 ]]; then
-        print_info "Excluding ${#kept_container_ids[@]} container(s) matched by --exclude (kept):"
+        if [[ ${#ONLY_DIRS[@]} -gt 0 ]]; then
+            print_info "Preserving ${#kept_container_ids[@]} container(s) not matched by --only:"
+        else
+            print_info "Excluding ${#kept_container_ids[@]} container(s) matched by --exclude (kept):"
+        fi
         for container_id in "${kept_container_ids[@]}"; do
             local folder
             folder=$(docker inspect "$container_id" --format='{{index .Config.Labels "devcontainer.local_folder"}}' 2>/dev/null || echo "")
@@ -1990,6 +2036,9 @@ run_nest_mode() {
     if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]]; then
         print_kv "Excluding" "${EXCLUDE_DIRS[*]}"
     fi
+    if [[ ${#ONLY_DIRS[@]} -gt 0 ]]; then
+        print_kv "Only" "${ONLY_DIRS[*]}"
+    fi
     echo ""
 
     # Check if nest.json exists - use it as source of truth
@@ -2096,11 +2145,11 @@ run_nest_mode() {
         for container_id in "${all_container_ids[@]}"; do
             local folder
             folder=$(docker inspect "$container_id" --format='{{index .Config.Labels "devcontainer.local_folder"}}' 2>/dev/null || echo "")
-            if [[ ${#EXCLUDE_DIRS[@]} -gt 0 && -n "$folder" ]]; then
+            if [[ -n "$folder" ]] && { [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] || [[ ${#ONLY_DIRS[@]} -gt 0 ]]; }; then
                 local folder_category
                 folder_category=$(nest_category_for_path "$folder" "$start_dir")
             fi
-            if [[ ${#EXCLUDE_DIRS[@]} -gt 0 && -n "$folder" ]] && nest_path_is_excluded "$folder" "$start_dir" "${folder_category:-unknown}"; then
+            if [[ -n "$folder" ]] && nest_path_should_preserve "$folder" "$start_dir" "${folder_category:-unknown}"; then
                 kept_container_ids+=("$container_id")
             else
                 container_ids+=("$container_id")
@@ -2108,7 +2157,11 @@ run_nest_mode() {
         done
 
         if [[ ${#kept_container_ids[@]} -gt 0 ]]; then
-            print_info "Excluding ${#kept_container_ids[@]} container(s) matched by --exclude (kept):"
+            if [[ ${#ONLY_DIRS[@]} -gt 0 ]]; then
+                print_info "Preserving ${#kept_container_ids[@]} container(s) not matched by --only:"
+            else
+                print_info "Excluding ${#kept_container_ids[@]} container(s) matched by --exclude (kept):"
+            fi
             for container_id in "${kept_container_ids[@]}"; do
                 local folder
                 folder=$(docker inspect "$container_id" --format='{{index .Config.Labels "devcontainer.local_folder"}}' 2>/dev/null || echo "")
@@ -2195,8 +2248,8 @@ run_nest_mode() {
                 | sort
         )
 
-        # Drop any .devcontainer dir whose project dir is under an --exclude entry.
-        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 && ${#regen_dirs[@]} -gt 0 ]]; then
+        # Drop only .devcontainer dirs selected for regeneration.
+        if { [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] || [[ ${#ONLY_DIRS[@]} -gt 0 ]]; } && [[ ${#regen_dirs[@]} -gt 0 ]]; then
             local -a filtered_regen_dirs=()
             local _rd
             for _rd in "${regen_dirs[@]}"; do
@@ -2204,8 +2257,8 @@ run_nest_mode() {
                 regen_project_dir="$(dirname "$_rd")"
                 local regen_category
                 regen_category=$(nest_category_for_path "$regen_project_dir" "$start_dir")
-                if nest_path_is_excluded "$regen_project_dir" "$start_dir" "$regen_category"; then
-                    print_info "Excluding (kept): ${_rd#"$start_dir"/}"
+                if nest_path_should_preserve "$regen_project_dir" "$start_dir" "$regen_category"; then
+                    print_info "Preserving: ${_rd#"$start_dir"/}"
                 else
                     filtered_regen_dirs+=("$_rd")
                 fi
@@ -2413,13 +2466,13 @@ run_nest_mode() {
         count_full_path="$start_dir/$count_path"
         [[ "$count_path" == "." ]] && count_full_path="$start_dir"
         [[ -d "$count_full_path" ]] || continue
-        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] && nest_path_is_excluded "$count_full_path" "$start_dir" "$count_category"; then
+        if ! nest_path_should_process "$count_full_path" "$start_dir" "$count_category"; then
             continue
         fi
         nest_total=$((nest_total + 1))
     done
     if [[ "$include_root" == true ]]; then
-        if [[ ${#EXCLUDE_DIRS[@]} -eq 0 ]] || ! nest_path_is_excluded "$start_dir" "$start_dir" "dev-tools"; then
+        if nest_path_should_process "$start_dir" "$start_dir" "dev-tools"; then
             nest_total=$((nest_total + 1))
         fi
     fi
@@ -2433,9 +2486,13 @@ run_nest_mode() {
         # Verify project directory exists
         [[ ! -d "$full_path" ]] && continue
 
-        # Skip --exclude'd projects at build time (they stay recorded in nest.json)
-        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] && nest_path_is_excluded "$full_path" "$start_dir" "$category"; then
-            print_info "Excluding (kept in nest.json): $path"
+        # Skip excluded or unselected projects; both remain recorded in nest.json.
+        if ! nest_path_should_process "$full_path" "$start_dir" "$category"; then
+            if [[ ${#ONLY_DIRS[@]} -gt 0 ]]; then
+                print_info "Only filter (kept in nest.json): $path"
+            else
+                print_info "Excluding (kept in nest.json): $path"
+            fi
             continue
         fi
 
@@ -2449,9 +2506,9 @@ run_nest_mode() {
 
     # Regenerate the root scaffold
     if [[ "$include_root" == true ]]; then
-        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] && nest_path_is_excluded "$start_dir" "$start_dir" "dev-tools"; then
+        if ! nest_path_should_process "$start_dir" "$start_dir" "dev-tools"; then
             echo ""
-            print_info "Excluding root scaffold (--exclude)"
+            print_info "Skipping root scaffold (--exclude or --only)"
         else
             echo ""
             print_info "Root scaffold: $start_dir (dev-tools img)"
