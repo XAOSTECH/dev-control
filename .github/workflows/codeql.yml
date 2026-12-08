@@ -44,26 +44,58 @@ jobs:
       - name: Detect CodeQL languages from repository contents
         id: detect
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          files="$(git ls-files --stage | awk '$1 != "160000" {print $4}')"
+          tracked_files="$(git ls-files --stage | awk '$1 != "160000" {print $4}')"
           langs=()
-          want() { grep -qiE "$1" <<<"$files"; }
-          # Map repository contents to the CodeQL languages worth analysing.
-          if want '(^|/)\.github/workflows/.*\.ya?ml$';                              then langs+=(actions); fi
-          if want '\.(js|jsx|mjs|cjs|ts|tsx)$';                                      then langs+=(javascript-typescript); fi
-          if want '\.py$|(^|/)(requirements\.txt|pyproject\.toml|setup\.py|Pipfile)$'; then langs+=(python); fi
-          if want '\.rb$|(^|/)(Gemfile|.+\.gemspec)$';                               then langs+=(ruby); fi
-          if want '\.(java|kt|kts)$';                                                then langs+=(java-kotlin); fi
-          if want '\.cs$|\.(csproj|sln)$';                                           then langs+=(csharp); fi
-          # Only enable C/C++ when real source files exist; build metadata alone
-          # (CMakeLists/Makefile/etc.) can appear in repos with no C/C++ code.
-          if want '\.(c|cc|cpp|cxx)$'; then
-            langs+=(c-cpp)
+          want_file() { grep -qiE "$1" <<<"$tracked_files"; }
+          add_lang() {
+            local candidate="$1"
+            local existing
+            for existing in "${langs[@]}"; do
+              [[ "$existing" == "$candidate" ]] && return 0
+            done
+            langs+=("$candidate")
+          }
+          has_c_cpp_sources=false
+          if want_file '\.(c|cc|cpp|cxx|m|mm)$'; then
+            has_c_cpp_sources=true
           fi
-          if want '\.go$|(^|/)go\.mod$';                                             then langs+=(go); fi
-          if want '\.rs$|(^|/)Cargo\.toml$';                                         then langs+=(rust); fi
-          if want '\.swift$|(^|/)Package\.swift$';                                   then langs+=(swift); fi
+
+          # GitHub Actions is detected from tracked workflow files.
+          if want_file '(^|/)\.github/workflows/.*\.ya?ml$'; then add_lang actions; fi
+
+          # Source languages come from GitHub's repository languages API. This
+          # avoids false C/C++ matches from submodule gitlinks and build metadata.
+          repo_languages="$(gh api "repos/$GITHUB_REPOSITORY/languages" --jq 'keys[]' 2>/dev/null || true)"
+          if [[ -n "$repo_languages" ]]; then
+            while IFS= read -r repo_language; do
+              case "$repo_language" in
+                JavaScript|TypeScript) add_lang javascript-typescript ;;
+                Python) add_lang python ;;
+                Ruby) add_lang ruby ;;
+                Java|Kotlin) add_lang java-kotlin ;;
+                C#) add_lang csharp ;;
+                C|C++) [[ "$has_c_cpp_sources" == true ]] && add_lang c-cpp ;;
+                Go) add_lang go ;;
+                Rust) add_lang rust ;;
+                Swift) add_lang swift ;;
+              esac
+            done <<<"$repo_languages"
+          else
+            # Fallback for API/authentication failures.
+            if want_file '\.(js|jsx|mjs|cjs|ts|tsx)$';                                      then add_lang javascript-typescript; fi
+            if want_file '\.py$|(^|/)(requirements\.txt|pyproject\.toml|setup\.py|Pipfile)$'; then add_lang python; fi
+            if want_file '\.rb$|(^|/)(Gemfile|.+\.gemspec)$';                               then add_lang ruby; fi
+            if want_file '\.(java|kt|kts)$';                                                then add_lang java-kotlin; fi
+            if want_file '\.cs$|\.(csproj|sln)$';                                           then add_lang csharp; fi
+            if [[ "$has_c_cpp_sources" == true ]]; then add_lang c-cpp; fi
+            if want_file '\.go$|(^|/)go\.mod$';                                             then add_lang go; fi
+            if want_file '\.rs$|(^|/)Cargo\.toml$';                                         then add_lang rust; fi
+            if want_file '\.swift$|(^|/)Package\.swift$';                                   then add_lang swift; fi
+          fi
 
           # build-mode none needs no build toolchain. C/C++ also uses none because many inheriting repos require bespoke toolchains that CodeQL autobuild cannot invoke.
           json='['; sep=''
