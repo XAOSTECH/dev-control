@@ -38,7 +38,7 @@ data-science:
 
 streaming:
   image: devcontrol/streaming:latest
-  features: "FFmpeg (NVENC/NVDEC), NGINX-RTMP, SRT, ONNX Runtime GPU, YOLOv8"
+  features: "FFmpeg (NVENC/NVDEC), NGINX-RTMP, SRT, ONNX Runtime GPU, Ultralytics YOLO, TensorRT"
   extensions: ms-vscode.cpptools
   github-path: https://github.com/xaostech/dev-control/tree/main/.devcontainer/streaming
   nvidia: true

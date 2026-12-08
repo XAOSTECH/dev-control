@@ -117,18 +117,23 @@ RUN apt-get update \
         bc sqlite3 \
     && rm -rf /var/lib/apt/lists/*
 
-# Export YOLO26n to ONNX format
+# Install a persistent Ultralytics environment and export the default YOLO model.
+# This is deliberately late in the image: only runtime/model changes rebuild
+# these layers, while the heavier OS and media-toolchain layers remain cached.
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pip python3-venv \
-    && python3 -m venv /tmp/yolo-export \
-    && /tmp/yolo-export/bin/pip install ultralytics onnx onnxslim onnxruntime \
-    && cd /tmp/yolo-export \
-    && /tmp/yolo-export/bin/python -c "from ultralytics import YOLO; model = YOLO('yolo26n.pt'); model.export(format='onnx', imgsz=640, opset=17, simplify=True)" \
-    && mkdir -p /opt/models \
-    && mv /tmp/yolo-export/yolo26n.onnx /opt/models/yolo26n.onnx \
+    && python3 -m venv /opt/venvs/ultralytics \
+    && /opt/venvs/ultralytics/bin/pip install --no-cache-dir ultralytics onnx onnxslim \
+    && mkdir -p /opt/models /opt/ultralytics \
+    && cd /opt/models \
+    && ULTRALYTICS_HOME=/opt/ultralytics /opt/venvs/ultralytics/bin/python -c "from ultralytics import YOLO; model = YOLO('yolo26n.pt'); model.export(format='onnx', imgsz=640, opset=17, simplify=True)" \
+    && chmod 755 /opt/venvs/ultralytics /opt/venvs/ultralytics/bin /opt/models /opt/ultralytics \
+    && chmod 755 /opt/venvs/ultralytics/bin/* \
     && chmod 644 /opt/models/yolo26n.* \
-    && rm -rf /tmp/yolo-export ~/.config/Ultralytics /tmp/Ultralytics \
-    && apt-get purge -y python3-pip python3-venv \
-    && apt-get autoremove -y && rm -rf /var/lib/apt/lists/*
+    && rm -rf /root/.cache/pip /tmp/yolo-export \
+    && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*
+
+ENV PATH=/opt/venvs/ultralytics/bin:${PATH} \
+    ULTRALYTICS_HOME=/opt/ultralytics
 
 ENV PATH=/usr/local/nginx/sbin:$PATH
 
