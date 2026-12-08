@@ -46,7 +46,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          files="$(git ls-files)"
+          files="$(git ls-files --stage | awk '$1 != "160000" {print $4}')"
           langs=()
           want() { grep -qiE "$1" <<<"$files"; }
           # Map repository contents to the CodeQL languages worth analysing.
