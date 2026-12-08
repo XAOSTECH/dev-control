@@ -1,10 +1,5 @@
 # ============================================================================
-# Bot GPG Key Rotation Workflow Template (keygen.yml)
-# ============================================================================
-#
-# ORIGIN: https://github.com/XAOSTECH/dev-control
-# This workflow template is part of the dev-control toolkit.
-#
+# Bot GPG Key Rotation Workflow (keygen.yml)
 # ============================================================================
 #
 # One-click rotation of the bot GPG signing key. Generates a new key pair in an ephemeral runner keyring, immediately pushes the private key and passphrase as org (or repo) secrets, then registers the public key to the bot account using the user token. Private key material is piped directly and never stored in any log, output, or intermediate file.

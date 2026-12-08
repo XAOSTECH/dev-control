@@ -1,22 +1,13 @@
-# Template created by https://github.com/XAOSTECH/dev-control
-# See templates folder documentation for details.
-
 # ============================================================================
-# Code Signing Workflow Template (sign-artifacts.yml)
-# ============================================================================
-#
-# ORIGIN: https://github.com/XAOSTECH/dev-control
-# This workflow template is part of the dev-control toolkit.
-# See: https://github.com/XAOSTECH/dev-control/blob/main/workflows-templates/
-#
+# Code Signing Workflow (sign-artifacts.yml)
 # ============================================================================
 #
 # Reusable workflow for Authenticode code signing via SignPath.io.
 # Submits unsigned artefacts to SignPath, waits for completion, and re-uploads the signed artefacts (replacing the originals).
 #
 # SIGNING vs GPG:
-#   GPG (identity action)     — signs git commits/tags  → provenance
-#   Authenticode (this file)  — signs Windows binaries  → SmartScreen trust
+#   GPG (identity action)     – signs git commits/tags  → provenance
+#   Authenticode (this file)  – signs Windows binaries  → SmartScreen trust
 #   Both coexist and serve different purposes.
 #
 # TRIGGERS:
@@ -91,7 +82,7 @@ on:
         default: 600
     outputs:
       signing_outcome:
-        description: 'Result of signing — success, skipped, or failure'
+        description: 'Result of signing – success, skipped, or failure'
         value: ${{ jobs.sign.outputs.outcome }}
 
 permissions:

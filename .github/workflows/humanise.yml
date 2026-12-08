@@ -1,11 +1,5 @@
 # ============================================================================
-# Comment & Prose Humanisation Workflow Template (humanise.yml)
-# ============================================================================
-#
-# ORIGIN: https://github.com/XAOSTECH/dev-control
-# This workflow template is part of the dev-control toolkit.
-# See: https://github.com/XAOSTECH/dev-control/blob/main/workflows-templates/
-#
+# Comment & Prose Humanisation Workflow (humanise.yml)
 # ============================================================================
 #
 # Rejoins editor/AI hard-wrapped comment and prose paragraphs onto single logical lines, removing the ~70-column wrap imposed on generated text.
