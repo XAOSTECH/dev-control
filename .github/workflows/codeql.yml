@@ -64,8 +64,8 @@ jobs:
             has_c_cpp_sources=true
           fi
 
-          # GitHub Actions is detected from tracked workflow files.
-          if want_file '(^|/)\.github/workflows/.*\.ya?ml$'; then add_lang actions; fi
+          # GitHub Actions is detected from live and template workflow files.
+          if want_file '(^|/)\.github/workflows/.*\.ya?ml$|(^|/)workflows-templates/.*\.ya?ml$'; then add_lang actions; fi
 
           # Source languages come from GitHub's repository languages API. This
           # avoids false C/C++ matches from submodule gitlinks and build metadata.
@@ -250,3 +250,221 @@ jobs:
           git commit -m "chore(workflows): sync action versions bidirectionally" \
             -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git push
+
+  action-dependencies:
+    name: Update pinned action dependencies
+    runs-on: ubuntu-latest
+    needs: [sync-templates]
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push'
+          && (github.ref == 'refs/heads/main'
+              || github.ref == 'refs/heads/master'))
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup bot identity
+        uses: XAOSTECH/dev-control/.github/actions/identity@824a7cebefde5f038e811c92249ada1748382bd1 # v2.0.0
+        with:
+          gpg-private-key: ${{ secrets['XB_GK'] }}
+          gpg-passphrase: ${{ secrets['XB_GP'] }}
+          user-token: ${{ secrets['XB_UT'] }}
+          bot-name: ${{ vars.BOT_NAME || 'xaos-bot' }}
+
+      - name: Resolve and update action dependencies
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${GITHUB_REF_NAME:-}" ]]; then
+            git fetch origin "$GITHUB_REF_NAME"
+            git pull --ff-only origin "$GITHUB_REF_NAME" 2>/dev/null || true
+          fi
+
+          declare -A latest_tag_cache latest_sha_cache
+          changed=()
+          mapfile -t workflow_files < <({
+            find .github/workflows -maxdepth 1 -type f -name '*.yml' -print
+            find workflows-templates -maxdepth 1 -type f -name '*.yml' -print
+          } | sort -u)
+
+          resolve_latest_tag() {
+            local repo="$1"
+            if [[ -n "${latest_tag_cache[$repo]+x}" ]]; then
+              LATEST_TAG="${latest_tag_cache[$repo]}"
+              return
+            fi
+
+            local tags_file
+            tags_file=$(mktemp)
+            gh api "repos/$repo/tags?per_page=100" --paginate --jq '.[].name' \
+              2>/dev/null > "$tags_file" || true
+            if [[ ! -s "$tags_file" ]]; then
+              gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[].tag_name' \
+                2>/dev/null > "$tags_file" || true
+            fi
+
+            local latest_number
+            latest_number=$(
+              grep -E '^v?[0-9]+([.][0-9]+){0,2}$' "$tags_file" 2>/dev/null \
+                | sed 's/^v//' \
+                | sort -Vu \
+                | tail -1
+            )
+            rm -f "$tags_file"
+
+            LATEST_TAG=""
+            if [[ -n "$latest_number" ]]; then
+              while IFS= read -r candidate; do
+                if [[ "${candidate#v}" == "$latest_number" ]]; then
+                  LATEST_TAG="$candidate"
+                  break
+                fi
+              done < <({
+                gh api "repos/$repo/tags?per_page=100" --paginate --jq '.[].name' 2>/dev/null
+                gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[].tag_name' 2>/dev/null
+              } | sort -u)
+            fi
+
+            latest_tag_cache["$repo"]="$LATEST_TAG"
+          }
+
+          resolve_latest_sha() {
+            local repo="$1"
+            local tag="$2"
+            local cache_key="${repo}@${tag}"
+            if [[ -n "${latest_sha_cache[$cache_key]+x}" ]]; then
+              LATEST_SHA="${latest_sha_cache[$cache_key]}"
+              return
+            fi
+
+            LATEST_SHA=$(gh api "repos/$repo/commits/$tag" --jq '.sha' 2>/dev/null || true)
+            if [[ ! "$LATEST_SHA" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+              LATEST_SHA=$(
+                git ls-remote "https://github.com/$repo.git" \
+                  "refs/tags/$tag" "refs/tags/$tag^{}" 2>/dev/null \
+                  | awk '{print $1}' \
+                  | tail -1
+              )
+            fi
+            latest_sha_cache["$cache_key"]="$LATEST_SHA"
+          }
+
+          for file in "${workflow_files[@]}"; do
+            cp "$file" "$file.bak"
+            tmp_file=$(mktemp)
+
+            while IFS= read -r line || [[ -n "$line" ]]; do
+              if [[ "$line" =~ ^([[:space:]]*uses:[[:space:]]*)([^@[:space:]#]+)@([^[:space:]#]+)([[:space:]]*#[[:space:]]*.*)?$ ]]; then
+                prefix="${BASH_REMATCH[1]}"
+                action="${BASH_REMATCH[2]}"
+                ref="${BASH_REMATCH[3]}"
+                suffix="${BASH_REMATCH[4]:-}"
+
+                [[ "$action" == ./* || "$action" == docker://* ]] && {
+                  printf '%s\n' "$line" >> "$tmp_file"
+                  continue
+                }
+
+                IFS='/' read -r owner name rest <<< "$action"
+                [[ -z "$owner" || -z "$name" ]] && {
+                  printf '%s\n' "$line" >> "$tmp_file"
+                  continue
+                }
+                repo="$owner/$name"
+
+                resolve_latest_tag "$repo"
+                [[ -z "$LATEST_TAG" ]] && {
+                  printf '%s\n' "$line" >> "$tmp_file"
+                  continue
+                }
+
+                if [[ "$ref" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+                  latest_number="${LATEST_TAG#v}"
+                  if [[ "$suffix" =~ \#[[:space:]]*v?([0-9]+([.][0-9]+){0,2}) ]]; then
+                    current_number="${BASH_REMATCH[1]}"
+                    higher_number=$(
+                      printf '%s\n%s\n' "$current_number" "$latest_number" \
+                        | sort -Vu \
+                        | tail -1
+                    )
+                    if [[ "$higher_number" == "$current_number" && "$latest_number" != "$current_number" ]]; then
+                      printf '%s\n' "$line" >> "$tmp_file"
+                      continue
+                    fi
+                  fi
+                  resolve_latest_sha "$repo" "$LATEST_TAG"
+                  [[ ! "$LATEST_SHA" =~ ^[0-9A-Fa-f]{40}$ ]] && {
+                    printf '%s\n' "$line" >> "$tmp_file"
+                    continue
+                  }
+                  expected_suffix=" # $LATEST_TAG"
+                  if [[ "$ref" != "$LATEST_SHA" || "$suffix" != "$expected_suffix" ]]; then
+                    printf '%s%s@%s%s\n' "$prefix" "$action" "$LATEST_SHA" "$expected_suffix" >> "$tmp_file"
+                  else
+                    printf '%s\n' "$line" >> "$tmp_file"
+                  fi
+                elif [[ "$ref" =~ ^v?[0-9]+([.][0-9]+){0,2}$ ]]; then
+                  latest_number="${LATEST_TAG#v}"
+                  if [[ "$ref" =~ ^v?[0-9]+$ ]]; then
+                    latest_major="${latest_number%%.*}"
+                    ref_major="${ref#v}"
+                    if (( 10#$latest_major < 10#$ref_major)); then
+                      printf '%s\n' "$line" >> "$tmp_file"
+                      continue
+                    fi
+                    if [[ "$ref" == v* ]]; then
+                      new_ref="v$latest_major"
+                    else
+                      new_ref="$latest_major"
+                    fi
+                  else
+                    ref_number="${ref#v}"
+                    higher_number=$(
+                      printf '%s\n%s\n' "$ref_number" "$latest_number" \
+                        | sort -Vu \
+                        | tail -1
+                    )
+                    if [[ "$higher_number" == "$ref_number" && "$latest_number" != "$ref_number" ]]; then
+                      printf '%s\n' "$line" >> "$tmp_file"
+                      continue
+                    fi
+                    new_ref="$LATEST_TAG"
+                  fi
+                  if [[ "$new_ref" != "$ref" ]]; then
+                    printf '%s%s@%s%s\n' "$prefix" "$action" "$new_ref" "$suffix" >> "$tmp_file"
+                  else
+                    printf '%s\n' "$line" >> "$tmp_file"
+                  fi
+                else
+                  printf '%s\n' "$line" >> "$tmp_file"
+                fi
+              else
+                printf '%s\n' "$line" >> "$tmp_file"
+              fi
+            done < "$file"
+            mv "$tmp_file" "$file"
+
+            if ! diff -q "$file.bak" "$file" >/dev/null 2>&1; then
+              changed+=("$file")
+              diff -u "$file.bak" "$file" || true
+            fi
+            rm -f "$file.bak"
+          done
+
+          if [[ ${#changed[@]} -eq 0 ]]; then
+            echo "Action dependencies are already on source-resolved latest stable tags" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "Updated source-resolved action dependencies in:" >> "$GITHUB_STEP_SUMMARY"
+          printf '  - %s\n' "${changed[@]}" | sort -u >> "$GITHUB_STEP_SUMMARY"
+          git add .github/workflows/ workflows-templates/
+          git commit -m "chore(workflows): update source-resolved action dependencies" \
+            -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
