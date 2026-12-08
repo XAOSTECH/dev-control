@@ -56,9 +56,9 @@ jobs:
           if want '\.rb$|(^|/)(Gemfile|.+\.gemspec)$';                               then langs+=(ruby); fi
           if want '\.(java|kt|kts)$';                                                then langs+=(java-kotlin); fi
           if want '\.cs$|\.(csproj|sln)$';                                           then langs+=(csharp); fi
-          if want '(^|/)(CMakeLists\.txt|meson\.build|Makefile|makefile)$'; then
-            langs+=(c-cpp)
-          elif want '\.(c|cc|cpp|cxx)$' && want '(^|/).*\.sln$|(^|/).*\.vcxproj$'; then
+          # Only enable C/C++ when real source files exist; build metadata alone
+          # (CMakeLists/Makefile/etc.) can appear in repos with no C/C++ code.
+          if want '\.(c|cc|cpp|cxx)$'; then
             langs+=(c-cpp)
           fi
           if want '\.go$|(^|/)go\.mod$';                                             then langs+=(go); fi
