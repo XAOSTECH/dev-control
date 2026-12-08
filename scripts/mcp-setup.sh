@@ -620,9 +620,9 @@ create_mcp_config() {
 }
 MCP_EOF
 
-        if [[ -n "$MCP_NATIVE_CONFIG_FILE" ]]; then
-            mkdir -p "$(dirname "$MCP_NATIVE_CONFIG_FILE")"
-            cat >"$MCP_NATIVE_CONFIG_FILE" <<'MCP_NATIVE_EOF'
+    if [[ -n "$MCP_NATIVE_CONFIG_FILE" ]]; then
+        mkdir -p "$(dirname "$MCP_NATIVE_CONFIG_FILE")"
+        cat >"$MCP_NATIVE_CONFIG_FILE" <<'MCP_NATIVE_EOF'
 {
   "mcpServers": {
         "github": {
@@ -649,13 +649,13 @@ MCP_EOF
   }
 }
 MCP_NATIVE_EOF
-        fi
+    fi
 
     print_success "Created: $MCP_CONFIG_FILE"
-        if [[ -n "$MCP_NATIVE_CONFIG_FILE" ]]; then
-            print_success "Created: $MCP_NATIVE_CONFIG_FILE"
-        fi
-        print_info "Firecrawl uses npx"
+    if [[ -n "$MCP_NATIVE_CONFIG_FILE" ]]; then
+        print_success "Created: $MCP_NATIVE_CONFIG_FILE"
+    fi
+    print_info "Firecrawl uses npx"
     print_info "VS Code will prompt for tokens on first use"
 }
 
