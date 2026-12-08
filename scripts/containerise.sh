@@ -978,13 +978,28 @@ generate_devcontainer_json() {
         run_args="\"--shm-size=1g\",\"--device=/dev/dri\",\"--device=/dev/nvidia0\",\"--device=/dev/nvidiactl\",\"--device=/dev/nvidia-modeset\",\"--device=/dev/nvidia-uvm\",\"--device=/dev/nvidia-uvm-tools\",\"--group-add=video\",\"--group-add=render\",\"--security-opt=label=disable\""
     fi
 
-    # Build extensions array (default + category-specific)
+    # Build extensions array (default + category-specific).
+    # Built-in extensions must not be listed here, because VS Code may treat
+    # them as install targets and attempt unsupported downgrades.
     local extensions=""
+    local skip_builtin_extensions=false
     IFS=',' read -ra ext_array <<<"$CFG_VSCODE_EXTENSIONS"
     for ext in "${ext_array[@]}"; do
+        ext=$(printf '%s' "$ext" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        [[ -z "$ext" ]] && continue
+        local ext_key
+        ext_key=$(printf '%s' "$ext" | tr '[:upper:]' '[:lower:]')
+        if [[ "$ext_key" == "github.copilot-chat" ]]; then
+            skip_builtin_extensions=true
+            continue
+        fi
         if [[ -n "$extensions" ]]; then extensions+=","; fi
         extensions+="\"${ext}\""
     done
+
+    if [[ "$skip_builtin_extensions" == true ]]; then
+        print_info "Skipping built-in VS Code extension github.copilot-chat to prevent downgrade attempts"
+    fi
 
     # Add category-specific extensions if available
     if [[ "$skip_category_extensions" != "true" && -n "$category" && -n "${CATEGORY_EXTENSIONS[$category]:-}" ]]; then
@@ -1250,7 +1265,7 @@ generate_config_variants() {
     CFG_GITHUB_USER_EMAIL=""
     CFG_GPG_KEY_ID=""
     CFG_TIMEZONE=""
-    CFG_VSCODE_EXTENSIONS="github.copilot,GitHub.copilot-chat"
+    CFG_VSCODE_EXTENSIONS="github.copilot"
     CFG_MOUNT_GPG="false"
     CFG_MOUNT_GH_CONFIG="false"
     CFG_MOUNT_WRANGLER="false"
