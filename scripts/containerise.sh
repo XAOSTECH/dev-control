@@ -82,7 +82,10 @@ MODES:
   --no-cache  Build base images without layer cache (force full image rebuild)
   --exclude DIR [DIR..]  Exclude directories (and their children) from nest discovery,
                          container/volume removal, .devcontainer deletion and image prune.
-                         Accepts absolute paths or paths relative to the nest root.
+                         Accepts absolute paths, paths relative to the nest root, folder names,
+                         or category names. Comma-separated lists are supported.
+                         Forms: --exclude dev-control, --exclude=FS/dev-control,web-dev,
+                         --exclude:FS/dev-control,web-dev
   -y, --yes, --force     Assume "yes" to every confirmation prompt (non-interactive)
 
 CATEGORIES:
@@ -149,6 +152,30 @@ nest_priority_parse_values() {
     done
 }
 
+nest_exclude_parse_values() {
+    local csv="${1:-}"
+    local item
+    local -a exclude_items=()
+    IFS=',' read -ra exclude_items <<<"$csv"
+    for item in "${exclude_items[@]}"; do
+        item=$(printf '%s' "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        item="${item#--exclude}"
+        item="${item#--skip}"
+        item="${item#=}"
+        item="${item#:}"
+        item="${item#./}"
+        item="${item%/}"
+        [[ -n "$item" ]] || continue
+
+        local duplicate=false
+        local existing
+        for existing in "${EXCLUDE_DIRS[@]}"; do
+            [[ "$existing" == "$item" ]] && duplicate=true && break
+        done
+        [[ "$duplicate" == false ]] && EXCLUDE_DIRS+=("$item")
+    done
+}
+
 parse_args() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
@@ -199,23 +226,18 @@ parse_args() {
                 shift
                 ;;
             --exclude | --skip)
-                if [[ "$1" == "--exclude" || "$1" == "--skip" ]]; then
-                    shift
-                    if [[ $# -gt 0 && "$1" != -* ]]; then
-                        EXCLUDE_DIRS+=("$1")
-                        shift
-                    fi
-                else
-                    EXCLUDE_DIRS+=("${1#*=}")
-                    shift
-                fi
+                shift
                 while [[ $# -gt 0 && ! "$1" =~ ^- ]]; do
-                    EXCLUDE_DIRS+=("$1")
+                    nest_exclude_parse_values "$1"
                     shift
                 done
                 ;;
             --exclude=* | --skip=*)
-                EXCLUDE_DIRS+=("${1#*=}")
+                nest_exclude_parse_values "${1#*=}"
+                shift
+                ;;
+            --exclude:* | --skip:*)
+                nest_exclude_parse_values "${1#*:}"
                 shift
                 ;;
             --priority=*)
@@ -1575,40 +1597,183 @@ nest_priority_build_order() {
     done
 }
 
-# Return 0 if an ABSOLUTE candidate path falls under any --exclude entry.
-# EXCLUDE_DIRS entries may be absolute, or relative to the nest root ($2); both forms (and "./"-prefixed relatives) are normalised before comparison.
+nest_category_for_path() {
+    local candidate="${1%/}"
+    local start_dir="${2%/}"
+
+    if [[ "$candidate" != /* ]]; then
+        candidate="${candidate#./}"
+        if [[ "$candidate" == "." ]]; then
+            candidate="$start_dir"
+        else
+            candidate="$start_dir/$candidate"
+        fi
+    fi
+    candidate="${candidate%/}"
+
+    local nest_json="$start_dir/.devcontainer/nest.json"
+    [[ -f "$nest_json" ]] || nest_json="$SCRIPT_DIR/../config/containers/nest.json"
+    if [[ -f "$nest_json" ]]; then
+        local project_obj path rel category
+        while IFS= read -r project_obj; do
+            path=$(printf '%s' "$project_obj" | grep -oP '"path":\s*"\K[^"]+' 2>/dev/null)
+            category=$(printf '%s' "$project_obj" | grep -oP '"category":\s*"\K[^"]+' 2>/dev/null)
+            [[ -n "$path" && -n "$category" ]] || continue
+
+            rel="${candidate#"$start_dir"/}"
+            [[ "$rel" == "$candidate" ]] && rel="$path"
+            if [[ "$path" == "$rel" || "$candidate" == "$path" || "$candidate" == "$start_dir/$path" ]]; then
+                printf '%s' "$category"
+                return 0
+            fi
+        done < <(grep -oP '\{"path"[^}]+\}' "$nest_json" 2>/dev/null)
+    fi
+
+    if [[ -f "$candidate/.devcontainer/README.md" ]]; then
+        local readme_category
+        readme_category=$(grep -oP '(?<=^- \*\*Category\*\*: `)[^`]*' "$candidate/.devcontainer/README.md" 2>/dev/null | head -1)
+        [[ -n "$readme_category" ]] && {
+            printf '%s' "$readme_category"
+            return 0
+        }
+    fi
+    if [[ -f "$candidate/.devcontainer/devcontainer.json" ]]; then
+        local dc_category
+        dc_category=$(grep -oiP '//\s*category:\s*\K[a-z0-9-]+' "$candidate/.devcontainer/devcontainer.json" 2>/dev/null | head -1)
+        [[ -n "$dc_category" ]] && {
+            printf '%s' "${dc_category,,}"
+            return 0
+        }
+    fi
+    [[ "$candidate" == "$start_dir" ]] && {
+        printf 'dev-tools'
+        return 0
+    }
+    printf 'unknown'
+}
+
+# Return 0 if candidate project path or category matches any --exclude selector.
+# Folder selectors match by the final path component, regardless of parent prefixes.
 nest_path_is_excluded() {
     local candidate="${1%/}"
     local start_dir="${2%/}"
-    local _excl abs_excl
+    local category="${3:-}"
+
+    if [[ "$candidate" != /* ]]; then
+        candidate="${candidate#./}"
+        if [[ "$candidate" == "." ]]; then
+            candidate="$start_dir"
+        else
+            candidate="$start_dir/$candidate"
+        fi
+    fi
+    candidate="${candidate%/}"
+
+    local candidate_basename="${candidate##*/}"
+    local category_key=""
+    if [[ -n "$category" ]]; then
+        category_key=$(nest_priority_alphanumeric "$category")
+    fi
+
+    local _excl abs_excl selector selector_basename selector_key
     for _excl in "${EXCLUDE_DIRS[@]}"; do
         _excl="${_excl%/}"
+        [[ -n "$_excl" ]] || continue
+
         if [[ "$_excl" == /* ]]; then
-            # Absolute path: exact or ancestor match
             abs_excl="${_excl%/}"
             if [[ "$candidate" == "$abs_excl" || "$candidate" == "$abs_excl/"* ]]; then
                 return 0
             fi
-        elif [[ "$_excl" == */* ]]; then
-            # Relative path (contains a slash): try anchored from nest root first, then suffix match at any depth.
-            _excl="${_excl#./}"
-            abs_excl="${start_dir}/${_excl}"
+            continue
+        fi
+
+        selector="${_excl#./}"
+        selector="${selector#--}"
+        selector="${selector%/}"
+        selector_basename="${selector##*/}"
+
+        if [[ -n "$category_key" ]]; then
+            selector_key=$(nest_priority_alphanumeric "$selector")
+            [[ "$category_key" == "$selector_key" ]] && return 0
+        fi
+
+        if [[ "$candidate_basename" == "$selector_basename" || "$candidate_basename" == "$selector" ]]; then
+            return 0
+        fi
+
+        if [[ "$selector" == */* ]]; then
+            abs_excl="${start_dir}/${selector}"
             abs_excl="${abs_excl%/}"
             if [[ "$candidate" == "$abs_excl" || "$candidate" == "$abs_excl/"* ]]; then
                 return 0
             fi
-            # Suffix match: 'PRO/FS/dev-control' should match exclude 'FS/dev-control' at any depth below start_dir.
-            if [[ "$candidate" == *"/${_excl}" || "$candidate" == *"/${_excl}/"* ]]; then
+            if [[ "$candidate" == *"/${selector}" || "$candidate" == *"/${selector}/"* ]]; then
                 return 0
             fi
         else
-            # Bare folder name: match that folder anywhere in the tree (and its descendants)
-            if [[ "$candidate" == "$_excl" || "$candidate" == *"/$_excl" || "$candidate" == *"/$_excl/"* ]]; then
+            if [[ "$candidate" == "$selector" || "$candidate" == *"/$selector" || "$candidate" == *"/$selector/"* ]]; then
                 return 0
             fi
         fi
     done
     return 1
+}
+
+nest_excluded_project_basenames() {
+    local start_dir="${1%/}"
+    local -a basenames=()
+    local _excl project_obj path category candidate
+
+    for _excl in "${EXCLUDE_DIRS[@]}"; do
+        _excl="${_excl%/}"
+        [[ -n "$_excl" ]] || continue
+        basenames+=("${_excl##*/}")
+    done
+
+    local nest_json="$start_dir/.devcontainer/nest.json"
+    [[ -f "$nest_json" ]] || nest_json="$SCRIPT_DIR/../config/containers/nest.json"
+    if [[ -f "$nest_json" ]]; then
+        while IFS= read -r project_obj; do
+            path=$(printf '%s' "$project_obj" | grep -oP '"path":\s*"\K[^"]+' 2>/dev/null)
+            category=$(printf '%s' "$project_obj" | grep -oP '"category":\s*"\K[^"]+' 2>/dev/null)
+            [[ -n "$path" && -n "$category" ]] || continue
+            candidate="$start_dir"
+            [[ "$path" != "." ]] && candidate="$start_dir/${path#./}"
+            if nest_path_is_excluded "$candidate" "$start_dir" "$category"; then
+                basenames+=("${candidate##*/}")
+            fi
+        done < <(grep -oP '\{"path"[^}]+\}' "$nest_json" 2>/dev/null)
+    fi
+
+    if nest_path_is_excluded "$start_dir" "$start_dir" "dev-tools"; then
+        basenames+=("${start_dir##*/}")
+    fi
+
+    local devcontainer_dir project_dir
+    while IFS= read -r devcontainer_dir; do
+        project_dir="$(dirname "$devcontainer_dir")"
+        category=$(nest_category_for_path "$project_dir" "$start_dir")
+        [[ "$category" == "unknown" ]] && continue
+        if nest_path_is_excluded "$project_dir" "$start_dir" "$category"; then
+            basenames+=("${project_dir##*/}")
+        fi
+    done < <(find "$start_dir" -type d -name ".devcontainer" 2>/dev/null | sort)
+
+    local base seen
+    local -a seen_basenames=()
+    for base in "${basenames[@]}"; do
+        [[ -n "$base" ]] || continue
+        base="${base,,}"
+        local duplicate=false
+        for seen in "${seen_basenames[@]}"; do
+            [[ "$seen" == "$base" ]] && duplicate=true && break
+        done
+        [[ "$duplicate" == false ]] && {
+            seen_basenames+=("$base")
+            printf '%s\n' "$base"
+        }
+    done
 }
 
 run_prune_mode() {
@@ -1633,7 +1798,11 @@ run_prune_mode() {
             continue
         fi
 
-        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 && -n "$folder" ]] && nest_path_is_excluded "$folder" "$start_dir"; then
+        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 && -n "$folder" ]]; then
+            local folder_category
+            folder_category=$(nest_category_for_path "$folder" "$start_dir")
+        fi
+        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 && -n "$folder" ]] && nest_path_is_excluded "$folder" "$start_dir" "${folder_category:-unknown}"; then
             kept_container_ids+=("$container_id")
         else
             container_ids+=("$container_id")
@@ -1713,12 +1882,7 @@ run_prune_mode() {
 
     if [[ "$PRUNE_IMAGES" == true ]]; then
         local -a excl_basenames=()
-        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]]; then
-            local _ed
-            for _ed in "${EXCLUDE_DIRS[@]}"; do
-                excl_basenames+=("$(basename "${_ed%/}" | tr '[:upper:]' '[:lower:]')")
-            done
-        fi
+        mapfile -t excl_basenames < <(nest_excluded_project_basenames "$start_dir")
 
         # Prune wrapper images (localhost/vsc-*)
         local stale_wrappers=()
@@ -1946,7 +2110,11 @@ run_nest_mode() {
         for container_id in "${all_container_ids[@]}"; do
             local folder
             folder=$(docker inspect "$container_id" --format='{{index .Config.Labels "devcontainer.local_folder"}}' 2>/dev/null || echo "")
-            if [[ ${#EXCLUDE_DIRS[@]} -gt 0 && -n "$folder" ]] && nest_path_is_excluded "$folder" "$start_dir"; then
+            if [[ ${#EXCLUDE_DIRS[@]} -gt 0 && -n "$folder" ]]; then
+                local folder_category
+                folder_category=$(nest_category_for_path "$folder" "$start_dir")
+            fi
+            if [[ ${#EXCLUDE_DIRS[@]} -gt 0 && -n "$folder" ]] && nest_path_is_excluded "$folder" "$start_dir" "${folder_category:-unknown}"; then
                 kept_container_ids+=("$container_id")
             else
                 container_ids+=("$container_id")
@@ -2046,7 +2214,11 @@ run_nest_mode() {
             local -a filtered_regen_dirs=()
             local _rd
             for _rd in "${regen_dirs[@]}"; do
-                if nest_path_is_excluded "$(dirname "$_rd")" "$start_dir"; then
+                local regen_project_dir
+                regen_project_dir="$(dirname "$_rd")"
+                local regen_category
+                regen_category=$(nest_category_for_path "$regen_project_dir" "$start_dir")
+                if nest_path_is_excluded "$regen_project_dir" "$start_dir" "$regen_category"; then
                     print_info "Excluding (kept): ${_rd#"$start_dir"/}"
                 else
                     filtered_regen_dirs+=("$_rd")
@@ -2206,12 +2378,7 @@ run_nest_mode() {
 
     # Prune stale VS Code UID-wrapper images (vsc-*-uid) ONCE here, before any base is built, for both --nest and --nest --regen. The per-build prune in build_base_image() is suppressed during nest via NESTED=true, so this is the single prune for the whole tree. --force only under --regen (which deleted the containers first); plain --nest relies on Podman skipping wrappers still in use by an active container.
     local -a excl_basenames=()
-    if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]]; then
-        local _ed
-        for _ed in "${EXCLUDE_DIRS[@]}"; do
-            excl_basenames+=("$(basename "${_ed%/}" | tr '[:upper:]' '[:lower:]')")
-        done
-    fi
+    mapfile -t excl_basenames < <(nest_excluded_project_basenames "$start_dir")
 
     local -a rmi_force=()
     [[ "$NEST_REGEN" == true ]] && rmi_force=(--force)
@@ -2260,13 +2427,13 @@ run_nest_mode() {
         count_full_path="$start_dir/$count_path"
         [[ "$count_path" == "." ]] && count_full_path="$start_dir"
         [[ -d "$count_full_path" ]] || continue
-        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] && nest_path_is_excluded "$count_full_path" "$start_dir"; then
+        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] && nest_path_is_excluded "$count_full_path" "$start_dir" "$count_category"; then
             continue
         fi
         nest_total=$((nest_total + 1))
     done
     if [[ "$include_root" == true ]]; then
-        if [[ ${#EXCLUDE_DIRS[@]} -eq 0 ]] || ! nest_path_is_excluded "$start_dir" "$start_dir"; then
+        if [[ ${#EXCLUDE_DIRS[@]} -eq 0 ]] || ! nest_path_is_excluded "$start_dir" "$start_dir" "dev-tools"; then
             nest_total=$((nest_total + 1))
         fi
     fi
@@ -2281,7 +2448,7 @@ run_nest_mode() {
         [[ ! -d "$full_path" ]] && continue
 
         # Skip --exclude'd projects at build time (they stay recorded in nest.json)
-        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] && nest_path_is_excluded "$full_path" "$start_dir"; then
+        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] && nest_path_is_excluded "$full_path" "$start_dir" "$category"; then
             print_info "Excluding (kept in nest.json): $path"
             continue
         fi
@@ -2296,7 +2463,7 @@ run_nest_mode() {
 
     # Regenerate the root scaffold
     if [[ "$include_root" == true ]]; then
-        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] && nest_path_is_excluded "$start_dir" "$start_dir"; then
+        if [[ ${#EXCLUDE_DIRS[@]} -gt 0 ]] && nest_path_is_excluded "$start_dir" "$start_dir" "dev-tools"; then
             echo ""
             print_info "Excluding root scaffold (--exclude)"
         else
