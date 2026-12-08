@@ -1,8 +1,8 @@
 name: Dependabot Auto-Label
 
-# Runs in base-branch (privileged) context — safe because it verifies the PR author is exactly dependabot[bot] and never executes PR code.
+# Runs in PR context without checkout — safe because it verifies the PR author is exactly dependabot[bot] and never executes PR code.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -19,8 +19,8 @@ jobs:
         id: app_token
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ secrets.{{BOT_CLIENT_ID_SECRET}} }}
-          private-key: ${{ secrets.{{BOT_PRIVATE_KEY_SECRET}} }}
+          client-id: ${{ secrets['{{BOT_CLIENT_ID_SECRET}}'] }}
+          private-key: ${{ secrets['{{BOT_PRIVATE_KEY_SECRET}}'] }}
 
       - name: Decide whether to automerge
         id: decide
