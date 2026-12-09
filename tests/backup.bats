@@ -71,6 +71,22 @@ teardown() {
     assert [ ! -e "$TEST_REPO/corrupt-backup.bundle" ]
 }
 
+@test "non-forced object repair fails promptly without an interactive terminal" {
+    local commit_sha
+    commit_sha=$(git rev-parse HEAD)
+    local object_file=".git/objects/${commit_sha:0:2}/${commit_sha:2}"
+
+    chmod u+w "$object_file"
+    printf 'corrupt' > "$object_file"
+
+    local stderr_file="$TEST_REPO/non-forced.stderr"
+    run bash -c "cd '$TEST_REPO'; source '$COLOURS'; source '$PRINT'; source '$BACKUP'; ASSUME_YES=false; FORCE_REPAIR=false; DRY_RUN=false; check_backup_object_integrity </dev/null 2>'$stderr_file'"
+
+    assert_failure
+    run grep -F "No interactive terminal available" "$stderr_file"
+    assert_success
+}
+
 @test "object repair quarantines corruption and re-fetches from origin" {
     local remote="$TEST_REPO/remote.git"
     git init --bare --quiet --initial-branch=main "$remote"
@@ -94,6 +110,11 @@ teardown() {
     assert_success
 
     run grep -F "Repository object integrity restored" "$stderr_file"
+    assert_success
+
+    run grep -F "Repair 1/5" "$stderr_file"
+    assert_success
+    run grep -F "Repair 5/5" "$stderr_file"
     assert_success
 }
 
@@ -119,5 +140,27 @@ teardown() {
     assert_success
 
     run grep -F "Repository object integrity restored" "$stderr_file"
+    assert_success
+}
+
+@test "object repair quarantines refs that point to missing objects" {
+    local remote="$TEST_REPO/remote-ref.git"
+    git init --bare --quiet --initial-branch=main "$remote"
+    git remote add origin "$remote"
+    git push --quiet -u origin main
+
+    mkdir -p "$TEST_REPO/.git/refs/heads/feat"
+    printf '1342156931137e0aac1e02a2280c2fe8026ca754\n' > "$TEST_REPO/.git/refs/heads/feat/gum-tui-themes"
+
+    local stderr_file="$TEST_REPO/ref-repair.stderr"
+    run bash -c "cd '$TEST_REPO'; source '$COLOURS'; source '$PRINT'; source '$BACKUP'; ASSUME_YES=true; FORCE_REPAIR=false; DRY_RUN=false; check_backup_object_integrity 2>'$stderr_file'"
+
+    assert_success
+    assert [ ! -e "$TEST_REPO/.git/refs/heads/feat/gum-tui-themes" ]
+
+    run git -C "$TEST_REPO" fsck --full --no-reflogs --no-dangling --no-progress
+    assert_success
+
+    run grep -F "Quarantined" "$stderr_file"
     assert_success
 }

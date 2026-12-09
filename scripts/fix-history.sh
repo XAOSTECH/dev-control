@@ -1043,7 +1043,7 @@ cleanup() {
 rollback_on_cancel() {
     print_error "Script interrupted - rolling back to backup..."
 
-    if [[ -f "$TEMP_BACKUP" ]]; then
+    if [[ -n "${TEMP_BACKUP:-}" && -f "$TEMP_BACKUP" ]]; then
         print_info "Restoring from backup: $TEMP_BACKUP"
         git bundle unbundle "$TEMP_BACKUP" || true
         local _cur_branch
@@ -1051,6 +1051,8 @@ rollback_on_cancel() {
         git reset --hard "origin/${_cur_branch}" 2>/dev/null || git reset --hard HEAD || true
         git clean -fd
         print_success "Rolled back to pre-operation state"
+    else
+        print_warning "No operation backup was created; object quarantine and ref repair changes may remain"
     fi
 
     exit 1

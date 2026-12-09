@@ -28,7 +28,7 @@ check_backup_object_integrity() {
     local integrity_output
     if ! integrity_output=$(git fsck --full --no-reflogs --no-dangling --no-progress 2>&1); then
         print_error "Repository object integrity check failed; refusing to create a backup or rewrite history" >&2
-        printf '%s\n' "$integrity_output" | sed -n '1,20p' >&2
+        printf '%s\n' "$integrity_output" | sed -n '1,8p' >&2
 
         if [[ "${DRY_RUN:-false}" == "true" ]]; then
             print_error "Dry-run mode will not repair the repository object database" >&2
@@ -37,9 +37,13 @@ check_backup_object_integrity() {
 
         if [[ "${ASSUME_YES:-false}" != "true" && "${FORCE_REPAIR:-false}" != "true" ]]; then
             local repair_confirm=""
-            if read -u 3 -rp "Quarantine corrupt git objects and re-fetch from origin? [y/N]: " repair_confirm 2>/dev/null \
-                || read -rp "Quarantine corrupt git objects and re-fetch from origin? [y/N]: " repair_confirm; then
-                :
+            if [[ -t 3 ]] 2>/dev/null; then
+                read -r -t 30 -u 3 -p "Quarantine corrupt git objects and re-fetch from origin? [y/N]: " repair_confirm 2>/dev/null || repair_confirm=""
+            elif [[ -t 0 ]]; then
+                read -r -t 30 -p "Quarantine corrupt git objects and re-fetch from origin? [y/N]: " repair_confirm || repair_confirm=""
+            else
+                print_error "No interactive terminal available; re-run with -y or --force-repair to approve object repair" >&2
+                return 1
             fi
             if [[ ! "$repair_confirm" =~ ^[Yy] ]]; then
                 print_error "Repository object repair cancelled" >&2
@@ -47,9 +51,10 @@ check_backup_object_integrity() {
                 return 1
             fi
         else
-            print_warning "Auto-confirm/force mode: repairing the repository object database" >&2
+            print_warning "Auto-confirm/force mode approved repository object repair" >&2
         fi
 
+        print_info "Starting repository object repair" >&2
         if ! repair_git_object_database; then
             print_error "Repository object repair failed; refusing to continue" >&2
             return 1
@@ -73,6 +78,8 @@ repair_git_object_database() {
         return 1
     fi
 
+    print_info "Repair 1/5: preserve ref and object-cache snapshot" >&2
+
     local git_dir
     git_dir=$(git rev-parse --absolute-git-dir 2>/dev/null || git rev-parse --git-dir 2>/dev/null)
     [[ -n "$git_dir" ]] || {
@@ -88,7 +95,72 @@ repair_git_object_database() {
         return 1
     }
 
-    git for-each-ref --format='%(refname) %(objectname)' > "$quarantine/refs/refs.txt" 2>/dev/null || true
+    local git_common
+    git_common=$(git rev-parse --git-common-dir 2>/dev/null || echo "$git_dir")
+    if [[ "$git_common" != /* ]]; then
+        git_common="$(git rev-parse --show-toplevel 2>/dev/null)/$git_common"
+    fi
+
+    local head_ref=""
+    head_ref=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+    local head_sha=""
+    head_sha=$(git rev-parse HEAD 2>/dev/null || true)
+    if [[ -n "$head_sha" ]] && ! git cat-file -e "$head_sha^{object}" >/dev/null 2>&1; then
+        if [[ -f "$git_dir/HEAD" ]]; then
+            cp -a "$git_dir/HEAD" "$quarantine/refs/broken-HEAD" 2>/dev/null || true
+        fi
+    fi
+    mkdir -p "$quarantine/refs"
+
+    if [[ -d "$git_common/refs" ]]; then
+        cp -a "$git_common/refs" "$quarantine/refs/loose-refs" 2>/dev/null || true
+    fi
+    if [[ -f "$git_common/packed-refs" ]]; then
+        cp -a "$git_common/packed-refs" "$quarantine/refs/packed-refs" 2>/dev/null || true
+    fi
+
+    print_info "Repair 2/5: quarantine broken refs and object-cache files" >&2
+
+    local quarantine_ref_count=0
+    local ref_file relative_ref sha
+    if [[ -d "$git_common/refs" ]]; then
+        while IFS= read -r ref_file; do
+            [[ -f "$ref_file" ]] || continue
+            sha=$(sed -n '1p' "$ref_file" 2>/dev/null)
+            if [[ "$sha" =~ ^[0-9a-fA-F]{40}$ ]] && ! git cat-file -e "$sha^{object}" >/dev/null 2>&1; then
+                relative_ref="${ref_file#"$git_common"/}"
+                mkdir -p "$quarantine/refs/broken/$(dirname "$relative_ref")"
+                mv "$ref_file" "$quarantine/refs/broken/$relative_ref" || {
+                    print_error "Could not quarantine broken ref $relative_ref" >&2
+                    return 1
+                }
+                ((quarantine_ref_count++)) || true
+            fi
+        done < <(find "$git_common/refs" -type f -print 2>/dev/null)
+    fi
+
+    if [[ -f "$git_common/packed-refs" ]]; then
+        local packed_broken=false
+        while IFS=' ' read -r packed_sha packed_ref; do
+            [[ "$packed_sha" =~ ^[0-9a-fA-F]{40}$ ]] || continue
+            [[ -n "$packed_ref" ]] || continue
+            if ! git cat-file -e "$packed_sha^{object}" >/dev/null 2>&1; then
+                packed_broken=true
+                break
+            fi
+        done < <(sed '/^#/d;/^\^/d;/^[[:space:]]*$/d' "$git_common/packed-refs")
+        if [[ "$packed_broken" == "true" ]]; then
+            mv "$git_common/packed-refs" "$quarantine/refs/broken-packed-refs" || {
+                print_error "Could not quarantine corrupt packed-refs" >&2
+                return 1
+            }
+            ((quarantine_ref_count++)) || true
+        fi
+    fi
+
+    if [[ $quarantine_ref_count -gt 0 ]]; then
+        print_warning "Quarantined $quarantine_ref_count broken ref(s)" >&2
+    fi
 
     local quarantined=0
 
@@ -128,6 +200,8 @@ repair_git_object_database() {
         fi
     done
     shopt -u nullglob
+
+    print_info "Repair 3/5: quarantine corrupt packs and loose objects" >&2
 
     shopt -s nullglob
     local pack
@@ -190,13 +264,20 @@ repair_git_object_database() {
 
     print_warning "Quarantined $quarantined corrupt pack/loose object file(s) under $quarantine" >&2
 
-    print_info "Re-fetching refs and objects from origin..." >&2
+    print_info "Repair 4/5: re-fetch refs and objects from origin" >&2
     if ! git fetch --prune --force --refetch --tags origin \
         '+refs/heads/*:refs/remotes/origin/*' \
         '+refs/tags/*:refs/tags/*'; then
-        print_error "Origin re-fetch failed" >&2
-        return 1
+        print_warning "Git fetch --refetch was not accepted; retrying standard forced fetch" >&2
+        if ! git fetch --prune --force --tags origin \
+            '+refs/heads/*:refs/remotes/origin/*' \
+            '+refs/tags/*:refs/tags/*'; then
+            print_error "Origin re-fetch failed" >&2
+            return 1
+        fi
     fi
+
+    print_info "Repair 5/5: restore usable local refs and rebuild object caches" >&2
 
     # Restore matching local branches from their repaired remote-tracking refs.
     local remote_ref branch sha
@@ -212,6 +293,36 @@ repair_git_object_database() {
             fi
         fi
     done < <(git for-each-ref --format='%(refname)' refs/remotes/origin)
+
+    if ! git rev-parse HEAD >/dev/null 2>&1; then
+        local restored_head=false
+        if [[ -n "$head_ref" ]]; then
+            if git show-ref --verify --quiet "refs/remotes/origin/$head_ref"; then
+                local restore_sha
+                restore_sha=$(git rev-parse "refs/remotes/origin/$head_ref")
+                git update-ref "refs/heads/$head_ref" "$restore_sha" 2>/dev/null || true
+                git symbolic-ref HEAD "refs/heads/$head_ref" 2>/dev/null && restored_head=true
+            fi
+        fi
+        if [[ "$restored_head" != "true" ]]; then
+            for branch in main Main master Master; do
+                if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
+                    local restore_sha
+                    restore_sha=$(git rev-parse "refs/remotes/origin/$branch")
+                    git update-ref "refs/heads/$branch" "$restore_sha" 2>/dev/null || true
+                    git symbolic-ref HEAD "refs/heads/$branch" 2>/dev/null && restored_head=true
+                    break
+                fi
+            done
+        fi
+        if [[ "$restored_head" != "true" ]]; then
+            local origin_sha
+            origin_sha=$(git for-each-ref --sort=-committerdate --format='%(objectname)' refs/remotes/origin | head -1)
+            if [[ "$origin_sha" =~ ^[0-9a-fA-F]{40}$ ]]; then
+                git checkout --detach "$origin_sha" >/dev/null 2>&1 || true
+            fi
+        fi
+    fi
 
     git repack -a -d >/dev/null 2>&1 || print_warning "Object repack skipped or incomplete" >&2
     git prune-packed >/dev/null 2>&1 || true
