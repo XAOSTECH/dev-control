@@ -958,16 +958,14 @@ generate_devcontainer_json() {
     fi
     mounts+=",\"source=${remote_user}-ssh,target=/home/${remote_user}/.ssh,type=volume,U=true\""
     mounts+=",\"source=${remote_user}-${proj_slug}-cache,target=/home/${remote_user}/.cache,type=volume,U=true\""
-    # Use disk-backed volumes for temporary files. The previous 512 MiB tmpfs
-    # was host-memory backed and exhausted before the container's real storage.
+    # Use disk-backed volumes for temporary files. The previous 512 MiB tmpfs was host-memory backed and exhausted before the container's real storage.
     mounts+=",\"source=${remote_user}-${proj_slug}-tmp,target=/tmp,type=volume,U=true\""
     mounts+=",\"source=${remote_user}-${proj_slug}-var-tmp,target=/var/tmp,type=volume,U=true\""
     mounts+=",\"source=${remote_user}-${proj_slug}-devcontainer,target=/home/${remote_user}/.devcontainer,type=volume,U=true\""
 
     # Build NVIDIA device mounts if enabled.
     # --userns=keep-id is intentionally omitted: VS Code Dev Containers auto-adds it for Podman when container UID matches host UID, so including it in runArgs duplicates the flag, breaks user namespace mapping, and produces EACCES on .gnupg / .ssh / .cache at runtime.
-    # /tmp and /var/tmp are disk-backed named volumes above. PostCreate fixes
-    # their sticky permissions because fuse-overlayfs can strip them.
+    # /tmp and /var/tmp are disk-backed named volumes above. PostCreate fixes their sticky permissions because fuse-overlayfs can strip them.
     local run_args=""
     if [[ "$CFG_ENABLE_NVIDIA_DEVICES" == "true" ]]; then
         run_args="\"--shm-size=1g\",\"--device=/dev/dri\",\"--device=/dev/nvidia0\",\"--device=/dev/nvidiactl\",\"--device=/dev/nvidia-modeset\",\"--device=/dev/nvidia-uvm\",\"--device=/dev/nvidia-uvm-tools\""
@@ -979,8 +977,7 @@ generate_devcontainer_json() {
     fi
 
     # Build extensions array (default + category-specific).
-    # Built-in extensions must not be listed here, because VS Code may treat
-    # them as install targets and attempt unsupported downgrades.
+    # Built-in extensions must not be listed here, because VS Code may treat them as install targets and attempt unsupported downgrades.
     local extensions=""
     local skip_builtin_extensions=false
     IFS=',' read -ra ext_array <<<"$CFG_VSCODE_EXTENSIONS"

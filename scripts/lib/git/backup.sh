@@ -150,8 +150,7 @@ check_backup_object_integrity() {
     return 0
 }
 
-# Quarantine corrupt packs and loose objects, then re-fetch reachable history
-# from origin. This is intentionally not a destructive gc/prune pass.
+# Quarantine corrupt packs and loose objects, then re-fetch reachable history from origin. This is intentionally not a destructive gc/prune pass.
 repair_git_object_database() {
     if ! git remote get-url origin >/dev/null 2>&1; then
         print_error "Cannot repair without an origin remote" >&2
@@ -244,9 +243,7 @@ repair_git_object_database() {
 
     local quarantined=0
 
-    # Commit-graph and MIDX files are caches, not source objects. If they point
-    # at quarantined packs they can block fetch/refetch even after valid objects
-    # have been restored. Move them aside with the quarantine.
+    # Commit-graph and MIDX files are caches, not source objects. If they point at quarantined packs they can block fetch/refetch even after valid objects have been restored. Move them aside with the quarantine.
     local cache
     for cache in \
         "$git_dir/objects/info/commit-graph" \
