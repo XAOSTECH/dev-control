@@ -263,6 +263,15 @@ dc package --all                    # Build everything
 dc package --docker --theme cyber   # Docker image with ttyd + theme
 ```
 
+Tarball builds produce a matching `.tar.gz.sha256` release asset. Verify the downloaded pair with:
+
+```bash
+cd /path/to/downloads
+sha256sum -c dev-control-<version>.tar.gz.sha256
+```
+
+Git tags identify a commit and cannot contain downloadable assets. The release associated with a tag can contain custom tarballs, checksum sidecars and release notes with checksums. GitHub generates the tag page's source `.zip` and `.tar.gz` archives on request; these are not the custom tarball built by `dc package`, and their compressed bytes can change if GitHub changes its archive compression settings.
+
 </details>
 
 ---

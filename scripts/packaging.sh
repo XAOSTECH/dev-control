@@ -480,10 +480,13 @@ build_tarball() {
     # Create tarball
     tar -czvf "$tarball_file" -C "$temp_dir" "$tarball_name" >/dev/null
 
-    # Generate SHA256
+    # Generate a standard SHA256 sidecar that sha256sum -c can verify.
     local sha256
-    sha256=$(sha256sum "$tarball_file" | cut -d ' ' -f 1)
-    echo "$sha256" >"${tarball_file}.sha256"
+    (
+        cd "$PKG_OUTPUT_DIR"
+        sha256sum "$(basename "$tarball_file")" >"$(basename "$tarball_file").sha256"
+    )
+    sha256=$(awk '{print $1}' "${tarball_file}.sha256")
 
     rm -rf "$temp_dir"
 
@@ -554,7 +557,7 @@ build_homebrew() {
     # Get SHA256 from tarball if exists
     local sha256="REPLACE_WITH_SHA256"
     if [[ -f "${PKG_OUTPUT_DIR}/${PKG_NAME}-${PKG_VERSION}.tar.gz.sha256" ]]; then
-        sha256=$(cat "${PKG_OUTPUT_DIR}/${PKG_NAME}-${PKG_VERSION}.tar.gz.sha256")
+        sha256=$(awk '{print $1}' "${PKG_OUTPUT_DIR}/${PKG_NAME}-${PKG_VERSION}.tar.gz.sha256")
     fi
 
     cat >"$formula_file" <<EOF
