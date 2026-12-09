@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.5.21] - 2026-12-09
+
+### Added
+- resolve action dependencies from source
+- adapt direct REST signing workflows + mirror standalone sign-artifacts
+- extract reusable selector match from --exclude + add --only nest filter
+- install Ultralytics in the base image
+
+### Fixed
+- apply ShellCheck, shfmt and CodeQL remediation
+- support inclusive SHA signing ranges
+- detect broken HEAD graph gaps
+- quarantine broken refs before repair
+- repair corrupt object databases safely
+- repair corrupt git object databases
+- verify git backup object integrity
+- clean duplicate and stale pull requests
+- avoid duplicate workflow trailers
+- use pull request trigger
+- route action updates through pull requests
+- sync and patch workflow templates
+- automerge every dependabot bump
+- detect languages through repository API
+- ignore submodule gitlinks in language detect
+- update stale issue and apply shellcheck diffs reliably
+- require C source files for c-cpp detection
+- use build-mode none for c-cpp
+- skip built-in copilot chat extension
+- move temporary storage to disk volumes
+- fix exclude selector matching
+- standardise automated commit subjects
+- keep MCP config exception scoped
+- update MCP configuration formats
+- update terminal title during nest builds
+
+### Changed
+- chore: humanise hard-wrapped comments and prose
+- test(fix-history): regenerate corrupt git fixtures
+- chore(workflows): update source-resolved action dependencies
+- refactor(workflows): consistently separate workflow headers
+
 ## [0.5.20] - 2026-12-07
 
 ### Added
