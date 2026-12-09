@@ -438,7 +438,10 @@ deduplicate_mode() {
         fi
     fi
 
-    backup_repo
+    if ! backup_repo; then
+        print_error "Cannot continue without a verified backup"
+        return 1
+    fi
 
     # Anchor the original state so the nest check can restore on any mismatch
     local original_head_sha original_tip_tree

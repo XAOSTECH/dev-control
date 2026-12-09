@@ -143,7 +143,14 @@ harness_run() {
 
     # Create local bundle backup
     BUNDLE="/tmp/harness-backup-${TIMESTAMP}.bundle"
-    BUNDLE=$(create_backup_bundle "$BUNDLE")
+    if ! BUNDLE=$(create_backup_bundle "$BUNDLE"); then
+        echo "Backup bundle creation failed" | tee -a "$REPORT_FILE"
+        return 1
+    fi
+    if [[ -z "$BUNDLE" || ! -f "$BUNDLE" ]]; then
+        echo "Backup bundle path is unavailable" | tee -a "$REPORT_FILE"
+        return 1
+    fi
     echo "Backup bundle: $BUNDLE" | tee -a "$REPORT_FILE"
 
     # Honour global DRY_RUN

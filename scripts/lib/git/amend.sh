@@ -42,7 +42,10 @@ fi
 
 backup_repo() {
     # Delegate to backup.sh; $TEMP_BACKUP is set as a global by fix-history.sh.
-    create_backup_bundle "$TEMP_BACKUP"
+    if ! create_backup_bundle "$TEMP_BACKUP"; then
+        print_error "Backup failed; aborting history operation"
+        return 1
+    fi
 }
 
 amend_single_commit() {
@@ -95,7 +98,10 @@ amend_mode() {
     print_header
 
     check_git_repo
-    backup_repo
+    if ! backup_repo; then
+        print_error "Cannot continue without a verified backup"
+        return 1
+    fi
 
     # Resolve the commit to amend
     local target_hash

@@ -149,7 +149,10 @@ combine_commits() {
         fi
     fi
 
-    backup_repo
+    if ! backup_repo; then
+        print_error "Cannot continue without a verified backup"
+        return 1
+    fi
 
     local -a sign_flag=()
     if [[ "$SIGN_MODE" == "true" ]]; then

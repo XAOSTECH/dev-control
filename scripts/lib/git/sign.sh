@@ -131,7 +131,10 @@ auto_sign_detect() {
 sign_mode() {
     print_header
     check_git_repo
-    backup_repo
+    if ! backup_repo; then
+        print_error "Cannot continue without a verified backup"
+        return 1
+    fi
 
     # Remember the original branch so we can offer to override it after creating tmp branches
     ORIGINAL_BRANCH="$(git rev-parse --abbrev-ref HEAD)"

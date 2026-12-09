@@ -24,6 +24,17 @@ fi
 # Ensure print functions are available (source print.sh before this)
 # shellcheck disable=SC2034
 
+check_backup_object_integrity() {
+    local integrity_output
+    if ! integrity_output=$(git fsck --full --no-reflogs --no-dangling --no-progress 2>&1); then
+        print_error "Repository object integrity check failed; refusing to create a backup or rewrite history" >&2
+        printf '%s\n' "$integrity_output" | sed -n '1,20p' >&2
+        print_error "Repair or restore the repository object database, then retry" >&2
+        return 1
+    fi
+    return 0
+}
+
 # ============================================================================
 # BUNDLE CREATION
 # ============================================================================
@@ -34,13 +45,25 @@ fi
 create_backup_bundle() {
     local output="${1:-/tmp/git-backup-$(date -u +%Y%m%dT%H%M%SZ).bundle}"
 
-    print_info "Creating backup bundle..."
+    print_info "Checking git object integrity..." >&2
+    if ! check_backup_object_integrity; then
+        return 1
+    fi
+
+    print_info "Creating backup bundle..." >&2
+    rm -f "$output"
     if git bundle create "$output" --all; then
-        print_success "Backup saved: $output"
-        echo "$output"
+        if ! git bundle verify "$output" >/dev/null 2>&1; then
+            print_error "Created backup bundle failed verification" >&2
+            rm -f "$output"
+            return 1
+        fi
+        print_success "Backup saved: $output" >&2
+        printf '%s\n' "$output"
         return 0
     else
-        print_error "Failed to create backup bundle"
+        print_error "Failed to create backup bundle" >&2
+        rm -f "$output"
         return 1
     fi
 }
@@ -54,13 +77,25 @@ create_branch_bundle() {
     ts=$(date -u +%Y%m%dT%H%M%SZ)
     local output="${2:-/tmp/git-branch-backup-${branch//\//-}-${ts}.bundle}"
 
-    print_info "Creating backup bundle for branch: $branch"
+    print_info "Checking git object integrity..." >&2
+    if ! check_backup_object_integrity; then
+        return 1
+    fi
+
+    print_info "Creating backup bundle for branch: $branch" >&2
+    rm -f "$output"
     if git bundle create "$output" "refs/heads/$branch"; then
-        print_success "Branch backup saved: $output"
-        echo "$output"
+        if ! git bundle verify "$output" >/dev/null 2>&1; then
+            print_error "Created branch backup bundle failed verification" >&2
+            rm -f "$output"
+            return 1
+        fi
+        print_success "Branch backup saved: $output" >&2
+        printf '%s\n' "$output"
         return 0
     else
-        print_error "Failed to create branch bundle"
+        print_error "Failed to create branch bundle" >&2
+        rm -f "$output"
         return 1
     fi
 }
@@ -75,13 +110,25 @@ create_ref_bundle() {
     local safe_name="${ref//\//-}"
     local output="${2:-/tmp/git-ref-backup-${safe_name}-${ts}.bundle}"
 
-    print_info "Creating backup bundle for ref: $ref"
+    print_info "Checking git object integrity..." >&2
+    if ! check_backup_object_integrity; then
+        return 1
+    fi
+
+    print_info "Creating backup bundle for ref: $ref" >&2
+    rm -f "$output"
     if git bundle create "$output" "$ref"; then
-        print_success "Ref backup saved: $output"
-        echo "$output"
+        if ! git bundle verify "$output" >/dev/null 2>&1; then
+            print_error "Created ref backup bundle failed verification" >&2
+            rm -f "$output"
+            return 1
+        fi
+        print_success "Ref backup saved: $output" >&2
+        printf '%s\n' "$output"
         return 0
     else
-        print_error "Failed to create ref bundle"
+        print_error "Failed to create ref bundle" >&2
+        rm -f "$output"
         return 1
     fi
 }
@@ -193,11 +240,11 @@ create_backup_tag() {
     ts=$(date -u +%Y%m%dT%H%M%SZ)
     local tag_name="${prefix}/${branch//\//-}-${ts}"
 
-    print_info "Creating backup tag: $tag_name"
+    print_info "Creating backup tag: $tag_name" >&2
     local _target="${ref:-refs/heads/${branch}}"
     if git tag -f "$tag_name" "$_target" 2>/dev/null; then
-        print_success "Created tag: $tag_name"
-        echo "$tag_name"
+        print_success "Created tag: $tag_name" >&2
+        printf '%s\n' "$tag_name"
         return 0
     else
         print_error "Failed to create backup tag"

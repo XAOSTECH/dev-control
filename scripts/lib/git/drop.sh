@@ -132,7 +132,10 @@ prompt_and_push_branch() {
 drop_multiple_commits() {
     local -a targets=("$@")
     check_git_repo
-    backup_repo
+    if ! backup_repo; then
+        print_error "Cannot continue without a verified backup"
+        return 1
+    fi
     ORIGINAL_BRANCH=$(git rev-parse --abbrev-ref HEAD)
 
     # Resolve every target to a full SHA and require it be reachable from HEAD
@@ -213,7 +216,10 @@ drop_multiple_commits() {
 drop_single_commit() {
     local target_hash="$1"
     check_git_repo
-    backup_repo
+    if ! backup_repo; then
+        print_error "Cannot continue without a verified backup"
+        return 1
+    fi
 
     # Remember the branch we started on so reconstructed branches can replace it
     ORIGINAL_BRANCH=$(git rev-parse --abbrev-ref HEAD)
