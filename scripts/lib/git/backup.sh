@@ -366,8 +366,8 @@ repair_git_object_database() {
         branch="${remote_ref#refs/remotes/origin/}"
         sha=$(git rev-parse "$remote_ref" 2>/dev/null || true)
         [[ "$sha" =~ ^[0-9a-fA-F]{40}$ ]] || continue
-        if git show-ref --verify --quiet "refs/heads/$branch" ||
-            [[ "$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)" == "$branch" ]]; then
+        if git show-ref --verify --quiet "refs/heads/$branch" \
+            || [[ "$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)" == "$branch" ]]; then
             if ! git cat-file -e "refs/heads/$branch" 2>/dev/null; then
                 git update-ref "refs/heads/$branch" "$sha" 2>/dev/null || true
             fi
