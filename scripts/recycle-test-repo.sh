@@ -313,7 +313,7 @@ build_corrupted() {
     _init_repo "$dir" false
 
     local i
-    for i in 1 2 3; do
+    for i in 1 2 3 4; do
         echo "corrupt $i" >"$dir/corrupt$i.txt"
         git -C "$dir" add "corrupt$i.txt"
         _commit "$dir" "2024-05-0${i} 18:00:00 +0000" "corrupted: c$i"
@@ -323,20 +323,11 @@ build_corrupted() {
     git init --bare -q "$origin"
     git -C "$dir" remote add origin "$origin"
     git -C "$dir" push -q -u origin main
-    git -C "$dir" gc --aggressive --prune=now
 
-    local pack
-    pack=$(find "$dir/.git/objects/pack" -type f -name '*.pack' | head -1)
-    if [[ -n "$pack" ]]; then
-        chmod u+w "$pack"
-        printf 'CORRUPT-PACK-DATA' >> "$pack"
-    else
-        local commit_sha object_file
-        commit_sha=$(git -C "$dir" rev-parse HEAD)
-        object_file="$dir/.git/objects/${commit_sha:0:2}/${commit_sha:2}"
-        chmod u+w "$object_file"
-        printf 'CORRUPT-LOOSE-OBJECT' >"$object_file"
-    fi
+    local middle_sha
+    middle_sha=$(git -C "$dir" rev-parse HEAD~2)
+    local middle_object="$dir/.git/objects/${middle_sha:0:2}/${middle_sha:2}"
+    rm -f "$middle_object"
 
     local broken_sha="1342156931137e0aac1e02a2280c2fe8026ca754"
     mkdir -p "$dir/.git/refs/heads/feat"
@@ -346,11 +337,11 @@ build_corrupted() {
 Fixture corruption:
   broken_ref=refs/heads/feat/gum-tui-themes
   missing_object=$broken_sha
-  corrupt_pack=${pack:-none}
+  missing_graph_commit=$middle_sha
   origin=$origin
 EOF
 
-    print_success "corrupted: $(git -C "$dir" rev-list --count HEAD 2>/dev/null || echo '?') commits, broken ref and corrupt object data"
+    print_success "corrupted: HEAD readable, graph gap at $middle_sha, broken ref present"
 }
 
 # Count how many commits on HEAD carry a valid signature (G or U).

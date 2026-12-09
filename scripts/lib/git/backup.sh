@@ -26,22 +26,40 @@ fi
 
 check_backup_reachable_integrity() {
     if ! git cat-file -e 'HEAD^{commit}' >/dev/null 2>&1; then
-        echo "HEAD commit is missing or unreadable"
+        echo "HEAD commit is missing or unreadable" >&2
+        return 1
+    fi
+
+    local ancestry_output
+    if ! ancestry_output=$(git rev-list --parents HEAD 2>&1); then
+        printf 'HEAD ancestry traversal failed\n%s\n' "$ancestry_output" >&2
+        return 1
+    fi
+
+    local graph_output
+    if ! graph_output=$(git log --graph --decorate --oneline -20 HEAD 2>&1); then
+        printf 'HEAD graph traversal failed\n%s\n' "$graph_output" >&2
+        return 1
+    fi
+
+    local ref_output
+    if ! ref_output=$(git for-each-ref --sort=-committerdate --format='%(refname)' 2>&1); then
+        printf 'ref enumeration failed\n%s\n' "$ref_output" >&2
         return 1
     fi
 
     local reachable_output
     if ! reachable_output=$(git rev-list --objects --missing=print HEAD 2>&1); then
-        printf '%s\n' "$reachable_output"
+        printf '%s\n' "$reachable_output" >&2
         return 1
     fi
     if grep -q '^?' <<<"$reachable_output"; then
-        printf '%s\n' "$reachable_output" | grep '^?' | sed 's/^?/missing reachable object: /'
+        printf '%s\n' "$reachable_output" | grep '^?' | sed 's/^?/missing reachable object: /' >&2
         return 1
     fi
 
     if ! git read-tree --dry-run HEAD >/dev/null 2>&1; then
-        echo "HEAD tree is missing or unreadable"
+        echo "HEAD tree is missing or unreadable" >&2
         return 1
     fi
     return 0

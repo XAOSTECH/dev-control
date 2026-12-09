@@ -165,6 +165,37 @@ teardown() {
     assert_success
 }
 
+@test "reachable integrity rejects a broken HEAD graph gap" {
+    local commit1 commit2 commit3
+    echo "one" > "$TEST_REPO/one.txt"
+    git add one.txt
+    git commit --quiet -m "one"
+    commit1=$(git rev-parse HEAD)
+
+    echo "two" > "$TEST_REPO/two.txt"
+    git add two.txt
+    git commit --quiet -m "two"
+    commit2=$(git rev-parse HEAD)
+
+    echo "three" > "$TEST_REPO/three.txt"
+    git add three.txt
+    git commit --quiet -m "three"
+    commit3=$(git rev-parse HEAD)
+
+    local middle_object=".git/objects/${commit2:0:2}/${commit2:2}"
+    rm -f "$middle_object"
+
+    local stderr_file="$TEST_REPO/graph-gap.stderr"
+    run bash -c "cd '$TEST_REPO'; source '$COLOURS'; source '$PRINT'; source '$BACKUP'; check_backup_reachable_integrity 2>'$stderr_file'"
+
+    assert_failure
+    run grep -F "HEAD ancestry traversal failed" "$stderr_file"
+    assert_success
+
+    run git cat-file -e "HEAD^{commit}"
+    assert_success
+}
+
 @test "recycler creates a regenerated corrupted fixture" {
     local fixture_root="$TEST_REPO/recycle-fixtures"
     mkdir -p "$fixture_root"
@@ -178,9 +209,9 @@ teardown() {
     assert [ -f "$fixture_root/corrupted/.git/CORRUPTION.txt" ]
     assert [ -f "$fixture_root/corrupted/.git/refs/heads/feat/gum-tui-themes" ]
 
-    run git -C "$fixture_root/corrupted" fsck --full --no-reflogs --no-dangling --no-progress
+    run git -C "$fixture_root/corrupted" rev-list --parents HEAD
     assert_failure
 
     run git -C "$fixture_root/corrupted" cat-file -e "HEAD^{commit}"
-    assert_failure
+    assert_success
 }
