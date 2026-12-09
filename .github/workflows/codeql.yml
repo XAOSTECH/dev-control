@@ -269,8 +269,7 @@ jobs:
           BRANCH_NAME="chore/sync-workflows-$(date -u +%Y%m%d-%H%M%S)"
           git checkout -b "$BRANCH_NAME"
           git add .github/workflows/ workflows-templates/
-          git commit -S -m "chore(workflows): sync action versions bidirectionally" \
-            -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          git commit -S -m "chore(workflows): sync action versions bidirectionally"
           git push origin "$BRANCH_NAME"
           gh label create dependencies --description "Dependency update" --color "0075CA" 2>/dev/null || true
           gh label create automerge --description "Automatically merge this PR" --color "3BEF67" 2>/dev/null || true
@@ -518,8 +517,7 @@ jobs:
           BRANCH_NAME="chore/update-actions-$(date -u +%Y%m%d-%H%M%S)"
           git checkout -b "$BRANCH_NAME"
           git add .github/workflows/ workflows-templates/
-          git commit -S -m "chore(workflows): update source-resolved action dependencies" \
-            -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          git commit -S -m "chore(workflows): update source-resolved action dependencies"
           git push origin "$BRANCH_NAME"
           gh label create dependencies --description "Dependency update" --color "0075CA" 2>/dev/null || true
           gh label create automerge --description "Automatically merge this PR" --color "3BEF67" 2>/dev/null || true
