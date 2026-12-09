@@ -1585,7 +1585,7 @@ nest_selector_matches() {
 
     [[ "$candidate_basename" == "$selector" || "$candidate_basename" == "$selector_basename" ]] && return 0
     [[ "$candidate_key" == "$(nest_priority_alphanumeric "$selector_basename")" ]] && return 0
-    [[ -n "$relative" && ( "$relative" == "$selector" || "$relative" == "$selector/"* ) ]] && return 0
+    [[ -n "$relative" && ("$relative" == "$selector" || "$relative" == "$selector/"*) ]] && return 0
 
     if [[ -n "$start_dir" ]]; then
         local absolute_selector="${start_dir}/${selector}"
