@@ -164,3 +164,23 @@ teardown() {
     run grep -F "Quarantined" "$stderr_file"
     assert_success
 }
+
+@test "recycler creates a regenerated corrupted fixture" {
+    local fixture_root="$TEST_REPO/recycle-fixtures"
+    mkdir -p "$fixture_root"
+
+    run env TEST_REPO_DIR="$fixture_root" TEST_GNUPGHOME="$fixture_root/.gnupg" \
+        bash "$BATS_TEST_DIRNAME/../scripts/recycle-test-repo.sh" --only corrupted --no-gpg
+
+    assert_success
+    assert [ -d "$fixture_root/corrupted/.git" ]
+    assert [ -d "$fixture_root/corrupted-origin.git" ]
+    assert [ -f "$fixture_root/corrupted/.git/CORRUPTION.txt" ]
+    assert [ -f "$fixture_root/corrupted/.git/refs/heads/feat/gum-tui-themes" ]
+
+    run git -C "$fixture_root/corrupted" fsck --full --no-reflogs --no-dangling --no-progress
+    assert_failure
+
+    run git -C "$fixture_root/corrupted" cat-file -e "HEAD^{commit}"
+    assert_failure
+}

@@ -13,6 +13,8 @@
 #                              and the rebase-merges path.
 #   test-repo/unsigned/      4 unsigned commits with explicit dates
 #                            → exercises --auto-sign / --sign --resign.
+#   test-repo/corrupted/     corrupt pack data plus a broken branch ref
+#                            → exercises dc-fix object and ref repair.
 #
 # Usage:
 #   recycle-test-repo.sh                # cycle: wipe + rebuild all fixtures
@@ -59,7 +61,7 @@ Options:
   --clean           Wipe test-repo/ entirely (no rebuild)
   --init            Build fixtures only; fail if they already exist
   --list            List existing fixtures and their commit counts
-  --only NAME       Cycle only one fixture (linear|with-merges|unsigned|signed)
+  --only NAME       Cycle only one fixture (linear|with-merges|unsigned|signed|corrupted)
   --no-gpg          Skip GPG key generation; build all fixtures unsigned
                     (signing tests will not run; useful in environments
                     without gpg or where key creation is undesirable)
@@ -304,6 +306,53 @@ build_signed() {
     print_success "signed: $(git -C "$dir" rev-list --count HEAD) commits, $signed signed"
 }
 
+build_corrupted() {
+    local dir="$TEST_REPO_DIR/corrupted"
+    local origin="$TEST_REPO_DIR/corrupted-origin.git"
+    print_info "Building corrupted fixture: $dir"
+    _init_repo "$dir" false
+
+    local i
+    for i in 1 2 3; do
+        echo "corrupt $i" >"$dir/corrupt$i.txt"
+        git -C "$dir" add "corrupt$i.txt"
+        _commit "$dir" "2024-05-0${i} 18:00:00 +0000" "corrupted: c$i"
+    done
+
+    rm -rf "$origin"
+    git init --bare -q "$origin"
+    git -C "$dir" remote add origin "$origin"
+    git -C "$dir" push -q -u origin main
+    git -C "$dir" gc --aggressive --prune=now
+
+    local pack
+    pack=$(find "$dir/.git/objects/pack" -type f -name '*.pack' | head -1)
+    if [[ -n "$pack" ]]; then
+        chmod u+w "$pack"
+        printf 'CORRUPT-PACK-DATA' >> "$pack"
+    else
+        local commit_sha object_file
+        commit_sha=$(git -C "$dir" rev-parse HEAD)
+        object_file="$dir/.git/objects/${commit_sha:0:2}/${commit_sha:2}"
+        chmod u+w "$object_file"
+        printf 'CORRUPT-LOOSE-OBJECT' >"$object_file"
+    fi
+
+    local broken_sha="1342156931137e0aac1e02a2280c2fe8026ca754"
+    mkdir -p "$dir/.git/refs/heads/feat"
+    printf '%s\n' "$broken_sha" >"$dir/.git/refs/heads/feat/gum-tui-themes"
+
+    cat >"$dir/.git/CORRUPTION.txt" <<EOF
+Fixture corruption:
+  broken_ref=refs/heads/feat/gum-tui-themes
+  missing_object=$broken_sha
+  corrupt_pack=${pack:-none}
+  origin=$origin
+EOF
+
+    print_success "corrupted: $(git -C "$dir" rev-list --count HEAD 2>/dev/null || echo '?') commits, broken ref and corrupt object data"
+}
+
 # Count how many commits on HEAD carry a valid signature (G or U).
 _count_signed() {
     local dir="$1"
@@ -324,13 +373,15 @@ build_all() {
             build_with_merges
             build_unsigned
             build_signed
+            build_corrupted
             ;;
         linear) build_linear ;;
         with-merges) build_with_merges ;;
         unsigned) build_unsigned ;;
         signed) build_signed ;;
+        corrupted) build_corrupted ;;
         *)
-            print_error "Unknown fixture: $ONLY (allowed: linear|with-merges|unsigned|signed)"
+            print_error "Unknown fixture: $ONLY (allowed: linear|with-merges|unsigned|signed|corrupted)"
             exit 1
             ;;
     esac

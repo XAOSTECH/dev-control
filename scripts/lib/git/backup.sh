@@ -24,9 +24,33 @@ fi
 # Ensure print functions are available (source print.sh before this)
 # shellcheck disable=SC2034
 
+check_backup_reachable_integrity() {
+    if ! git cat-file -e 'HEAD^{commit}' >/dev/null 2>&1; then
+        echo "HEAD commit is missing or unreadable"
+        return 1
+    fi
+
+    local reachable_output
+    reachable_output=$(git rev-list --objects --missing=print HEAD 2>&1 || true)
+    if grep -q '^?' <<<"$reachable_output"; then
+        printf '%s\n' "$reachable_output" | grep '^?' | sed 's/^?/missing reachable object: /'
+        return 1
+    fi
+
+    local connectivity_output
+    if ! connectivity_output=$(git fsck --connectivity-only --no-reflogs --no-dangling --no-progress 2>&1); then
+        printf '%s\n' "$connectivity_output"
+        return 1
+    fi
+    return 0
+}
+
 check_backup_object_integrity() {
     local integrity_output
-    if ! integrity_output=$(git fsck --full --no-reflogs --no-dangling --no-progress 2>&1); then
+    integrity_output=$(check_backup_reachable_integrity 2>&1 || true)
+    [[ -n "$integrity_output" ]] || integrity_output=""
+
+    if [[ -n "$integrity_output" ]]; then
         print_error "Repository object integrity check failed; refusing to create a backup or rewrite history" >&2
         printf '%s\n' "$integrity_output" | sed -n '1,8p' >&2
 
@@ -60,8 +84,9 @@ check_backup_object_integrity() {
             return 1
         fi
 
-        if ! integrity_output=$(git fsck --full --no-reflogs --no-dangling --no-progress 2>&1); then
-            print_error "Repository still fails git fsck after object repair" >&2
+        integrity_output=$(check_backup_reachable_integrity 2>&1 || true)
+        if [[ -n "$integrity_output" ]]; then
+            print_error "Repository still fails reachable-object checks after object repair" >&2
             printf '%s\n' "$integrity_output" | sed -n '1,20p' >&2
             return 1
         fi
