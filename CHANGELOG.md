@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.5.22] - 2026-12-09
+
+### Changed
+- refactor(release): centralise cumulative version planning
+
 ## [0.5.21] - 2026-12-09
 
 ### Added
