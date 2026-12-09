@@ -70,3 +70,54 @@ teardown() {
     assert_success
     assert [ ! -e "$TEST_REPO/corrupt-backup.bundle" ]
 }
+
+@test "object repair quarantines corruption and re-fetches from origin" {
+    local remote="$TEST_REPO/remote.git"
+    git init --bare --quiet --initial-branch=main "$remote"
+    git remote add origin "$remote"
+    git push --quiet -u origin main
+
+    local commit_sha object_file
+    commit_sha=$(git rev-parse HEAD)
+    object_file=".git/objects/${commit_sha:0:2}/${commit_sha:2}"
+
+    assert [ -f "$object_file" ]
+    chmod u+w "$object_file"
+    printf 'corrupt' > "$object_file"
+
+    local stderr_file="$TEST_REPO/repair.stderr"
+    run bash -c "cd '$TEST_REPO'; source '$COLOURS'; source '$PRINT'; source '$BACKUP'; ASSUME_YES=true; FORCE_REPAIR=false; DRY_RUN=false; check_backup_object_integrity 2>'$stderr_file'"
+
+    assert_success
+
+    run git -C "$TEST_REPO" fsck --full --no-reflogs --no-dangling --no-progress
+    assert_success
+
+    run grep -F "Repository object integrity restored" "$stderr_file"
+    assert_success
+}
+
+@test "object repair quarantines corrupted packs and re-fetches from origin" {
+    local remote="$TEST_REPO/remote-pack.git"
+    git init --bare --quiet --initial-branch=main "$remote"
+    git remote add origin "$remote"
+    git push --quiet -u origin main
+    git gc --quiet --prune=now
+
+    local pack
+    pack=$(find "$TEST_REPO/.git/objects/pack" -type f -name '*.pack' | head -1)
+    assert [ -n "$pack" ]
+    chmod u+w "$pack"
+    printf 'corrupt-pack' > "$pack"
+
+    local stderr_file="$TEST_REPO/pack-repair.stderr"
+    run bash -c "cd '$TEST_REPO'; source '$COLOURS'; source '$PRINT'; source '$BACKUP'; ASSUME_YES=true; FORCE_REPAIR=false; DRY_RUN=false; check_backup_object_integrity 2>'$stderr_file'"
+
+    assert_success
+
+    run git -C "$TEST_REPO" fsck --full --no-reflogs --no-dangling --no-progress
+    assert_success
+
+    run grep -F "Repository object integrity restored" "$stderr_file"
+    assert_success
+}

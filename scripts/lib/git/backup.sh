@@ -29,9 +29,194 @@ check_backup_object_integrity() {
     if ! integrity_output=$(git fsck --full --no-reflogs --no-dangling --no-progress 2>&1); then
         print_error "Repository object integrity check failed; refusing to create a backup or rewrite history" >&2
         printf '%s\n' "$integrity_output" | sed -n '1,20p' >&2
-        print_error "Repair or restore the repository object database, then retry" >&2
+
+        if [[ "${DRY_RUN:-false}" == "true" ]]; then
+            print_error "Dry-run mode will not repair the repository object database" >&2
+            return 1
+        fi
+
+        if [[ "${ASSUME_YES:-false}" != "true" && "${FORCE_REPAIR:-false}" != "true" ]]; then
+            local repair_confirm=""
+            if read -u 3 -rp "Quarantine corrupt git objects and re-fetch from origin? [y/N]: " repair_confirm 2>/dev/null \
+                || read -rp "Quarantine corrupt git objects and re-fetch from origin? [y/N]: " repair_confirm; then
+                :
+            fi
+            if [[ ! "$repair_confirm" =~ ^[Yy] ]]; then
+                print_error "Repository object repair cancelled" >&2
+                print_error "Repair or restore the repository object database, then retry" >&2
+                return 1
+            fi
+        else
+            print_warning "Auto-confirm/force mode: repairing the repository object database" >&2
+        fi
+
+        if ! repair_git_object_database; then
+            print_error "Repository object repair failed; refusing to continue" >&2
+            return 1
+        fi
+
+        if ! integrity_output=$(git fsck --full --no-reflogs --no-dangling --no-progress 2>&1); then
+            print_error "Repository still fails git fsck after object repair" >&2
+            printf '%s\n' "$integrity_output" | sed -n '1,20p' >&2
+            return 1
+        fi
+        print_success "Repository object integrity restored" >&2
+    fi
+    return 0
+}
+
+# Quarantine corrupt packs and loose objects, then re-fetch reachable history
+# from origin. This is intentionally not a destructive gc/prune pass.
+repair_git_object_database() {
+    if ! git remote get-url origin >/dev/null 2>&1; then
+        print_error "Cannot repair without an origin remote" >&2
         return 1
     fi
+
+    local git_dir
+    git_dir=$(git rev-parse --absolute-git-dir 2>/dev/null || git rev-parse --git-dir 2>/dev/null)
+    [[ -n "$git_dir" ]] || {
+        print_error "Could not resolve .git directory" >&2
+        return 1
+    }
+
+    local timestamp quarantine
+    timestamp=$(date -u +%Y%m%dT%H%M%SZ)
+    quarantine="$git_dir/dc-fix-corrupt-objects-$timestamp"
+    mkdir -p "$quarantine/packs" "$quarantine/loose" "$quarantine/refs" || {
+        print_error "Could not create object quarantine directory: $quarantine" >&2
+        return 1
+    }
+
+    git for-each-ref --format='%(refname) %(objectname)' > "$quarantine/refs/refs.txt" 2>/dev/null || true
+
+    local quarantined=0
+
+    # Commit-graph and MIDX files are caches, not source objects. If they point
+    # at quarantined packs they can block fetch/refetch even after valid objects
+    # have been restored. Move them aside with the quarantine.
+    local cache
+    for cache in \
+        "$git_dir/objects/info/commit-graph" \
+        "$git_dir/objects/pack/multi-pack-index"; do
+        if [[ -f "$cache" ]]; then
+            mkdir -p "$quarantine/caches/"
+            mv "$cache" "$quarantine/caches/" || {
+                print_error "Could not quarantine object cache $cache" >&2
+                return 1
+            }
+            ((quarantined++)) || true
+        fi
+    done
+    if [[ -d "$git_dir/objects/info/commit-graphs" ]]; then
+        mv "$git_dir/objects/info/commit-graphs" "$quarantine/caches/commit-graphs" || {
+            print_error "Could not quarantine commit-graph cache" >&2
+            return 1
+        }
+        ((quarantined++)) || true
+    fi
+    shopt -s nullglob
+    local midx
+    for midx in "$git_dir"/objects/pack/multi-pack-index-*; do
+        if [[ -f "$midx" ]]; then
+            mv "$midx" "$quarantine/caches/" || {
+                print_error "Could not quarantine MIDX cache $midx" >&2
+                shopt -u nullglob
+                return 1
+            }
+            ((quarantined++)) || true
+        fi
+    done
+    shopt -u nullglob
+
+    shopt -s nullglob
+    local pack
+    for pack in "$git_dir"/objects/pack/*.pack; do
+        [[ -f "$pack" ]] || continue
+        if ! git verify-pack -v "$pack" >/dev/null 2>&1; then
+            for ext in pack idx rev bitmap mtimes keep promisor; do
+                local candidate="${pack%.pack}.${ext}"
+                if [[ -f "$candidate" ]]; then
+                    mv "$candidate" "$quarantine/packs/" || {
+                        print_error "Could not quarantine $candidate" >&2
+                        shopt -u nullglob
+                        return 1
+                    }
+                    ((quarantined++)) || true
+                fi
+            done
+        fi
+    done
+    shopt -u nullglob
+
+    local fsck_output=""
+    fsck_output=$(git fsck --full --no-reflogs --no-dangling --no-progress 2>&1 || true)
+    local sha
+    while IFS= read -r sha; do
+        [[ "$sha" =~ ^[0-9a-fA-F]{40}$ ]] || continue
+        local loose="$git_dir/objects/${sha:0:2}/${sha:2}"
+        if [[ -f "$loose" ]]; then
+            mkdir -p "$quarantine/loose/${sha:0:2}"
+            mv "$loose" "$quarantine/loose/${sha:0:2}/" || {
+                print_error "Could not quarantine loose object $sha" >&2
+                return 1
+            }
+            ((quarantined++)) || true
+        fi
+    done < <(
+        printf '%s\n' "$fsck_output" \
+            | sed -nE 's/.*(loose object|unable to unpack) ([0-9a-fA-F]{40}).*/\2/p'
+    )
+
+    local loose_dir loose
+    shopt -s nullglob
+    for loose_dir in "$git_dir"/objects/[0-9a-f][0-9a-f]; do
+        [[ -d "$loose_dir" ]] || continue
+        for loose in "$loose_dir"/*; do
+            [[ -f "$loose" ]] || continue
+            sha="$(basename "$loose_dir")$(basename "$loose")"
+            if ! git cat-file -t "$sha" >/dev/null 2>&1; then
+                mkdir -p "$quarantine/loose/$(basename "$loose_dir")"
+                mv "$loose" "$quarantine/loose/$(basename "$loose_dir")/" || {
+                    print_error "Could not quarantine loose object $sha" >&2
+                    shopt -u nullglob
+                    return 1
+                }
+                ((quarantined++)) || true
+            fi
+        done
+    done
+    shopt -u nullglob
+
+    print_warning "Quarantined $quarantined corrupt pack/loose object file(s) under $quarantine" >&2
+
+    print_info "Re-fetching refs and objects from origin..." >&2
+    if ! git fetch --prune --force --refetch --tags origin \
+        '+refs/heads/*:refs/remotes/origin/*' \
+        '+refs/tags/*:refs/tags/*'; then
+        print_error "Origin re-fetch failed" >&2
+        return 1
+    fi
+
+    # Restore matching local branches from their repaired remote-tracking refs.
+    local remote_ref branch sha
+    while IFS= read -r remote_ref; do
+        [[ "$remote_ref" == refs/remotes/origin/* ]] || continue
+        branch="${remote_ref#refs/remotes/origin/}"
+        sha=$(git rev-parse "$remote_ref" 2>/dev/null || true)
+        [[ "$sha" =~ ^[0-9a-fA-F]{40}$ ]] || continue
+        if git show-ref --verify --quiet "refs/heads/$branch" ||
+            [[ "$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)" == "$branch" ]]; then
+            if ! git cat-file -e "refs/heads/$branch" 2>/dev/null; then
+                git update-ref "refs/heads/$branch" "$sha" 2>/dev/null || true
+            fi
+        fi
+    done < <(git for-each-ref --format='%(refname)' refs/remotes/origin)
+
+    git repack -a -d >/dev/null 2>&1 || print_warning "Object repack skipped or incomplete" >&2
+    git prune-packed >/dev/null 2>&1 || true
+
+    print_success "Object repair fetch completed; quarantined files retained under $quarantine" >&2
     return 0
 }
 

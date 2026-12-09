@@ -64,6 +64,7 @@ FULL_FIX_MODE=false
 RECONCILE_MODE=false
 FULL_FIX_DEPTH=20
 ASSUME_YES=false
+FORCE_REPAIR=false
 BATCH_MODE=false
 BATCH_ONLINE=true
 BATCH_REFRESH_CACHE=false
@@ -218,6 +219,8 @@ Options:
                              --dry-run (preview the plan, including resolved submodule URLs) and
                              -y (skip the confirmation prompt).
   -y, --yes                  Auto-confirm all rewrite prompts (non-interactive / batch-safe).
+  --force, --force-repair    Repair a corrupt git object database after confirmation
+                             is bypassed; equivalent to -y for object-database recovery.
   -b, --batch                Run the specified operation on every git repo found under the current
                              directory. Implies -y. Supported operations:
                                --full-fix [N]     dedup + GPG-sign in every repo
@@ -354,6 +357,10 @@ parse_args() {
                 ;;
             -y | --yes)
                 ASSUME_YES=true
+                shift
+                ;;
+            --force | --force-repair)
+                FORCE_REPAIR=true
                 shift
                 ;;
             -s | --stash)
@@ -1457,6 +1464,17 @@ main() {
         check_git_repo true
         reconcile_working_tree
         exit $?
+    fi
+
+    # Every destructive history subflow shares this repository-integrity gate.
+    # -y/--force-repair and ASSUME_YES/--force auto-confirm object recovery.
+    # Dry-run and cleanup-only modes never repair or rewrite object databases.
+    if [[ "$DRY_RUN" != "true" && "$CLEANUP_ONLY" != "true" ]]; then
+        check_git_repo true
+        if ! check_backup_object_integrity; then
+            print_error "Cannot continue without verified repository objects"
+            exit 1
+        fi
     fi
 
     # Normalise RANGE syntax EARLY: support 'HEAD=all' and 'HEAD=N' forms
