@@ -128,6 +128,35 @@ auto_sign_detect() {
 # SIGN MODE — re-sign commits across a range and restore dates
 # ============================================================================
 
+normalize_sign_range() {
+    if [[ "$RANGE" == *".."* ]]; then
+        return 0
+    fi
+
+    if [[ "$RANGE" =~ ^HEAD=([0-9a-fA-F]{7,40})$ ]]; then
+        RANGE="${BASH_REMATCH[1]}"
+    fi
+
+    if [[ "$RANGE" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+        local resolved_start
+        resolved_start=$(git rev-parse --verify "${RANGE}^{commit}" 2>/dev/null || true)
+        if [[ -z "$resolved_start" ]]; then
+            print_error "Invalid commit SHA range start: $RANGE"
+            return 1
+        fi
+
+        local resolved_parent
+        resolved_parent=$(git rev-parse --verify "${resolved_start}^" 2>/dev/null || true)
+        if [[ -n "$resolved_parent" ]]; then
+            RANGE="${resolved_start}^..HEAD"
+        else
+            RANGE="--root"
+        fi
+    else
+        RANGE="${RANGE}..HEAD"
+    fi
+}
+
 sign_mode() {
     print_header
     check_git_repo
@@ -170,9 +199,7 @@ sign_mode() {
     fi
 
     # Normalise simple ranges like HEAD=5 into HEAD=5..HEAD for clarity
-    if [[ "$RANGE" != *".."* ]]; then
-        RANGE="$RANGE..HEAD"
-    fi
+    normalize_sign_range || return 1
 
     echo -e "${BOLD}Sign/Author Mode${NC}"
     echo -e "Range: ${CYAN}$RANGE${NC}"

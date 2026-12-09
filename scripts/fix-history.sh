@@ -177,6 +177,35 @@ fi
 # HELPER FUNCTIONS
 # ============================================================================
 
+normalize_history_range() {
+    local raw="$RANGE"
+
+    if [[ "$raw" =~ ^HEAD=([0-9a-fA-F]{7,40})$ ]]; then
+        raw="${BASH_REMATCH[1]}"
+    elif [[ "$raw" =~ ^([0-9a-fA-F]{7,40})\.\.([^[:space:]]+)$ ]]; then
+        # Preserve explicit revision ranges; only repair ambiguous plain SHA forms.
+        return 0
+    fi
+
+    if [[ "$raw" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+        local resolved
+        resolved=$(git rev-parse --verify "${raw}^{commit}" 2>/dev/null || true)
+        if [[ -z "$resolved" ]]; then
+            print_error "Range SHA does not resolve to a commit: $raw"
+            exit 1
+        fi
+
+        local parent
+        parent=$(git rev-parse --verify "${resolved}^" 2>/dev/null || true)
+        if [[ -n "$parent" ]]; then
+            RANGE="${resolved}^..HEAD"
+        else
+            RANGE="${resolved}"
+        fi
+        print_info "Normalised inclusive SHA RANGE to: $RANGE"
+    fi
+}
+
 # ============================================================================
 # CLI ARGUMENT PARSING
 # ============================================================================
@@ -1494,6 +1523,8 @@ main() {
             if [[ "$RANGE" =~ ^HEAD=([0-9]+)$ ]]; then
                 RANGE="HEAD~${BASH_REMATCH[1]}"
             fi
+
+            normalize_history_range
         fi
     fi
 

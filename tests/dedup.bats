@@ -45,6 +45,15 @@ teardown() {
     rm -rf "$REPO_DIR"
 }
 
+@test "inclusive SHA range normalises to the target parent and HEAD" {
+    local target
+    target=$(git rev-parse HEAD~3)
+
+    run bash -c "cd '$REPO_DIR'; source '$BATS_TEST_DIRNAME/../scripts/lib/git/sign.sh'; RANGE='HEAD=$target'; normalize_sign_range; echo \"RANGE=\$RANGE\""
+    assert_success
+    assert_output --partial "RANGE=${target}^..HEAD"
+}
+
 @test "dedu (plain) previews consecutive-only collapse" {
     run bash -c "set -o pipefail; bash '$FIX' --dedu --no-cleanup --range ${BASE}..HEAD --dry-run | sed 's/\x1b\[[0-9;]*m//g'"
     assert_success
