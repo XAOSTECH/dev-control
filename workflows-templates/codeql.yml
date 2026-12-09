@@ -71,8 +71,7 @@ jobs:
           # GitHub Actions is detected from tracked workflow files.
           if want_file '(^|/)\.github/workflows/.*\.ya?ml$'; then add_lang actions; fi
 
-          # Source languages come from GitHub's repository languages API. This
-          # avoids false C/C++ matches from submodule gitlinks and build metadata.
+          # Source languages come from GitHub's repository languages API. This avoids false C/C++ matches from submodule gitlinks and build metadata.
           repo_languages="$(gh api "repos/$GITHUB_REPOSITORY/languages" --jq 'keys[]' 2>/dev/null || true)"
           if [[ -n "$repo_languages" ]]; then
             while IFS= read -r repo_language; do

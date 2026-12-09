@@ -465,9 +465,7 @@ check_podman() {
 }
 
 # Configure build temporary storage on a real filesystem.
-# DC_BUILD_TMPDIR overrides automatic discovery.  Podman's graph root is the
-# preferred fallback because Buildah layer writes must share the host storage
-# filesystem rather than a container tmpfs or /run.
+# DC_BUILD_TMPDIR overrides automatic discovery.  Podman's graph root is the preferred fallback because Buildah layer writes must share the host storage filesystem rather than a container tmpfs or /run.
 configure_build_tmpdir() {
     if [[ -n "${DC_BUILD_TMPDIR:-}" ]]; then
         export TMPDIR="${DC_BUILD_TMPDIR/#\~/$HOME}"
