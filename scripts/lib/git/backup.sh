@@ -31,24 +31,61 @@ check_backup_reachable_integrity() {
     fi
 
     local reachable_output
-    reachable_output=$(git rev-list --objects --missing=print HEAD 2>&1 || true)
+    if ! reachable_output=$(git rev-list --objects --missing=print HEAD 2>&1); then
+        printf '%s\n' "$reachable_output"
+        return 1
+    fi
     if grep -q '^?' <<<"$reachable_output"; then
         printf '%s\n' "$reachable_output" | grep '^?' | sed 's/^?/missing reachable object: /'
         return 1
     fi
 
-    local connectivity_output
-    if ! connectivity_output=$(git fsck --connectivity-only --no-reflogs --no-dangling --no-progress 2>&1); then
-        printf '%s\n' "$connectivity_output"
+    if ! git read-tree --dry-run HEAD >/dev/null 2>&1; then
+        echo "HEAD tree is missing or unreadable"
         return 1
     fi
     return 0
 }
 
+check_backup_broken_refs() {
+    local git_dir git_common
+    git_dir=$(git rev-parse --absolute-git-dir 2>/dev/null || git rev-parse --git-dir 2>/dev/null)
+    git_common=$(git rev-parse --git-common-dir 2>/dev/null || echo "$git_dir")
+    if [[ "$git_common" != /* ]]; then
+        git_common="$(git rev-parse --show-toplevel 2>/dev/null)/$git_common"
+    fi
+
+    local ref_file sha relative_ref
+    if [[ -d "$git_common/refs" ]]; then
+        while IFS= read -r ref_file; do
+            [[ -f "$ref_file" ]] || continue
+            sha=$(sed -n '1p' "$ref_file" 2>/dev/null)
+            if [[ "$sha" =~ ^[0-9a-fA-F]{40}$ ]] && ! git cat-file -e "$sha^{object}" >/dev/null 2>&1; then
+                relative_ref="${ref_file#"$git_common"/}"
+                printf 'broken ref: %s -> %s\n' "$relative_ref" "$sha"
+            fi
+        done < <(find "$git_common/refs" -type f -print 2>/dev/null)
+    fi
+
+    if [[ -f "$git_common/packed-refs" ]]; then
+        local packed_sha packed_ref
+        while IFS=' ' read -r packed_sha packed_ref; do
+            [[ "$packed_sha" =~ ^[0-9a-fA-F]{40}$ ]] || continue
+            [[ -n "$packed_ref" ]] || continue
+            if ! git cat-file -e "$packed_sha^{object}" >/dev/null 2>&1; then
+                printf 'broken packed ref: %s -> %s\n' "$packed_ref" "$packed_sha"
+            fi
+        done < <(sed '/^#/d;/^\^/d;/^[[:space:]]*$/d' "$git_common/packed-refs")
+    fi
+}
+
 check_backup_object_integrity() {
-    local integrity_output
+    local integrity_output broken_refs
+    broken_refs=$(check_backup_broken_refs 2>&1 || true)
     integrity_output=$(check_backup_reachable_integrity 2>&1 || true)
-    [[ -n "$integrity_output" ]] || integrity_output=""
+    if [[ -n "$broken_refs" ]]; then
+        integrity_output="broken refs detected"$'\n'"$broken_refs"$'\n'"$integrity_output"
+    fi
 
     if [[ -n "$integrity_output" ]]; then
         print_error "Repository object integrity check failed; refusing to create a backup or rewrite history" >&2
