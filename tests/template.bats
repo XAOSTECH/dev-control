@@ -437,6 +437,23 @@ teardown() {
     done
 }
 
+@test "update workflows avoid recursive submodule checkout and validate gitlinks" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/update.yml" \
+        "$DC_DIR/workflows-templates/update.yml"; do
+        run grep -nF 'submodules: recursive' "$workflow"
+        assert_failure
+        run grep -F 'submodules: false' "$workflow"
+        assert_success
+        run grep -F 'Validate submodule metadata' "$workflow"
+        assert_success
+        run grep -F 'Stale gitlink' "$workflow"
+        assert_success
+        run grep -F 'git ls-files --stage' "$workflow"
+        assert_success
+    done
+}
+
 @test "security remediation workflows route one alert through Copilot Autofix and SWE fallback" {
     for workflow in \
         "$DC_DIR/.github/workflows/security-autofix.yml" \
