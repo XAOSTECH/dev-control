@@ -228,7 +228,7 @@ teardown() {
 }
 
 @test "Bash lint workflows keep findings advisory" {
-    run grep -n 'exit 1' \
+    run grep -nE 'Fail if there are errors|please fix|failed linting|Errors found - please fix' \
         "$DC_DIR/.github/workflows/bash-lint.yml" \
         "$DC_DIR/workflows-templates/bash-lint.yml" \
         "$DC_DIR/.github/workflows/bash-lint-advanced.yml" \
@@ -248,5 +248,22 @@ teardown() {
         assert_success
         run grep -F -- '--label "automated,bash-linting"' "$workflow"
         assert_success
+    done
+}
+
+@test "Bash lint workflows install shfmt from the latest official release" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/bash-lint-advanced.yml" \
+        "$DC_DIR/workflows-templates/bash-lint-advanced.yml" \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml"; do
+        run grep -F 'SHFMT_RELEASE_JSON=$(gh api repos/mvdan/sh/releases/latest)' "$workflow"
+        assert_success
+        run grep -F 'SHFMT_ASSET="shfmt_${SHFMT_RELEASE}_linux_${SHFMT_ARCH}"' "$workflow"
+        assert_success
+        run grep -F 'sudo install -m 0755 /tmp/shfmt /usr/local/bin/shfmt' "$workflow"
+        assert_success
+        run grep -F 'sudo apt-get install -y shellcheck shfmt jq' "$workflow"
+        assert_failure
     done
 }

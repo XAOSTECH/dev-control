@@ -192,7 +192,37 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y shellcheck shfmt jq
+          sudo apt-get install -y shellcheck jq curl
+          set -euo pipefail
+          case "$(uname -m)" in
+            x86_64) SHFMT_ARCH=amd64 ;;
+            aarch64) SHFMT_ARCH=arm64 ;;
+            i386|i686) SHFMT_ARCH=386 ;;
+            armv7l) SHFMT_ARCH=arm ;;
+            *) echo "::error::Unsupported shfmt architecture: $(uname -m)"; exit 1 ;;
+          esac
+          SHFMT_RELEASE_JSON=$(gh api repos/mvdan/sh/releases/latest)
+          SHFMT_RELEASE=$(jq -r '.tag_name' <<<"$SHFMT_RELEASE_JSON")
+          SHFMT_ASSET="shfmt_${SHFMT_RELEASE}_linux_${SHFMT_ARCH}"
+          SHFMT_DIGEST=$(jq -r --arg asset "$SHFMT_ASSET" '.assets[] | select(.name == $asset) | .digest' <<<"$SHFMT_RELEASE_JSON")
+          [[ "$SHFMT_ASSET" =~ ^shfmt_v[0-9]+\.[0-9]+\.[0-9]+_linux_([A-Za-z0-9]+)$ ]] || {
+            echo "::error::Could not resolve an official shfmt release asset"
+            exit 1
+          }
+          [[ "$SHFMT_DIGEST" =~ ^sha256:[A-Fa-f0-9]{64}$ ]] || {
+            echo "::error::No SHA-256 digest returned for $SHFMT_ASSET"
+            exit 1
+          }
+          curl -fsSL "https://github.com/mvdan/sh/releases/download/${SHFMT_RELEASE}/${SHFMT_ASSET}" -o /tmp/shfmt
+          ACTUAL_DIGEST="sha256:$(sha256sum /tmp/shfmt | cut -d' ' -f1)"
+          if [[ "$ACTUAL_DIGEST" != "${SHFMT_DIGEST,,}" ]]; then
+            echo "::error::SHA-256 mismatch for $SHFMT_ASSET"
+            exit 1
+          fi
+          sudo install -m 0755 /tmp/shfmt /usr/local/bin/shfmt
+          shfmt --version
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: Generate security app token
         id: app_token
