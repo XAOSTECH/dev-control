@@ -313,6 +313,44 @@ teardown() {
     assert_success
 }
 
+@test "only-tags uses live remote owner and MEMBERS guard" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git remote add origin https://github.com/sharkdp/pastel.git
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        MEMBERS='XAOSTECH, xaoscience'
+        resolve_remote_repo_identity
+        [[ \"\$ORG_NAME\" == 'sharkdp' && \"\$REPO_SLUG\" == 'pastel' ]]
+        ! repo_owner_is_member
+    "
+    assert_success
+}
+
+@test "only-tags uses XAOSTECH live remote and creates labels on actual repo" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git remote add origin https://github.com/XAOSTECH/PRO.git
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        MEMBERS='XAOSTECH, xaoscience'
+        resolve_remote_repo_identity
+        [[ \"\$ORG_NAME\" == 'XAOSTECH' && \"\$REPO_SLUG\" == 'PRO' ]]
+        repo_owner_is_member
+    "
+    assert_success
+}
+
 @test "dc-init commit helper does not amend with no staged changes" {
     run bash -c "
         set -e

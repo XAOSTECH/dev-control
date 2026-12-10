@@ -216,6 +216,55 @@ parse_args() {
 # LABEL MANAGEMENT
 # ============================================================================
 
+# Resolve repository identity from the live origin remote first.
+# Cached dc-init org/repo metadata is only a fallback.
+resolve_remote_repo_identity() {
+    local remote_owner=""
+    local remote_slug=""
+    local remote_url
+    remote_url=$(git config --get remote.origin.url 2>/dev/null || echo "")
+    if [[ "$remote_url" =~ github\.com[:/]([^/]+)/([^/.]+)(\.git)?$ ]]; then
+        remote_owner="${BASH_REMATCH[1]}"
+        remote_slug="${BASH_REMATCH[2]}"
+    fi
+
+    if [[ -n "$remote_owner" && -n "$remote_slug" ]]; then
+        ORG_NAME="$remote_owner"
+        REPO_OWNER="$remote_owner"
+        REPO_SLUG="$remote_slug"
+        REPO_URL="https://github.com/$remote_owner/$remote_slug"
+        return 0
+    fi
+
+    REPO_SLUG="$(git config --local dc-init.repo-slug 2>/dev/null || basename "$(pwd)")"
+    ORG_NAME="$(git config --local dc-init.org-name 2>/dev/null || REPO_OWNER 2>/dev/null || true)"
+    REPO_OWNER="${REPO_OWNER:-$ORG_NAME}"
+    REPO_URL="${REPO_URL:-https://github.com/${ORG_NAME}/${REPO_SLUG}}"
+    [[ -n "$ORG_NAME" && -n "$REPO_SLUG" ]]
+}
+
+# Return 0 when the live remote owner is in MEMBERS.
+repo_owner_is_member() {
+    resolve_remote_repo_identity || return 1
+
+    local members_list=""
+    local global_vars_file="$DEV_CONTROL_DIR/config/profiles/repoVars.env"
+    if [[ -f "$global_vars_file" ]]; then
+        members_list=$(grep -E '^MEMBERS=' "$global_vars_file" | head -1 | sed 's/^MEMBERS=//' | tr -d '"' || true)
+    fi
+    [[ -n "$members_list" ]] || return 0
+
+    IFS=',' read -ra _members <<<"$members_list"
+    for member in "${_members[@]}"; do
+        member="${member#"${member%%[![:space:]]*}"}"
+        member="${member%"${member##*[![:space:]]}"}"
+        if [[ "$member" == "$ORG_NAME" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 # Create all GitHub labels required by dc-init workflow templates if absent.
 # Safe to call repeatedly — existing labels are left untouched.
 ensure_repo_labels() {
@@ -223,6 +272,7 @@ ensure_repo_labels() {
         print_warning "--tags: gh CLI not available, skipping label creation"
         return
     fi
+    resolve_remote_repo_identity
     if [[ -z "$ORG_NAME" || -z "$REPO_SLUG" ]]; then
         print_warning "--tags: repo identity unknown (ORG_NAME/REPO_SLUG not set), skipping"
         return
@@ -463,11 +513,6 @@ get_repo_info() {
             esac
         fi
 
-        local cached_org
-        cached_org=$(git config --local dc-init.org-name 2>/dev/null || echo "")
-        if [[ -n "$cached_org" ]]; then
-            ORG_NAME="$cached_org"
-        fi
 
         local cached_description
         cached_description=$(git config --local dc-init.description 2>/dev/null || echo "")
@@ -2273,15 +2318,31 @@ main() {
                     -not -path '*/node_modules/*' -not -path '*/.bak/*' \
                     -not -path '*/vendor/*' | sort)
             fi
+            local _seen_dirs=""
             for _repo in "${_label_dirs[@]}"; do
                 pushd "$_repo" >/dev/null || continue
-                get_repo_info
-                REPO_SLUG="$(basename "$PWD")"
+                local _resolved_dir
+                _resolved_dir="$(pwd -P)"
+                if [[ "\n$_seen_dirs\n" == *"\n$_resolved_dir\n"* ]]; then
+                    popd >/dev/null || true
+                    continue
+                fi
+                _seen_dirs="${_seen_dirs}"$'\n'"$_resolved_dir"
+                resolve_remote_repo_identity
+                if [[ -d ".git" ]] && ! repo_owner_is_member; then
+                    print_info "Skipping $(basename "$PWD") (owner '$ORG_NAME' not in MEMBERS)"
+                    popd >/dev/null || true
+                    continue
+                fi
                 ensure_repo_labels
                 popd >/dev/null || true
             done
         else
-            get_repo_info
+            if [[ -d ".git" ]] && ! repo_owner_is_member; then
+                print_info "Skipping $(basename "$PWD") (owner '$ORG_NAME' not in MEMBERS)"
+                exit 0
+            fi
+            resolve_remote_repo_identity
             ensure_repo_labels
         fi
         exit 0
