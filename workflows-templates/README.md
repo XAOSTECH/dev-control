@@ -9,7 +9,8 @@ This README is for maintainers editing templates in this repo. It is not copied 
 - `init.yml`: initial repository/docs/license/bootstrap workflow with placeholder replacement.
 - `remote-init.yml`: example caller for the reusable central loader workflow.
 - `bash-lint.yml`: baseline bash linting for push/PR/manual runs.
-- `bash-lint-advanced.yml`: hardcoded ShellCheck diff-patches, SC2144 and shfmt fixes, followed by one generic Copilot SWE batch for unresolved findings.
+- `bash-lint-advanced.yml`: ShellCheck analysis, annotations and suggestions. Deterministic repairs are delegated to `auto-remediate.yml`.
+- `auto-remediate.yml`: deterministic ShellCheck diff-patches, SC2144 and shfmt fixes, plus hardcoded CodeQL pattern fixes.
 - `codeql.yml`: advanced code scanning on PR/schedule/manual.
 - `validate-pr.yml`: unprivileged PR validation gate used by automerge.
 - `automerge.yml`: privileged merge workflow triggered after successful `Validate PR for Automerge`.
@@ -27,9 +28,8 @@ This README is for maintainers editing templates in this repo. It is not copied 
 
 - Needs bot app credentials (`anglicise`, `replace`, `humanise`, `update`, `release`):
 `{{BOT_APP_ID_SECRET}}`, `{{BOT_PRIVATE_KEY_SECRET}}`.
-- Needs security app credentials (`bash-lint-advanced`):
-`{{SECURITY_APP_ID_SECRET}}`, `{{SECURITY_PRIVATE_KEY_SECRET}}`.
-- Copilot SWE fallback templates (`bash-lint-advanced`, `security-autofix`) optionally use `{{COPILOT_AGENT_TOKEN_SECRET}}`; if unset, they fall back to `{{USER_TOKEN_SECRET}}`. Installation-only GitHub App tokens cannot start agent tasks.
+- The `bash-lint-advanced.yml` workflow needs no app credentials or Copilot token; it is analysis-only.
+- Copilot SWE fallback for `security-autofix.yml` optionally uses `{{COPILOT_AGENT_TOKEN_SECRET}}`; if unset, it falls back to `{{USER_TOKEN_SECRET}}`. Installation-only GitHub App tokens cannot start agent tasks.
 - Needs identity signing inputs (templates using the identity action):
 `{{GPG_PRIVATE_KEY_SECRET}}`, `{{GPG_PASSPHRASE_SECRET}}`, `{{USER_TOKEN_SECRET}}`, and `vars.BOT_NAME`.
 - Bot-guard templates use exact bot login values from `repoVars.env`:

@@ -255,31 +255,40 @@ teardown() {
     assert_failure
 }
 
-@test "advanced Bash lint remediation applies hardcoded fixes before Copilot fallback" {
+@test "Bash lint analysis delegates repairs to auto-remediate" {
     for workflow in \
         "$DC_DIR/.github/workflows/bash-lint-advanced.yml" \
         "$DC_DIR/workflows-templates/bash-lint-advanced.yml"; do
-        run grep -F 'Apply hardcoded ShellCheck fixes' "$workflow"
+        run grep -F 'create-fix-pr' "$workflow"
+        assert_failure
+        run grep -F 'COPILOT_AGENT_TOKEN' "$workflow"
+        assert_failure
+        run grep -F 'Start Copilot' "$workflow"
+        assert_failure
+        run grep -F 'Deterministic repairs are handled by the Auto-Remediate workflow.' "$workflow"
         assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml"; do
         run grep -F 'shellcheck -f diff' "$workflow"
         assert_success
-        run grep -F 'compgen -G' "$workflow"
+        run grep -F 'Apply safe SC2144 fixes' "$workflow"
         assert_success
-        run grep -F 'Start Copilot SWE batch for unresolved ShellCheck findings' "$workflow"
+        run grep -F 'Apply shfmt style fixes' "$workflow"
         assert_success
-        run grep -F 'Copilot SWE: fix unresolved ShellCheck findings' "$workflow"
-        assert_success
-        run grep -F 'mkdir -p /tmp/lint' "$workflow"
-        assert_success
-        run grep -F 'shellcheck-task-${CODE}' "$workflow"
+        run grep -F 'inference.ai.azure.com' "$workflow"
         assert_failure
+        run grep -F 'Build deterministic alert summary' "$workflow"
+        assert_success
+        run grep -F 'Bash-Lint completed successfully' "$workflow"
+        assert_success
     done
 }
 
 @test "Bash lint workflows install shfmt from the latest official release" {
     for workflow in \
-        "$DC_DIR/.github/workflows/bash-lint-advanced.yml" \
-        "$DC_DIR/workflows-templates/bash-lint-advanced.yml" \
         "$DC_DIR/.github/workflows/auto-remediate.yml" \
         "$DC_DIR/workflows-templates/auto-remediate.yml"; do
         run grep -F 'SHFMT_RELEASE_JSON=$(gh api repos/mvdan/sh/releases/latest)' "$workflow"
@@ -338,23 +347,17 @@ teardown() {
     done
 }
 
-@test "Bash lint workflows start Copilot SWE tasks for unresolved findings" {
+@test "Bash lint workflows have no Copilot SWE fallback" {
     for workflow in \
         "$DC_DIR/.github/workflows/bash-lint-advanced.yml" \
         "$DC_DIR/workflows-templates/bash-lint-advanced.yml"; do
-        run grep -F 'Start Copilot SWE batch for unresolved ShellCheck findings' "$workflow"
-        assert_success
+        run grep -F 'COPILOT_AGENT_TOKEN' "$workflow"
+        assert_failure
         run grep -F 'agents/repos/$REPO/tasks' "$workflow"
-        assert_success
-        run grep -F 'Make exactly one commit' "$workflow"
-        assert_success
-        run grep -F 'assignees:["copilot-swe-agent[bot]"]' "$workflow"
-        assert_success
-        run grep -F 'Copilot SWE: fix unresolved ShellCheck findings' "$workflow"
-        assert_success
-        run grep -F 'head_ref:$head' "$workflow"
-        assert_success
-        run grep -F 'Copilot SWE: fix ShellCheck SC${CODE}' "$workflow"
+        assert_failure
+        run grep -F 'copilot-swe-agent[bot]' "$workflow"
+        assert_failure
+        run grep -F 'create-fix-pr' "$workflow"
         assert_failure
     done
 }

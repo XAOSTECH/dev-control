@@ -17,11 +17,6 @@ on:
     paths:
       - '**.sh'
   workflow_dispatch:
-    inputs:
-      auto_fix:
-        description: 'Attempt automatic fixes for common issues'
-        required: false
-        default: 'false'
 
 permissions:
   contents: read
@@ -31,7 +26,7 @@ permissions:
 
 jobs:
   shellcheck-analysis:
-    name: ShellCheck Analysis & Suggestions
+    name: ShellCheck Analysis
     runs-on: ubuntu-latest
     outputs:
       errors: ${{ steps.shellcheck.outputs.errors }}
@@ -40,514 +35,130 @@ jobs:
       contents: read
       pull-requests: write
       checks: write
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Install tools
+      - name: Install ShellCheck
         run: |
           sudo apt-get update
-          sudo apt-get install -y shellcheck
+          sudo apt-get install -y shellcheck jq
 
-      - name: Run ShellCheck with JSON output
+      - name: Run ShellCheck
         id: shellcheck
         continue-on-error: true
         run: |
+          set -euo pipefail
           mkdir -p /tmp/lint
-          
-          # Run ShellCheck for all scripts
           find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
-            -exec shellcheck --shell=bash -f json {} + > /tmp/lint/results.json 2>&1 || true
-          
-          # Count issues
-          ERRORS=$(jq '[.[] | select(.level=="error")] | length' /tmp/lint/results.json 2>/dev/null || echo "0")
-          WARNINGS=$(jq '[.[] | select(.level=="warning")] | length' /tmp/lint/results.json 2>/dev/null || echo "0")
-          
-          echo "errors=$ERRORS" >> $GITHUB_OUTPUT
-          echo "warnings=$WARNINGS" >> $GITHUB_OUTPUT
-          
-          cat /tmp/lint/results.json
+            -exec shellcheck --shell=bash -f json {} + > /tmp/lint/results.json 2>/dev/null || true
+          jq -e 'type == "array"' /tmp/lint/results.json >/dev/null 2>&1 || printf '[]\n' > /tmp/lint/results.json
 
-      - name: Parse and annotate issues
+          ERRORS=$(jq '[.[] | select(.level=="error")] | length' /tmp/lint/results.json)
+          WARNINGS=$(jq '[.[] | select(.level=="warning")] | length' /tmp/lint/results.json)
+          echo "errors=$ERRORS" >> "$GITHUB_OUTPUT"
+          echo "warnings=$WARNINGS" >> "$GITHUB_OUTPUT"
+
+      - name: Annotate findings
         if: always()
         run: |
           if [[ ! -f /tmp/lint/results.json ]]; then
             echo "No linting results found"
             exit 0
           fi
-          
-          # Emit annotations at the correct severity level so errors show red in the PR
-          jq -r '.[] | if .level == "error" then "::error" elif .level == "warning" then "::warning" else "::notice" end + " file=\(.file),line=\(.line),col=\(.column)::[SC\(.code)] \(.message) – https://www.shellcheck.net/wiki/SC\(.code)"' \
+
+          jq -r '.[] |
+            if .level == "error" then "::error"
+            elif .level == "warning" then "::warning"
+            else "::notice"
+            end +
+            " file=\(.file),line=\(.line),col=\(.column)::[SC\(.code)] \(.message) – https://www.shellcheck.net/wiki/SC\(.code)"' \
             /tmp/lint/results.json 2>/dev/null || true
 
-      - name: Generate suggestions markdown
-        id: suggestions
+      - name: Generate suggestions
         run: |
           {
-            echo "# 🔍 Bash Linting Report"
+            echo "# ShellCheck Report"
             echo ""
             echo "**Errors**: ${{ steps.shellcheck.outputs.errors }}"
             echo "**Warnings**: ${{ steps.shellcheck.outputs.warnings }}"
             echo ""
-            
-            if [[ -f /tmp/lint/results.json ]]; then
-              echo "## Issues Found:"
-              echo ""
-              
-              jq -r '.[] | 
-                "### [\(.code)] \(.message)\n" +
-                "- **File**: `\(.file)` (line \(.line), col \(.column))\n" +
-                "- **Severity**: \(.level)\n" +
-                "- **Wiki**: https://www.shellcheck.net/wiki/\(.code)\n"' /tmp/lint/results.json 2>/dev/null || echo "No issues parsed"
-
-              if jq -e '.[] | select(.code == 2144)' /tmp/lint/results.json >/dev/null 2>&1; then
-                echo ""
-                echo "## SC2144 glob-existence remediation"
-                echo ""
-                echo "Replace `-f` or `-e` tests with an expanded glob against \`compgen -G\`, or use an array plus \`nullglob\`:"
-                echo ""
-                echo '```bash'
-                echo 'if compgen -G "$pattern" >/dev/null; then'
-                echo '  echo "match found"'
-                echo 'fi'
-                echo '```'
-                echo ""
-                echo "The remediation PR job applies this only to a direct `if [[ -f/-e GLOB ]]; then` test and skips ambiguous expressions."
-              fi
-            fi
+            echo "## Findings"
+            echo ""
+            jq -r '.[] |
+              "### [SC\(.code)] \(.message)\n" +
+              "- **File**: `\(.file)` (line \(.line), col \(.column))\n" +
+              "- **Severity**: \(.level)\n" +
+              "- **Wiki**: https://www.shellcheck.net/wiki/SC\(.code)\n"' \
+              /tmp/lint/results.json 2>/dev/null || echo "No findings parsed"
           } > /tmp/lint/suggestions.md
-          
+
           cat /tmp/lint/suggestions.md
 
       - name: Upload lint results
-        uses: actions/upload-artifact@v7
         if: always()
+        uses: actions/upload-artifact@v7
         with:
           name: lint-results
           path: /tmp/lint/
           retention-days: 7
 
-      - name: Suggest fixes on PR
-        if: github.event_name == 'pull_request' && (steps.shellcheck.outputs.errors > 0 || steps.shellcheck.outputs.warnings > 0)
+      - name: Add inline review comments
+        if: github.event_name == 'pull_request'
         uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
             const results = JSON.parse(fs.readFileSync('/tmp/lint/results.json', 'utf8'));
-            
             if (results.length === 0) return;
-            
-            // Group issues by file
+
             const issuesByFile = {};
-            results.forEach(issue => {
-              if (!issuesByFile[issue.file]) {
-                issuesByFile[issue.file] = [];
-              }
+            for (const issue of results) {
+              if (!issuesByFile[issue.file]) issuesByFile[issue.file] = [];
               issuesByFile[issue.file].push(issue);
-            });
-            
-            // Create review with suggestions
+            }
+
             const reviewComments = [];
-            Object.entries(issuesByFile).forEach(([file, issues]) => {
-              issues.forEach(issue => {
-                const sc2144Guidance = issue.code === 2144
-                  ? '\n\n**Suggested fix:** test the glob with `compgen -G "$pattern" >/dev/null`, or collect matches with `nullglob` and check the array length.'
-                  : '';
+            for (const [file, issues] of Object.entries(issuesByFile)) {
+              for (const issue of issues) {
                 reviewComments.push({
                   path: file,
                   line: issue.line,
                   side: 'RIGHT',
-                  body: `**[SC${issue.code}]** ${issue.message}\n\n[📖 Read more](https://www.shellcheck.net/wiki/${issue.code})${sc2144Guidance}`
+                  body: `**[SC${issue.code}]** ${issue.message}\n\n[Read more](https://www.shellcheck.net/wiki/${issue.code})`,
                 });
-              });
-            });
-            
+              }
+            }
+
             if (reviewComments.length > 0) {
-              github.rest.pulls.createReview({
+              await github.rest.pulls.createReview({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 pull_number: context.issue.number,
                 event: 'COMMENT',
-                comments: reviewComments.slice(0, 50) // GitHub limit: 50 comments per review
-              }).catch(err => {
-                console.log('Note: Could not create inline review (file may not be in diff)');
-                console.log(err.message);
+                comments: reviewComments.slice(0, 50),
+              }).catch(error => {
+                core.info(`Could not create inline review: ${error.message}`);
               });
             }
 
-  create-fix-pr:
-    name: Create Auto-Fix PR
-    runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'master' || github.ref_name == 'develop') }}
-    
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Install tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y shellcheck jq curl
-          set -euo pipefail
-          case "$(uname -m)" in
-            x86_64) SHFMT_ARCH=amd64 ;;
-            aarch64) SHFMT_ARCH=arm64 ;;
-            i386|i686) SHFMT_ARCH=386 ;;
-            armv7l) SHFMT_ARCH=arm ;;
-            *) echo "::error::Unsupported shfmt architecture: $(uname -m)"; exit 1 ;;
-          esac
-          SHFMT_RELEASE_JSON=$(gh api repos/mvdan/sh/releases/latest)
-          SHFMT_RELEASE=$(jq -r '.tag_name' <<<"$SHFMT_RELEASE_JSON")
-          SHFMT_ASSET="shfmt_${SHFMT_RELEASE}_linux_${SHFMT_ARCH}"
-          SHFMT_DIGEST=$(jq -r --arg asset "$SHFMT_ASSET" '.assets[] | select(.name == $asset) | .digest' <<<"$SHFMT_RELEASE_JSON")
-          [[ "$SHFMT_ASSET" =~ ^shfmt_v[0-9]+\.[0-9]+\.[0-9]+_linux_([A-Za-z0-9]+)$ ]] || {
-            echo "::error::Could not resolve an official shfmt release asset"
-            exit 1
-          }
-          [[ "$SHFMT_DIGEST" =~ ^sha256:[A-Fa-f0-9]{64}$ ]] || {
-            echo "::error::No SHA-256 digest returned for $SHFMT_ASSET"
-            exit 1
-          }
-          curl -fsSL "https://github.com/mvdan/sh/releases/download/${SHFMT_RELEASE}/${SHFMT_ASSET}" -o /tmp/shfmt
-          ACTUAL_DIGEST="sha256:$(sha256sum /tmp/shfmt | cut -d' ' -f1)"
-          if [[ "$ACTUAL_DIGEST" != "${SHFMT_DIGEST,,}" ]]; then
-            echo "::error::SHA-256 mismatch for $SHFMT_ASSET"
-            exit 1
-          fi
-          sudo install -m 0755 /tmp/shfmt /usr/local/bin/shfmt
-          shfmt --version
-        env:
-          GH_TOKEN: ${{ github.token }}
-
-      - name: Generate security app token
-        id: app_token
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ secrets['XB_CI'] }}
-          private-key: ${{ secrets['XB_PK'] }}
-
-      - name: Setup bot identity for signing
-        id: identity
-        uses: XAOSTECH/dev-control/.github/actions/identity@824a7cebefde5f038e811c92249ada1748382bd1 # v2.0.0
-        with:
-          gpg-private-key: ${{ secrets['XB_GK'] }}
-          gpg-passphrase: ${{ secrets['XB_GP'] }}
-          user-token: ${{ secrets['XB_UT'] }}
-          bot-name: ${{ vars.BOT_NAME || 'xaos-bot' }}
-
-      - name: Run ShellCheck to find issues
-        id: check
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/lint
-          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
-            -exec shellcheck --shell=bash -f json {} + > /tmp/lint/results.json 2>/dev/null || true
-          jq -e 'type == "array"' /tmp/lint/results.json >/dev/null 2>&1 || printf '[]\n' > /tmp/lint/results.json
-
-          ISSUES=$(jq 'length' /tmp/lint/results.json)
-          ERRORS=$(jq '[.[] | select(.level=="error")] | length' /tmp/lint/results.json)
-          WARNINGS=$(jq '[.[] | select(.level=="warning")] | length' /tmp/lint/results.json)
-          echo "issues=$ISSUES" >> $GITHUB_OUTPUT
-          echo "errors=$ERRORS" >> $GITHUB_OUTPUT
-          echo "warnings=$WARNINGS" >> $GITHUB_OUTPUT
-          [[ "$ISSUES" -gt 0 ]] && echo "has_fixes=true" >> $GITHUB_OUTPUT || echo "has_fixes=false" >> $GITHUB_OUTPUT
-
-      - name: Apply hardcoded ShellCheck fixes
-        id: hardcoded
-        if: always()
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/lint
-          PATCHED_FILES=0
-
-          while IFS= read -r script; do
-            [[ -z "$script" ]] && continue
-            DIFF_OUTPUT=$(shellcheck -f diff "$script" 2>/dev/null || true)
-            if [[ -n "$DIFF_OUTPUT" ]]; then
-              if printf '%s\n' "$DIFF_OUTPUT" | patch -p1 -s 2>/dev/null; then
-                PATCHED_FILES=$((PATCHED_FILES + 1))
-              elif printf '%s\n' "$DIFF_OUTPUT" | patch -p0 -s 2>/dev/null; then
-                PATCHED_FILES=$((PATCHED_FILES + 1))
-              elif printf '%s\n' "$DIFF_OUTPUT" | git apply -p1 --whitespace=nowarn 2>/dev/null; then
-                PATCHED_FILES=$((PATCHED_FILES + 1))
-              elif printf '%s\n' "$DIFF_OUTPUT" | git apply -p0 --whitespace=nowarn 2>/dev/null; then
-                PATCHED_FILES=$((PATCHED_FILES + 1))
-              fi
-            fi
-          done < <(find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*")
-
-          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
-            -exec shellcheck --shell=bash -f json {} + > /tmp/lint/results.json 2>/dev/null || true
-          jq -e 'type == "array"' /tmp/lint/results.json >/dev/null 2>&1 || printf '[]\n' > /tmp/lint/results.json
-
-          APPLIED_SC2144=0
-          while IFS=$'\t' read -r FILE LINE; do
-            [[ -n "$FILE" && "$LINE" =~ ^[0-9]+$ && -f "$FILE" ]] || continue
-
-            ORIGINAL=$(sed -n "${LINE}p" "$FILE")
-            TRIMMED="${ORIGINAL#"${ORIGINAL%%[![:space:]]*}"}"
-            case "$TRIMMED" in
-              "if [["*) ;;
-              *) continue ;;
-            esac
-            [[ "$TRIMMED" == *" ]]; then" ]] || continue
-
-            BODY="${TRIMMED#if [[ }"
-            case "$BODY" in
-              -f\ *| -e\ *| -d\ *) ;;
-              *) continue ;;
-            esac
-
-            case "$BODY" in
-              -f\ *) GLOB="${BODY#-f }" ;;
-              -e\ *) GLOB="${BODY#-e }" ;;
-              -d\ *) GLOB="${BODY#-d }" ;;
-            esac
-            GLOB="${GLOB% ]]; then}"
-            GLOB="${GLOB//\"/}"
-            [[ -z "$GLOB" ]] && continue
-
-            case "$GLOB" in
-              *'$('*|*'`'*|*';'*|*'|'*|*'&'*|*'>'*|*'<'*) continue ;;
-            esac
-
-            INDENT="${ORIGINAL%%[![:space:]]*}"
-            sed -i "${LINE}c\\${INDENT}if compgen -G \"${GLOB}\" >/dev/null; then" "$FILE"
-            echo "Applied hardcoded SC2144 fix: ${FILE}:${LINE}"
-            APPLIED_SC2144=$((APPLIED_SC2144 + 1))
-          done < <(jq -r '.[] | select(.code == 2144) | [.file,.line] | @tsv' /tmp/lint/results.json)
-
-          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" | while IFS= read -r file; do
-            if ! head -1 "$file" | grep -q '^#!'; then
-              printf '#!/usr/bin/env bash\n' | cat - "$file" > /tmp/shebang_tmp && mv /tmp/shebang_tmp "$file"
-              echo "Added missing shebang: $file"
-            fi
-          done
-          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
-            -exec shfmt -i 4 -bn -ci -w {} +
-
-          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
-            -exec shellcheck --shell=bash -f json {} + > /tmp/lint/results-after.json 2>/dev/null || true
-          jq -e 'type == "array"' /tmp/lint/results-after.json >/dev/null 2>&1 || printf '[]\n' > /tmp/lint/results-after.json
-
-          REMAINING=$(jq 'length' /tmp/lint/results-after.json)
-          echo "patched_files=$PATCHED_FILES" >> "$GITHUB_OUTPUT"
-          echo "applied_sc2144=$APPLIED_SC2144" >> "$GITHUB_OUTPUT"
-          echo "remaining=$REMAINING" >> "$GITHUB_OUTPUT"
-          echo "Hardcoded ShellCheck fixes: $PATCHED_FILES diff-patched files, $APPLIED_SC2144 SC2144 fixes"
-          echo "Remaining ShellCheck findings: $REMAINING"
-
-      - name: Create fix PR
-        id: fix_pr
-        if: steps.identity.outputs.gpg-outcome == 'success'
-        run: |
-          set -euo pipefail
-
-          git config user.name "${{ vars.BOT_NAME || 'xaos-bot' }}"
-          git config user.email "${{ vars.BOT_EMAIL || 'dev@xaostech.com' }}"
-          git config user.signingkey "$(git config user.signingkey)"
-
-          if git diff --quiet; then
-            echo "No changes to commit"
-            echo "created=false" >> "$GITHUB_OUTPUT"
-            echo "branch=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          BRANCH="fix/bash-linting-$(date -u +%Y%m%d-%H%M%S)"
-          git checkout -b "$BRANCH"
-          git add -A
-          git commit -S -m "fix(scripts): apply hardcoded Bash linting fixes"
-          git push origin "$BRANCH" --force-with-lease
-
-          gh label create automated --description "Automated maintenance update" --color "3BEF67" 2>/dev/null || true
-          gh label create bash-linting --description "ShellCheck remediation" --color "D29922" 2>/dev/null || true
-          gh label create automerge --description "Automatically merge this PR" --color "3BEF67" 2>/dev/null || true
-          PR_URL=$(gh pr create \
-            --repo "$GITHUB_REPOSITORY" \
-            --base "${{ github.ref_name }}" \
-            --head "$BRANCH" \
-            --title "fix: apply hardcoded Bash linting fixes" \
-            --body "Automated hardcoded remediation from the Bash lint workflow.\n\nShellCheck diff-patches, safe SC2144 fixes, missing shebangs and shfmt style changes are applied before any Copilot fallback.\n\nRemaining findings: ${{ steps.hardcoded.outputs.remaining }}\n\nAuto-generated by bash-lint-advanced workflow. Please review before merging." \
-            --label "automated,bash-linting,automerge")
-          PR_NUMBER=${PR_URL##*/}
-          git commit --amend --no-edit \
-            --trailer "PR: #$PR_NUMBER" \
-            --trailer "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          git push origin "$BRANCH" --force-with-lease
-          echo "created=true" >> "$GITHUB_OUTPUT"
-          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
-        env:
-          GH_TOKEN: ${{ steps.app_token.outputs.token }}
-
-      - name: Start Copilot SWE batch for unresolved ShellCheck findings
-        if: always()
-        env:
-          GH_TOKEN: ${{ steps.app_token.outputs.token }}
-          COPILOT_AGENT_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN || secrets.XB_UT }}
-          REPO: ${{ github.repository }}
-          BASE_REF: ${{ github.ref_name }}
-          HEAD_REF: ${{ steps.fix_pr.outputs.branch }}
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/lint
-          jq -e 'type == "array"' /tmp/lint/results-after.json >/dev/null 2>&1 || printf '[]\n' > /tmp/lint/results-after.json
-
-          gh label create automated --color 0075CA --description "Created by automation" --force 2>/dev/null || true
-          gh label create bash-linting --color D29922 --description "ShellCheck remediation" --force 2>/dev/null || true
-          gh label create automerge --color 3BEF67 --description "Automatically merge this PR" --force 2>/dev/null || true
-          gh label create security-review --color e11d48 --description "Security alerts requiring manual review" --force 2>/dev/null || true
-          gh label create help-wanted --color 008672 --description "Extra attention is needed" --force 2>/dev/null || true
-
-          REMAINING=$(jq 'length' /tmp/lint/results-after.json)
-          if [[ "$REMAINING" -eq 0 ]]; then
-            echo "No unresolved ShellCheck findings remain after hardcoded remediation" >> "$GITHUB_STEP_SUMMARY"
-            echo "No Copilot SWE batch started"
-            exit 0
-          fi
-
-          FINDINGS=$(jq -r '.[:50] | .[] | "- [SC\(.code)] \(.file):\(.line) - \(.message)"' /tmp/lint/results-after.json)
-          TITLE="Copilot SWE: fix unresolved ShellCheck findings"
-          CUSTOM="Fix all remaining ShellCheck findings after the hardcoded remediation step. Re-run ShellCheck and relevant tests. Make exactly one commit and open exactly one pull request targeting ${BASE_REF}. If ${HEAD_REF:-no-existing-head} is set, update that branch and its existing PR instead of opening another PR. Commit message: fix(scripts): resolve unresolved ShellCheck findings. Add bash-linting, automated and automerge labels. Do not merge the pull request or add unrelated changes."
-          PROMPT="Resolve the remaining ShellCheck findings for ${REPO}.\n\n${FINDINGS}\n\n${CUSTOM}"
-
-          EXISTING=$(gh issue list --repo "$REPO" --state open \
-            --search "\"$TITLE\" in:title" \
-            --json number --jq '.[0].number // empty')
-          if [[ -n "$EXISTING" ]]; then
-            gh issue comment "$EXISTING" --repo "$REPO" \
-              --body "Remaining ShellCheck findings changed. Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\n${FINDINGS}"
-            echo "Updated existing tracking issue #$EXISTING"
-            echo "Copilot SWE batch not duplicated" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
-          if [[ -n "$COPILOT_AGENT_TOKEN" ]]; then
-            if [[ -n "$HEAD_REF" ]]; then
-              jq -n \
-                --arg prompt "$PROMPT" \
-                --arg base "$BASE_REF" \
-                --arg head "$HEAD_REF" \
-                '{prompt:$prompt,base_ref:$base,head_ref:$head,create_pull_request:true}' > /tmp/shellcheck-task.json
-            else
-              jq -n \
-                --arg prompt "$PROMPT" \
-                --arg base "$BASE_REF" \
-                '{prompt:$prompt,base_ref:$base,create_pull_request:true}' > /tmp/shellcheck-task.json
-            fi
-
-            if TASK=$(GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
-              "agents/repos/$REPO/tasks" \
-              --input /tmp/shellcheck-task.json 2>/tmp/shellcheck-task-error); then
-              TASK_ID=$(jq -r '.id // "unknown"' <<<"$TASK")
-              TASK_URL=$(jq -r '.html_url // .url // "no URL"' <<<"$TASK")
-              echo "Started one Copilot SWE batch $TASK_ID: $TASK_URL"
-              echo "Copilot SWE batch: $TASK_URL" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            else
-              echo "::warning::Copilot task API unavailable: $(cat /tmp/shellcheck-task-error)"
-            fi
-
-            jq -n \
-              --arg title "$TITLE" \
-              --arg body "$PROMPT\n\nWorkflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-              --arg repo "$REPO" \
-              --arg base "$BASE_REF" \
-              --arg custom "$CUSTOM" \
-              '{
-                title:$title,
-                body:$body,
-                labels:["bash-linting","automated","help-wanted"],
-                assignees:["copilot-swe-agent[bot]"],
-                agent_assignment:{
-                  target_repo:$repo,
-                  base_branch:$base,
-                  custom_instructions:$custom,
-                  custom_agent:"",
-                  model:""
-                }
-              }' > /tmp/shellcheck-issue.json
-            if ISSUE_URL=$(GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
-              "repos/$REPO/issues" \
-              --input /tmp/shellcheck-issue.json --jq '.html_url' 2>/tmp/shellcheck-issue-error); then
-              echo "Created and assigned generic Copilot SWE issue: $ISSUE_URL"
-              echo "Copilot SWE issue: $ISSUE_URL" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            else
-              echo "::warning::Copilot issue assignment unavailable: $(cat /tmp/shellcheck-issue-error)"
-            fi
-          fi
-
-          if ISSUE_URL=$(gh issue create \
-            --repo "$REPO" \
-            --title "$TITLE" \
-            --label "bash-linting,automated,help-wanted" \
-            --body "${PROMPT}\n\nWorkflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"); then
-            echo "Created generic manual tracking issue: $ISSUE_URL"
-            echo "Tracking issue: $ISSUE_URL" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::error::Could not create generic tracking issue for unresolved ShellCheck findings"
-          fi
-
   summary:
-    name: Linting Summary
+    name: ShellCheck Summary
     runs-on: ubuntu-latest
     needs: [shellcheck-analysis]
     if: always()
-    
     steps:
-      - name: Download lint results
-        uses: actions/download-artifact@v8
-        with:
-          name: lint-results
-          path: /tmp/lint/
-        continue-on-error: true
-
-      - name: Create summary
+      - name: Summarise findings
+        env:
+          ERRORS: ${{ needs.shellcheck-analysis.outputs.errors }}
+          WARNINGS: ${{ needs.shellcheck-analysis.outputs.warnings }}
         run: |
-          ERRORS="${{ needs.shellcheck-analysis.outputs.errors }}"
-          WARNINGS="${{ needs.shellcheck-analysis.outputs.warnings }}"
-          echo "## 📊 Bash Linting Summary" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Errors**: ${ERRORS:-0}" >> $GITHUB_STEP_SUMMARY
-          echo "**Warnings**: ${WARNINGS:-0}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          if [[ "${ERRORS:-0}" -gt 0 ]]; then
-            echo "## ⚠️ Review required" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            echo "ShellCheck findings are advisory and are reported through annotations, review comments and remediation work. They do not fail this workflow." >> $GITHUB_STEP_SUMMARY
-          else
-            echo "✅ No ShellCheck errors found" >> $GITHUB_STEP_SUMMARY
-          fi
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          # Surface errors directly in the job log (not just the step summary page)
-          if [[ -f /tmp/lint/results.json ]] && [[ "${ERRORS:-0}" -gt 0 ]]; then
-            echo "--- Errors ---"
-            jq -r '.[] | select(.level=="error") | "  \(.file):\(.line): [SC\(.code)] \(.message)"' \
-              /tmp/lint/results.json 2>/dev/null
-            echo "--------------"
-            echo "## ⚠️ Findings" >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-            jq -r '.[] | select(.level=="error") | "- `\(.file):\(.line)` [SC\(.code)] \(.message) – [wiki](https://www.shellcheck.net/wiki/SC\(.code))"' \
-              /tmp/lint/results.json 2>/dev/null >> $GITHUB_STEP_SUMMARY
-            echo "" >> $GITHUB_STEP_SUMMARY
-          fi
-
-          if [[ -f /tmp/lint/suggestions.md ]]; then
-            cat /tmp/lint/suggestions.md >> $GITHUB_STEP_SUMMARY
-          fi
-
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Next Steps:" >> $GITHUB_STEP_SUMMARY
-          echo "1. Review issues in workflow annotations" >> $GITHUB_STEP_SUMMARY
-          echo "2. Check PR comments for detailed suggestions" >> $GITHUB_STEP_SUMMARY
-          echo "3. Follow linked wiki pages for explanations" >> $GITHUB_STEP_SUMMARY
-          echo "4. Create PR with fixes" >> $GITHUB_STEP_SUMMARY
+          echo "## ShellCheck Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Errors**: ${ERRORS:-0}" >> "$GITHUB_STEP_SUMMARY"
+          echo "**Warnings**: ${WARNINGS:-0}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Deterministic repairs are handled by the Auto-Remediate workflow." >> "$GITHUB_STEP_SUMMARY"
