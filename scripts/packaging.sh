@@ -1165,9 +1165,9 @@ main() {
     load_config
 
     # If no build options specified, run interactive
-    if [[ "$BUILD_TARBALL" != "true" && "$BUILD_HOMEBREW" != "true" &&
-        "$BUILD_SNAP" != "true" && "$BUILD_DEBIAN" != "true" &&
-        "$BUILD_NIX" != "true" && "$BUILD_DOCKER" != "true" ]]; then
+    if [[ "$BUILD_TARBALL" != "true" && "$BUILD_HOMEBREW" != "true"
+        && "$BUILD_SNAP" != "true" && "$BUILD_DEBIAN" != "true"
+        && "$BUILD_NIX" != "true" && "$BUILD_DOCKER" != "true" ]]; then
         run_interactive
         exit 0
     fi

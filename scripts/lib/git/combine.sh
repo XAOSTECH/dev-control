@@ -210,9 +210,9 @@ combine_commits() {
         new_sha=$(GIT_AUTHOR_NAME="$an" GIT_AUTHOR_EMAIL="$ae" GIT_AUTHOR_DATE="$ad" \
             GIT_COMMITTER_NAME="$cn" GIT_COMMITTER_EMAIL="$ce" GIT_COMMITTER_DATE="$cd" \
             git commit-tree "${sign_flag[@]}" "${parent_arg[@]}" -m "$msg" "$tree") || {
-            print_error "Failed to recreate commit ${c:0:7}"
-            exit 1
-        }
+                print_error "Failed to recreate commit ${c:0:7}"
+                exit 1
+            }
         new_parent="$new_sha"
     done
 

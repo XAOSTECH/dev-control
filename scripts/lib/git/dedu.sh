@@ -340,9 +340,9 @@ dedup_run_round() {
         new_sha=$(GIT_AUTHOR_NAME="$an" GIT_AUTHOR_EMAIL="$ae" GIT_AUTHOR_DATE="$ad" \
             GIT_COMMITTER_NAME="$cn" GIT_COMMITTER_EMAIL="$ce" GIT_COMMITTER_DATE="$cdate" \
             git commit-tree "${sign_flag[@]}" "${parent_arg[@]}" -m "$msg" "$tree") || {
-            print_error "Failed to recreate commit ${rep:0:7}"
-            return 2
-        }
+                print_error "Failed to recreate commit ${rep:0:7}"
+                return 2
+            }
         new_parent="$new_sha"
     done
 

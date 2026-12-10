@@ -155,10 +155,10 @@ ensure_gpg_key() {
         --quick-generate-key \
         "$TEST_GPG_NAME <$TEST_GPG_EMAIL>" \
         rsa2048 sign 0 >/dev/null 2>&1 || {
-        print_warning "Failed to generate test GPG key; signing fixtures will be skipped"
-        NO_GPG=true
-        return 0
-    }
+            print_warning "Failed to generate test GPG key; signing fixtures will be skipped"
+            NO_GPG=true
+            return 0
+        }
 
     TEST_GPG_KEY_ID="$(GNUPGHOME="$TEST_GNUPGHOME" gpg --batch --with-colons \
         --list-secret-keys 2>/dev/null \
@@ -267,9 +267,9 @@ build_with_merges() {
         GIT_COMMITTER_DATE="2024-02-06 11:00:00 +0000" \
         git -C "$dir" merge --no-ff --no-edit -q feature \
         -m "merge: feature into main" 2>/dev/null || {
-        # If the merge auto-resolves cleanly we still want a deterministic date.
-        :
-    }
+            # If the merge auto-resolves cleanly we still want a deterministic date.
+            :
+        }
 
     local merges signed
     merges=$(git -C "$dir" rev-list --merges HEAD | wc -l | tr -d ' ')
