@@ -246,6 +246,28 @@ discover_git_repo_dirs() {
     owner_guard_discover_git_dirs "${1:-.}"
 }
 
+github_cli_error_summary() {
+    local operation="$1"
+    local repo="$2"
+    local error="${3:-}"
+    local summary
+
+    summary="$(printf '%s' "$error" | tr '\r\n' ' ' | sed 's/[[:space:]][[:space:]]*/ /g' | cut -c1-240)"
+    if [[ "$summary" =~ [Aa]rchiv|archived ]]; then
+        print_warning "GitHub repository ${repo} is archived; skipped ${operation}"
+    elif [[ "$summary" =~ [Bb]ad[[:space:]]credentials|[Aa]uthentication|required|[Nn]ot[[:space:]]logged|[Rr]un[[:space:]].*gh[[:space:]]auth|401 ]]; then
+        print_warning "GitHub CLI authentication failed while trying to ${operation} on ${repo}; run 'gh auth login'"
+    elif [[ "$summary" =~ 403|[Ff]orbidden|[Pp]ermission|[Ii]nsufficient|[Rr]esource[[:space:]]not[[:space:]]accessible|[Ss]cope ]]; then
+        print_warning "GitHub denied the request to ${operation} on ${repo}: insufficient repository permissions or token scopes"
+    elif [[ "$summary" =~ 404|[Nn]ot[[:space:]]found|[Cc]ould[[:space:]]not[[:space:]]resolve|[Rr]epository[[:space:]]not[[:space:]]found|[Dd]oes[[:space:]]not[[:space:]]exist ]]; then
+        print_warning "GitHub repository ${repo} is unavailable, renamed or inaccessible"
+    elif [[ -n "$summary" ]]; then
+        print_warning "GitHub CLI failed to ${operation} on ${repo}: ${summary}"
+    else
+        print_warning "GitHub CLI failed to ${operation} on ${repo}"
+    fi
+}
+
 # Create all GitHub labels required by dc-init workflow templates if absent.
 # Safe to call repeatedly — existing labels are left untouched.
 ensure_repo_labels() {
@@ -262,12 +284,30 @@ ensure_repo_labels() {
         print_info "Skipping $(basename "$PWD") (owner '${OWNER_GUARD_OWNER:-unknown}' not in MEMBERS)"
         return
     fi
-    if owner_guard_is_archived "$(pwd)"; then
-        print_info "Skipping $(basename "$PWD") (GitHub repository is archived)"
+    if ! owner_guard_inspect_remote "$(pwd)"; then
+        case "$OWNER_GUARD_REMOTE_STATE" in
+            archived)
+                print_info "Skipping $(basename "$PWD") (GitHub repository is archived)"
+                ;;
+            unavailable)
+                if ! gh auth status --hostname github.com >/dev/null 2>&1; then
+                    print_warning "Skipping $(basename "$PWD") (GitHub CLI is not authenticated; run 'gh auth login')"
+                else
+                    github_cli_error_summary "access repository" "${OWNER_GUARD_OWNER}/${OWNER_GUARD_REPO}" "$OWNER_GUARD_REMOTE_ERROR"
+                fi
+                ;;
+            *)
+                print_warning "Skipping $(basename "$PWD") (GitHub repository state could not be verified)"
+                ;;
+        esac
         return
     fi
 
     local repo="${ORG_NAME}/${REPO_SLUG}"
+    if [[ "$OWNER_GUARD_REMOTE_STATE" == "archived" ]]; then
+        print_info "Skipping $(basename "$PWD") (GitHub repository is archived)"
+        return
+    fi
     print_info "Ensuring required labels on ${repo}..."
 
     # name:hex-colour:description
@@ -282,8 +322,13 @@ ensure_repo_labels() {
         "stale:ededed:No recent activity"
     )
 
-    local existing
-    existing=$(gh label list --repo "$repo" --json name --jq '.[].name' 2>/dev/null || echo "")
+    local existing=""
+    local gh_error=""
+    if ! existing="$(gh label list --repo "$repo" --json name --jq '.[].name' 2>&1)"; then
+        gh_error="$existing"
+        github_cli_error_summary "read labels" "$repo" "$gh_error"
+        return
+    fi
 
     local created=0
     for def in "${label_defs[@]}"; do
@@ -292,11 +337,13 @@ ensure_repo_labels() {
         if echo "$existing" | grep -qxF "$name"; then
             continue
         fi
-        if gh label create "$name" --repo "$repo" --color "#${color}" --description "$desc" 2>/dev/null; then
+        gh_error=""
+        if gh_error="$(gh label create "$name" --repo "$repo" --color "#${color}" --description "$desc" 2>&1)"; then
             print_success "Created label: $name"
             ((created++)) || true
         else
-            print_warning "Failed to create label: $name (check gh auth and repo permissions)"
+            github_cli_error_summary "create label '$name'" "$repo" "$gh_error"
+            return
         fi
     done
 
@@ -2252,23 +2299,39 @@ main() {
         local _label_dirs=("${POSITIONAL_ARGS[@]}")
         if [[ ${#_label_dirs[@]} -gt 0 || "$BATCH_MODE" == "true" ]]; then
             if [[ ${#_label_dirs[@]} -eq 0 ]]; then
+                print_info "Scanning $(pwd) for GitHub repositories..."
+                local _discovered=0
+                local _seen_dirs=""
                 while IFS= read -r repo_dir; do
-                    [[ -n "$repo_dir" ]] && _label_dirs+=("$repo_dir")
-                done < <(discover_git_repo_dirs | sort)
-            fi
-            local _seen_dirs=""
-            for _repo in "${_label_dirs[@]}"; do
-                pushd "$_repo" >/dev/null || continue
-                local _resolved_dir
-                _resolved_dir="$(pwd -P)"
-                if [[ "\n$_seen_dirs\n" == *"\n$_resolved_dir\n"* ]]; then
+                    [[ -n "$repo_dir" ]] || continue
+                    pushd "$repo_dir" >/dev/null || continue
+                    local _resolved_dir
+                    _resolved_dir="$(pwd -P)"
+                    if [[ "\n$_seen_dirs\n" == *"\n$_resolved_dir\n"* ]]; then
+                        popd >/dev/null || true
+                        continue
+                    fi
+                    _seen_dirs="${_seen_dirs}"$'\n'"$_resolved_dir"
+                    ((_discovered++)) || true
+                    ensure_repo_labels
                     popd >/dev/null || true
-                    continue
-                fi
-                _seen_dirs="${_seen_dirs}"$'\n'"$_resolved_dir"
-                ensure_repo_labels
-                popd >/dev/null || true
-            done
+                done < <(discover_git_repo_dirs)
+                print_info "Repository discovery complete: ${_discovered} candidate(s)"
+            else
+                local _seen_dirs=""
+                for _repo in "${_label_dirs[@]}"; do
+                    pushd "$_repo" >/dev/null || continue
+                    local _resolved_dir
+                    _resolved_dir="$(pwd -P)"
+                    if [[ "\n$_seen_dirs\n" == *"\n$_resolved_dir\n"* ]]; then
+                        popd >/dev/null || true
+                        continue
+                    fi
+                    _seen_dirs="${_seen_dirs}"$'\n'"$_resolved_dir"
+                    ensure_repo_labels
+                    popd >/dev/null || true
+                done
+            fi
         else
             ensure_repo_labels
         fi

@@ -447,6 +447,146 @@ EOF
     assert_success
 }
 
+@test "ensure_repo_labels skips unavailable remotes instead of trying labels" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git remote add origin https://github.com/xaoscience/RAA.git
+        mkdir -p '$WORK_DIR/bin'
+        cat > '$WORK_DIR/bin/gh' <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' \"$*\" >> '$WORK_DIR/gh.calls'
+if [[ \"\$1\" == 'auth' && \"\$2\" == 'status' ]]; then
+    exit 0
+fi
+if [[ \"\$1\" == 'repo' && \"\$2\" == 'view' ]]; then
+    printf 'GraphQL: Could not resolve repository xaoscience/RAA (repository)\n' >&2
+    exit 1
+fi
+exit 0
+EOF
+        chmod +x '$WORK_DIR/bin/gh'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        MEMBERS='XAOSTECH, xaoscience'
+        export PATH='$WORK_DIR/bin:'\"$PATH\"
+        ensure_repo_labels
+        [[ -f '$WORK_DIR/gh.calls' ]]
+        ! grep -q '^label list' '$WORK_DIR/gh.calls'
+    "
+    assert_success
+    assert_output --partial "unavailable, renamed or inaccessible"
+    refute_output --partial "check gh auth"
+}
+
+@test "ensure_repo_labels reports authentication failure accurately" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git remote add origin https://github.com/xaoscience/private.git
+        mkdir -p '$WORK_DIR/bin'
+        cat > '$WORK_DIR/bin/gh' <<'EOF'
+#!/usr/bin/env bash
+if [[ \"\$1\" == 'auth' && \"\$2\" == 'status' ]]; then
+    exit 1
+fi
+if [[ \"\$1\" == 'repo' && \"\$2\" == 'view' ]]; then
+    printf 'Bad credentials\n' >&2
+    exit 1
+fi
+exit 0
+EOF
+        chmod +x '$WORK_DIR/bin/gh'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        MEMBERS='XAOSTECH, xaoscience'
+        export PATH='$WORK_DIR/bin:'\"$PATH\"
+        ensure_repo_labels
+    "
+    assert_success
+    assert_output --partial "not authenticated"
+    assert_output --partial "gh auth login"
+}
+
+@test "ensure_repo_labels reports label-read permission denial" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git remote add origin https://github.com/xaoscience/restricted.git
+        mkdir -p '$WORK_DIR/bin'
+        cat > '$WORK_DIR/bin/gh' <<'EOF'
+#!/usr/bin/env bash
+if [[ \"\$1\" == 'repo' && \"\$2\" == 'view' ]]; then
+    printf 'false\n'
+    exit 0
+fi
+if [[ \"\$1\" == 'label' && \"\$2\" == 'list' ]]; then
+    printf 'HTTP 403: Resource not accessible by integration\n' >&2
+    exit 1
+fi
+exit 0
+EOF
+        chmod +x '$WORK_DIR/bin/gh'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        MEMBERS='XAOSTECH, xaoscience'
+        export PATH='$WORK_DIR/bin:'\"$PATH\"
+        ensure_repo_labels
+    "
+    assert_success
+    assert_output --partial "insufficient repository permissions or token scopes"
+    refute_output --partial "All required labels already exist"
+}
+
+@test "ensure_repo_labels reports label-create permission denial" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git remote add origin https://github.com/xaoscience/restricted.git
+        mkdir -p '$WORK_DIR/bin'
+        cat > '$WORK_DIR/bin/gh' <<'EOF'
+#!/usr/bin/env bash
+if [[ \"\$1\" == 'repo' && \"\$2\" == 'view' ]]; then
+    printf 'false\n'
+    exit 0
+fi
+if [[ \"\$1\" == 'label' && \"\$2\" == 'list' ]]; then
+    exit 0
+fi
+if [[ \"\$1\" == 'label' && \"\$2\" == 'create' ]]; then
+    printf 'HTTP 403: Resource not accessible by integration\n' >&2
+    exit 1
+fi
+exit 0
+EOF
+        chmod +x '$WORK_DIR/bin/gh'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        MEMBERS='XAOSTECH, xaoscience'
+        export PATH='$WORK_DIR/bin:'\"$PATH\"
+        ensure_repo_labels
+    "
+    assert_success
+    assert_output --partial "insufficient repository permissions or token scopes"
+    refute_output --partial "check gh auth and repo permissions"
+}
+
 @test "only-tags discovery prunes excluded directories" {
     run bash -c "
         set -e
