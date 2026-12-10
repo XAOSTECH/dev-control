@@ -107,13 +107,13 @@ readme_resolve_licence_type() {
 
     if [[ -n "$candidate" && "$candidate" != "unknown" && "$candidate" != "none" && "$candidate" != "null" && "$candidate" != "n/a" ]]; then
         case "$candidate" in
-            gpl3|gplv3|gpl-3|gpl-3.0|gpl-3.0-only) candidate="GPL-3.0" ;;
-            gpl2|gplv2|gpl-2|gpl-2.0|gpl-2.0-only) candidate="GPL-2.0" ;;
-            apache2|apache-2|apache-2.0) candidate="Apache-2.0" ;;
+            gpl3 | gplv3 | gpl-3 | gpl-3.0 | gpl-3.0-only) candidate="GPL-3.0" ;;
+            gpl2 | gplv2 | gpl-2 | gpl-2.0 | gpl-2.0-only) candidate="GPL-2.0" ;;
+            apache2 | apache-2 | apache-2.0) candidate="Apache-2.0" ;;
             mit) candidate="MIT" ;;
-            bsd3|bsd-3|bsd-3-clause) candidate="BSD-3-Clause" ;;
-            bsd2|bsd-2|bsd-2-clause) candidate="BSD-2-Clause" ;;
-            mpl2|mpl-2|mpl-2.0) candidate="MPL-2.0" ;;
+            bsd3 | bsd-3 | bsd-3-clause) candidate="BSD-3-Clause" ;;
+            bsd2 | bsd-2 | bsd-2-clause) candidate="BSD-2-Clause" ;;
+            mpl2 | mpl-2 | mpl-2.0) candidate="MPL-2.0" ;;
             isc) candidate="ISC" ;;
         esac
     else
@@ -123,7 +123,7 @@ readme_resolve_licence_type() {
     if [[ -z "$candidate" && -d .git ]]; then
         candidate=$(git config --local dc-init.licence-type 2>/dev/null || true)
         case "${candidate,,}" in
-            unknown|none|null|n/a|"") candidate="" ;;
+            unknown | none | null | n/a | "") candidate="" ;;
         esac
     fi
 
@@ -137,9 +137,9 @@ readme_resolve_licence_type() {
             [[ -f "$license_file" ]] || continue
             local head
             head=$(head -5 "$license_file" 2>/dev/null || true)
-            if [[ "$head" == *"GNU GENERAL PUBLIC LICENSE"* && ( "$head" == *"Version 3"* || "$head" == *"v3"* ) ]]; then
+            if [[ "$head" == *"GNU GENERAL PUBLIC LICENSE"* && ("$head" == *"Version 3"* || "$head" == *"v3"*) ]]; then
                 candidate="GPL-3.0"
-            elif [[ "$head" == *"GNU GENERAL PUBLIC LICENSE"* && ( "$head" == *"Version 2"* || "$head" == *"v2"* ) ]]; then
+            elif [[ "$head" == *"GNU GENERAL PUBLIC LICENSE"* && ("$head" == *"Version 2"* || "$head" == *"v2"*) ]]; then
                 candidate="GPL-2.0"
             elif [[ "$head" == *"Apache"* && "$head" == *"Version 2.0"* ]]; then
                 candidate="Apache-2.0"

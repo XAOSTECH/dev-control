@@ -455,8 +455,11 @@ get_repo_info() {
         cached_licence=$(git config --local dc-init.licence-type 2>/dev/null || echo "")
         if [[ -n "$cached_licence" ]]; then
             case "${cached_licence,,}" in
-                unknown|none|null|n/a|"") ;;
-                *) LICENCE_TYPE="$cached_licence"; print_info "Loaded licence from git config: $LICENCE_TYPE" ;;
+                unknown | none | null | n/a | "") ;;
+                *)
+                    LICENCE_TYPE="$cached_licence"
+                    print_info "Loaded licence from git config: $LICENCE_TYPE"
+                    ;;
             esac
         fi
 
@@ -2122,7 +2125,7 @@ save_project_metadata() {
         git config --local dc-init.description "$SHORT_DESCRIPTION" 2>/dev/null || true
         git config --local dc-init.long-description "$LONG_DESCRIPTION" 2>/dev/null || true
         case "${LICENCE_TYPE:-}" in
-            ""|unknown|UNKNOWN|None|NONE|null|NULL|n/a|N/A)
+            "" | unknown | UNKNOWN | None | NONE | null | NULL | n/a | N/A)
                 git config --local --unset-all dc-init.licence-type 2>/dev/null || true
                 ;;
             *)
