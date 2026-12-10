@@ -93,6 +93,7 @@ Managing modern software projects involves a lot of repetitive housekeeping:
 | **Submodules** | Auto-generated `.gitmodules`, temp-folder consolidation, symlink pruning |
 | **Licensing** | SPDX detection, compatibility checking, bulk apply, JSON export |
 | **DevEx** | Devcontainer generation, MCP server setup (GitHub, StackOverflow, Firecrawl) |
+| **Security Remediation** | Deterministic fixes, per-alert Copilot Autofix REST commits and Copilot SWE fallbacks routed through PR validation |
 | **Packaging** | Tarball + SHA256, Homebrew formula, Snap YAML, Debian `.deb`, Nix flake, Docker + ttyd web terminal |
 | **TUI Themes** | Matrix, Hacker, Cyber aesthetics powered by [Charmbracelet Gum](https://github.com/charmbracelet/gum) |
 

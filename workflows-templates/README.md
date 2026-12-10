@@ -20,7 +20,7 @@ This README is for maintainers editing templates in this repo. It is not copied 
 - `update.yml`: scheduled/manual dependency/repo maintenance automation.
 - `release.yml`: release/tag/changelog automation.
 - `sign-artifacts.yml`: reusable Authenticode code signing via SignPath.io (called standalone or from release.yml).
-- `security-autofix.yml`: CodeQL-driven autofix workflow and security PR creation.
+- `security-autofix.yml`: per-alert CodeQL remediation with hardcoded fixes, Copilot Autofix REST commits, and a Copilot SWE task or issue fallback.
 - `tree-viz.yml`: generate the git tree visualisation and commit it to `.github/static/tree-viz/` (manual dispatch or called by `update.yml`).
 
 ## Requisites by Template
@@ -34,7 +34,8 @@ This README is for maintainers editing templates in this repo. It is not copied 
 - Bot-guard templates use exact bot login values from `repoVars.env`:
   `{{BOT_APP_LOGIN}}` and `{{BOT_SYSTEM_LOGIN}}`. If `BOT_APP_LOGIN` is unset, `dc init` derives `<BOT_NAME>[bot]`; `BOT_SYSTEM_LOGIN` remains optional.
 - `codeql.yml` and `security-autofix.yml` require Code Scanning/Advanced Security features to be enabled.
-- `security-autofix.yml` currently expects `secrets.XSS_AI` and `secrets.XSS_PK` as its app credentials.
+- `security-autofix.yml` needs `{{SECURITY_APP_ID_SECRET}}` and `{{SECURITY_PRIVATE_KEY_SECRET}}` for CodeQL and commit REST access.
+- For Copilot SWE fallback, set `{{COPILOT_AGENT_TOKEN_SECRET}}` to a fine-grained PAT or OAuth/user-to-server token that can start agent tasks and assign issues. GitHub App installation tokens are not accepted by the agent tasks API. The template falls back to `{{USER_TOKEN_SECRET}}` if no dedicated Copilot token is configured.
 - `automerge.yml` depends on `validate-pr.yml` and uses local action path `./.github/actions/identity` in generated repos.
 - `sign-artifacts.yml` and code signing in `release.yml` require org variable `SIGNPATH_ORG_ID`, org secret `SIGNPATH_API_TOKEN`, and repo variable `SIGNPATH_PROJECT_SLUG`. See [docs/SIGNING.md](../docs/SIGNING.md).
 - `remote-init.yml` is an example workflow calling `xaoscience/dev-control/.github/workflows/central-loader.yml@main`; adjust owner/ref for your environment.

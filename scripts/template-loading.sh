@@ -531,6 +531,12 @@ get_repo_info() {
             USER_TOKEN_SECRET="$cached_user_token_secret"
         fi
 
+        local cached_copilot_agent_token_secret
+        cached_copilot_agent_token_secret=$(git config --local dc-init.copilot-agent-token-secret 2>/dev/null || echo "")
+        if [[ -n "$cached_copilot_agent_token_secret" ]]; then
+            COPILOT_AGENT_TOKEN_SECRET="$cached_copilot_agent_token_secret"
+        fi
+
         local cached_security_app_id_secret
         cached_security_app_id_secret=$(git config --local dc-init.security-app-id-secret 2>/dev/null || echo "")
         if [[ -n "$cached_security_app_id_secret" ]]; then
@@ -847,6 +853,13 @@ collect_project_info() {
         read -rp "Bot user-token (secret name, e.g. MY_GITHUB_TOKEN): " USER_TOKEN_SECRET
     fi
 
+    if [[ -n "${COPILOT_AGENT_TOKEN_SECRET:-}" ]]; then
+        read -rp "Copilot agent token [$COPILOT_AGENT_TOKEN_SECRET]: " input
+        COPILOT_AGENT_TOKEN_SECRET="${input:-$COPILOT_AGENT_TOKEN_SECRET}"
+    else
+        read -rp "Copilot agent token (optional secret name, e.g. COPILOT_AGENT_TOKEN): " COPILOT_AGENT_TOKEN_SECRET
+    fi
+
     if [[ -n "$SECURITY_APP_ID_SECRET" ]]; then
         read -rp "Security app-id [$SECURITY_APP_ID_SECRET]: " input
         SECURITY_APP_ID_SECRET="${input:-$SECURITY_APP_ID_SECRET}"
@@ -896,6 +909,7 @@ process_template() {
         -e "s|{{GPG_PRIVATE_KEY_SECRET}}|${GPG_PRIVATE_KEY_SECRET:-}|g" \
         -e "s|{{GPG_PASSPHRASE_SECRET}}|${GPG_PASSPHRASE_SECRET:-}|g" \
         -e "s|{{USER_TOKEN_SECRET}}|${USER_TOKEN_SECRET:-}|g" \
+        -e "s|{{COPILOT_AGENT_TOKEN_SECRET}}|${COPILOT_AGENT_TOKEN_SECRET:-${USER_TOKEN_SECRET:-}}|g" \
         -e "s|{{SECURITY_APP_ID_SECRET}}|${SECURITY_APP_ID_SECRET:-}|g" \
         -e "s|{{SECURITY_CLIENT_ID_SECRET}}|${SECURITY_CLIENT_ID_SECRET:-${SECURITY_APP_ID_SECRET}}|g" \
         -e "s|{{SECURITY_PRIVATE_KEY_SECRET}}|${SECURITY_PRIVATE_KEY_SECRET:-}|g" \
@@ -2083,6 +2097,7 @@ save_project_metadata() {
         [[ -n "$GPG_PRIVATE_KEY_SECRET" ]] && git config --local dc-init.gpg-private-key-secret "$GPG_PRIVATE_KEY_SECRET" 2>/dev/null || true
         [[ -n "$GPG_PASSPHRASE_SECRET" ]] && git config --local dc-init.gpg-passphrase-secret "$GPG_PASSPHRASE_SECRET" 2>/dev/null || true
         [[ -n "$USER_TOKEN_SECRET" ]] && git config --local dc-init.user-token-secret "$USER_TOKEN_SECRET" 2>/dev/null || true
+        [[ -n "${COPILOT_AGENT_TOKEN_SECRET:-}" ]] && git config --local dc-init.copilot-agent-token-secret "$COPILOT_AGENT_TOKEN_SECRET" 2>/dev/null || true
         [[ -n "$SECURITY_APP_ID_SECRET" ]] && git config --local dc-init.security-app-id-secret "$SECURITY_APP_ID_SECRET" 2>/dev/null || true
         [[ -n "$SECURITY_PRIVATE_KEY_SECRET" ]] && git config --local dc-init.security-private-key-secret "$SECURITY_PRIVATE_KEY_SECRET" 2>/dev/null || true
     fi

@@ -112,7 +112,7 @@ teardown() {
         LICENCE_TYPE='' STABILITY='' STABILITY_COLOR='' CURRENT_YEAR=2026
         BOT_NAME='' BOT_EMAIL='' BOT_APP_ID_SECRET='' BOT_CLIENT_ID_SECRET=''
         BOT_PRIVATE_KEY_SECRET='' GPG_PRIVATE_KEY_SECRET='' GPG_PASSPHRASE_SECRET=''
-        USER_TOKEN_SECRET='' SECURITY_APP_ID_SECRET='' SECURITY_CLIENT_ID_SECRET=''
+        USER_TOKEN_SECRET='' COPILOT_AGENT_TOKEN_SECRET='' SECURITY_APP_ID_SECRET='' SECURITY_CLIENT_ID_SECRET=''
         SECURITY_PRIVATE_KEY_SECRET=''
         process_template '$SRC' '$DEST'
         cat '$DEST'
@@ -157,6 +157,25 @@ teardown() {
     "
     assert_success
     assert_output --partial "NEW_CLIENT_ID"
+}
+
+@test "process_template: COPILOT_AGENT_TOKEN_SECRET is substituted" {
+    printf '{{COPILOT_AGENT_TOKEN_SECRET}}\n' > "$SRC"
+    run bash -c "
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        PROJECT_NAME='' REPO_SLUG='' ORG_NAME='' REPO_URL='' SHORT_DESCRIPTION=''
+        LONG_DESCRIPTION='' LICENCE_TYPE='' STABILITY='' STABILITY_COLOR='' CURRENT_YEAR=2026
+        BOT_NAME='' BOT_EMAIL='' BOT_APP_ID_SECRET='' BOT_CLIENT_ID_SECRET=''
+        BOT_PRIVATE_KEY_SECRET='' GPG_PRIVATE_KEY_SECRET='' GPG_PASSPHRASE_SECRET=''
+        USER_TOKEN_SECRET='XB_UT' COPILOT_AGENT_TOKEN_SECRET='COPILOT_AGENT_TOKEN'
+        SECURITY_APP_ID_SECRET='' SECURITY_CLIENT_ID_SECRET='' SECURITY_PRIVATE_KEY_SECRET=''
+        process_template '$SRC' '$DEST'
+        cat '$DEST'
+    "
+    assert_success
+    assert_output --partial "COPILOT_AGENT_TOKEN"
 }
 
 @test "process_template: {{LICENCE_TYPE_BADGE}} encodes dashes as double-dash" {
@@ -265,5 +284,65 @@ teardown() {
         assert_success
         run grep -F 'sudo apt-get install -y shellcheck shfmt jq' "$workflow"
         assert_failure
+    done
+}
+
+@test "security remediation workflows route one alert through Copilot Autofix and SWE fallback" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml"; do
+        run grep -F 'code-scanning/alerts/$NUMBER/autofix' "$workflow"
+        assert_success
+        run grep -F 'code-scanning/alerts/$NUMBER/autofix/commits' "$workflow"
+        assert_success
+        run grep -F 'agents/repos/$REPO/tasks' "$workflow"
+        assert_success
+        run grep -F 'assignees:["copilot-swe-agent[bot]"]' "$workflow"
+        assert_success
+        run grep -F 'Make exactly one commit and open exactly one pull request targeting ${BASE_REF}.' "$workflow"
+        assert_success
+        run grep -F 'fix/copilot-autofix-$NUMBER' "$workflow"
+        assert_success
+    done
+}
+
+@test "PR guards trust Copilot and agentic Autofix bot authors" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/validate-pr.yml" \
+        "$DC_DIR/workflows-templates/validate-pr.yml" \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -F 'copilot-swe-agent' "$workflow"
+        assert_success
+        run grep -F 'github-agentic-autofix' "$workflow"
+        assert_success
+    done
+}
+
+@test "automerge cleanup recognises Copilot remediation branch families" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -F 'copilot-autofix' "$workflow"
+        assert_success
+        run grep -F 'security-unpinned' "$workflow"
+        assert_success
+        run grep -F 'security-code-injection' "$workflow"
+        assert_success
+    done
+}
+
+@test "Bash lint workflows start Copilot SWE tasks for unresolved findings" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/bash-lint-advanced.yml" \
+        "$DC_DIR/workflows-templates/bash-lint-advanced.yml"; do
+        run grep -F 'Start Copilot SWE tasks for unresolved ShellCheck findings' "$workflow"
+        assert_success
+        run grep -F 'agents/repos/$REPO/tasks' "$workflow"
+        assert_success
+        run grep -F 'make exactly one commit' "$workflow"
+        assert_success
+        run grep -F 'assignees:["copilot-swe-agent[bot]"]' "$workflow"
+        assert_success
     done
 }
