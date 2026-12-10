@@ -37,6 +37,7 @@ This README is for maintainers editing templates in this repo. It is not copied 
 - `codeql.yml` and `security-autofix.yml` require Code Scanning/Advanced Security features to be enabled.
 - `security-autofix.yml` needs `{{SECURITY_APP_ID_SECRET}}` and `{{SECURITY_PRIVATE_KEY_SECRET}}` for CodeQL and commit REST access.
 - For Copilot SWE fallback, set `{{COPILOT_AGENT_TOKEN_SECRET}}` to a fine-grained PAT or OAuth/user-to-server token that can start agent tasks and assign issues. GitHub App installation tokens are not accepted by the agent tasks API. The template falls back to `{{USER_TOKEN_SECRET}}` if no dedicated Copilot token is configured.
+- Agentic Autofix assignment is automatic for unresolved CodeQL alerts when Copilot SWE is enabled and the repository or organization policy allows Agentic Autofix. Repository or organization administrators may need to enable Agentic Autofix in GitHub settings and provide a fine-grained PAT or GitHub App user-to-server token; GitHub App installation-only tokens cannot assign the alert.
 - `automerge.yml` depends on `validate-pr.yml` and uses local action path `./.github/actions/identity` in generated repos.
 - `sign-artifacts.yml` and code signing in `release.yml` require org variable `SIGNPATH_ORG_ID`, org secret `SIGNPATH_API_TOKEN`, and repo variable `SIGNPATH_PROJECT_SLUG`. See [docs/SIGNING.md](../docs/SIGNING.md).
 - `remote-init.yml` is an example workflow calling `xaoscience/dev-control/.github/workflows/central-loader.yml@main`; adjust owner/ref for your environment.
