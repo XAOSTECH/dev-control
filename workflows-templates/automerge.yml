@@ -143,8 +143,19 @@ jobs:
               prNumbers = [context.payload.pull_request.number];
             }
             
-            const isBotAuthor = (login) =>
-              login === '{{BOT_APP_LOGIN}}' || login === '{{BOT_SYSTEM_LOGIN}}';
+            const isBotAuthor = (login) => {
+              const knownBotAuthors = new Set([
+                '{{BOT_APP_LOGIN}}',
+                '{{BOT_SYSTEM_LOGIN}}',
+                'copilot-swe-agent[bot]',
+                'github-agentic-autofix[bot]',
+                'github-actions[bot]',
+                'github-pages[bot]',
+                'github-pages-deploy-action[bot]',
+                'cloudflare-workers-and-pages[bot]',
+              ]);
+              return knownBotAuthors.has(login);
+            };
 
             if (prNumbers.length === 0) {
               core.info('No PR numbers found, scanning open PRs with automerge label or xaos[bot] author.');
@@ -156,7 +167,7 @@ jobs:
                   .filter(pr => pr.labels.some(l => l.name === 'automerge'))
                   .map(pr => pr.number);
                 const xaosPRs = allOpen.data
-                  .filter(pr => isXaosBot(pr.user && pr.user.login))
+                  .filter(pr => isBotAuthor(pr.user && pr.user.login))
                   .map(pr => pr.number);
                 prNumbers = [...new Set([...labeledPRs, ...xaosPRs])];
               } catch (error) {
@@ -248,6 +259,8 @@ jobs:
               author === 'dependabot[bot]' ||
               author === '{{BOT_APP_LOGIN}}' ||
               author === '{{BOT_SYSTEM_LOGIN}}' ||
+              author === 'copilot-swe-agent[bot]' ||
+              author === 'github-agentic-autofix[bot]' ||
               author === 'github-actions[bot]' ||
               author === 'github-pages[bot]' ||
               author === 'github-pages-deploy-action[bot]' ||
@@ -296,6 +309,8 @@ jobs:
                 author === 'dependabot[bot]' ||
                 author === '{{BOT_APP_LOGIN}}' ||
                 author === '{{BOT_SYSTEM_LOGIN}}' ||
+                author === 'copilot-swe-agent[bot]' ||
+                author === 'github-agentic-autofix[bot]' ||
                 author === 'github-actions[bot]' ||
                 author === 'github-pages[bot]' ||
                 author === 'github-pages-deploy-action[bot]' ||
@@ -341,6 +356,8 @@ jobs:
               'dependabot[bot]',
               '{{BOT_APP_LOGIN}}',
               '{{BOT_SYSTEM_LOGIN}}',
+              'copilot-swe-agent[bot]',
+              'github-agentic-autofix[bot]',
               'github-actions[bot]',
               'github-pages[bot]',
               'github-pages-deploy-action[bot]',
@@ -356,6 +373,11 @@ jobs:
               if (/^chore\/update-dependencies-/i.test(ref || '')) return 'update-dependencies';
               if (/^chore\/update-submodules-/i.test(ref || '')) return 'update-submodules';
               if (/^fix\/auto-remediate-/i.test(ref || '')) return 'auto-remediate';
+              if (/^fix\/copilot-autofix-/i.test(ref || '')) return 'copilot-autofix';
+              if (/^fix\/security-unpinned-/i.test(ref || '')) return 'security-unpinned';
+              if (/^fix\/security-unquoted-/i.test(ref || '')) return 'security-unquoted';
+              if (/^fix\/security-code-injection-/i.test(ref || '')) return 'security-code-injection';
+              if (/^security\/autofix-/i.test(ref || '')) return 'security-autofix';
               if (/^anglicise\//i.test(ref || '')) return 'anglicise';
               if (/^replace\//i.test(ref || '')) return 'replace';
               if (/^humanise\//i.test(ref || '')) return 'humanise';

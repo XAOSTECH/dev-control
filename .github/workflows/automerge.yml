@@ -140,7 +140,7 @@ jobs:
               prNumbers = [context.payload.pull_request.number];
             }
             
-            const isXaosBot = (login) => /^(?:xaostech\[bot\]|xaos-tech)$/i.test(login || '');
+            const isTrustedBotAuthor = (login) => /^(?:xaostech\[bot\]|xaos-tech|copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\]|github-actions\[bot\]|github-pages\[bot\]|github-pages-deploy-action\[bot\]|cloudflare-workers-and-pages\[bot\])$/i.test(login || '');
 
             if (prNumbers.length === 0) {
               core.info('No PR numbers found, scanning open PRs with automerge label or xaos[bot] author.');
@@ -152,7 +152,7 @@ jobs:
                   .filter(pr => pr.labels.some(l => l.name === 'automerge'))
                   .map(pr => pr.number);
                 const xaosPRs = allOpen.data
-                  .filter(pr => isXaosBot(pr.user && pr.user.login))
+                  .filter(pr => isTrustedBotAuthor(pr.user && pr.user.login))
                   .map(pr => pr.number);
                 prNumbers = [...new Set([...labeledPRs, ...xaosPRs])];
               } catch (error) {
@@ -178,7 +178,7 @@ jobs:
                 const isLabel = labels.includes('automerge');
                     const isTrustedAuthor = isDependabot;
 
-                    if (isXaosBot(author)) {
+                    if (isTrustedBotAuthor(author)) {
                   validPRs.push(prNum);
                   core.info(`PR #${prNum} auto-approved (xaos bot author: ${author})`);
                 } else if (isLabel && isTrustedAuthor) {
@@ -238,7 +238,13 @@ jobs:
             const automated =
               author === 'dependabot[bot]' ||
               author === 'xaostech[bot]' ||
-              author === 'xaos-tech';
+              author === 'xaos-tech' ||
+              author === 'copilot-swe-agent[bot]' ||
+              author === 'github-agentic-autofix[bot]' ||
+              author === 'github-actions[bot]' ||
+              author === 'github-pages[bot]' ||
+              author === 'github-pages-deploy-action[bot]' ||
+              author === 'cloudflare-workers-and-pages[bot]';
             if (automated) {
               await github.rest.pulls.merge({
                 owner,
@@ -282,7 +288,13 @@ jobs:
               const automated =
                 author === 'dependabot[bot]' ||
                 author === 'xaostech[bot]' ||
-                author === 'xaos-tech';
+                author === 'xaos-tech' ||
+                author === 'copilot-swe-agent[bot]' ||
+                author === 'github-agentic-autofix[bot]' ||
+                author === 'github-actions[bot]' ||
+                author === 'github-pages[bot]' ||
+                author === 'github-pages-deploy-action[bot]' ||
+                author === 'cloudflare-workers-and-pages[bot]';
               if (automated) {
                 await github.rest.pulls.merge({
                   owner,
@@ -324,6 +336,8 @@ jobs:
               'dependabot[bot]',
               'xaostech[bot]',
               'xaos-tech',
+              'copilot-swe-agent[bot]',
+              'github-agentic-autofix[bot]',
               'github-actions[bot]',
               'github-pages[bot]',
               'github-pages-deploy-action[bot]',
@@ -339,6 +353,11 @@ jobs:
               if (/^chore\/update-dependencies-/i.test(ref || '')) return 'update-dependencies';
               if (/^chore\/update-submodules-/i.test(ref || '')) return 'update-submodules';
               if (/^fix\/auto-remediate-/i.test(ref || '')) return 'auto-remediate';
+              if (/^fix\/copilot-autofix-/i.test(ref || '')) return 'copilot-autofix';
+              if (/^fix\/security-unpinned-/i.test(ref || '')) return 'security-unpinned';
+              if (/^fix\/security-unquoted-/i.test(ref || '')) return 'security-unquoted';
+              if (/^fix\/security-code-injection-/i.test(ref || '')) return 'security-code-injection';
+              if (/^security\/autofix-/i.test(ref || '')) return 'security-autofix';
               if (/^anglicise\//i.test(ref || '')) return 'anglicise';
               if (/^replace\//i.test(ref || '')) return 'replace';
               if (/^humanise\//i.test(ref || '')) return 'humanise';

@@ -36,8 +36,19 @@ jobs:
             const labels = context.payload.pull_request.labels.map(l => l.name);
             
             // Validation logic (same as automerge guard)
-            const isBotAuthor = (login) =>
-              login === '{{BOT_APP_LOGIN}}' || login === '{{BOT_SYSTEM_LOGIN}}';
+            const isBotAuthor = (login) => {
+              const knownBotAuthors = new Set([
+                '{{BOT_APP_LOGIN}}',
+                '{{BOT_SYSTEM_LOGIN}}',
+                'copilot-swe-agent[bot]',
+                'github-agentic-autofix[bot]',
+                'github-actions[bot]',
+                'github-pages[bot]',
+                'github-pages-deploy-action[bot]',
+                'cloudflare-workers-and-pages[bot]',
+              ]);
+              return knownBotAuthors.has(login);
+            };
             const isDependabot = author === 'dependabot[bot]';
             const isRepoOwner = author === owner;
             const isCloudflare = author === 'cloudflare-workers-and-pages[bot]';

@@ -33,7 +33,7 @@ jobs:
             const labels = context.payload.pull_request.labels.map(l => l.name);
             
             // Validation logic (same as automerge guard)
-            const isXaosBot = (login) => /^(?:xaostech\[bot\]|xaos-tech)$/i.test(login || '');
+            const isTrustedBotAuthor = (login) => /^(?:xaostech\[bot\]|xaos-tech|copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\]|github-actions\[bot\]|github-pages\[bot\]|github-pages-deploy-action\[bot\]|cloudflare-workers-and-pages\[bot\])$/i.test(login || '');
             const isDependabot = author === 'dependabot[bot]';
             const hasAutomergeLabel = labels.includes('automerge');
             const isTrustedAuthor = isDependabot;
@@ -41,7 +41,7 @@ jobs:
             let shouldMerge = false;
             let reason = '';
             
-            if (isXaosBot(author)) {
+            if (isTrustedBotAuthor(author)) {
               shouldMerge = true;
               reason = `xaos bot author: ${author}`;
             } else if (hasAutomergeLabel && isTrustedAuthor) {
