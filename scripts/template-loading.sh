@@ -34,6 +34,7 @@ DEV_CONTROL_DIR="$(dirname "$SCRIPT_DIR")"
 source "$SCRIPT_DIR/lib/colours.sh"
 source "$SCRIPT_DIR/lib/print.sh"
 source "$SCRIPT_DIR/lib/readme.sh"
+source "$SCRIPT_DIR/lib/git/ownerguard.sh"
 
 # CLI options
 CLI_FILES=""
@@ -219,20 +220,11 @@ parse_args() {
 # Resolve repository identity from the live origin remote first.
 # Cached dc-init org/repo metadata is only a fallback.
 resolve_remote_repo_identity() {
-    local remote_owner=""
-    local remote_slug=""
-    local remote_url
-    remote_url=$(git config --get remote.origin.url 2>/dev/null || echo "")
-    if [[ "$remote_url" =~ github\.com[:/]([^/]+)/([^/.]+)(\.git)?$ ]]; then
-        remote_owner="${BASH_REMATCH[1]}"
-        remote_slug="${BASH_REMATCH[2]}"
-    fi
-
-    if [[ -n "$remote_owner" && -n "$remote_slug" ]]; then
-        ORG_NAME="$remote_owner"
-        REPO_OWNER="$remote_owner"
-        REPO_SLUG="$remote_slug"
-        REPO_URL="https://github.com/$remote_owner/$remote_slug"
+    if owner_guard_resolve_repo "$(pwd)"; then
+        ORG_NAME="$OWNER_GUARD_OWNER"
+        REPO_OWNER="$OWNER_GUARD_OWNER"
+        REPO_SLUG="$OWNER_GUARD_REPO"
+        REPO_URL="https://github.com/$OWNER_GUARD_OWNER/$OWNER_GUARD_REPO"
         return 0
     fi
 
@@ -245,30 +237,13 @@ resolve_remote_repo_identity() {
 
 # Return 0 when the live remote owner is in MEMBERS.
 repo_owner_is_member() {
-    resolve_remote_repo_identity || return 1
-
-    local members_list=""
-    local global_vars_file="$DEV_CONTROL_DIR/config/profiles/repoVars.env"
-    if [[ -f "$global_vars_file" ]]; then
-        members_list=$(grep -E '^MEMBERS=' "$global_vars_file" | head -1 | sed 's/^MEMBERS=//' | tr -d '"' || true)
-    fi
-    [[ -n "$members_list" ]] || return 0
-
-    IFS=',' read -ra _members <<<"$members_list"
-    for member in "${_members[@]}"; do
-        member="${member#"${member%%[![:space:]]*}"}"
-        member="${member%"${member##*[![:space:]]}"}"
-        if [[ "$member" == "$ORG_NAME" ]]; then
-            return 0
-        fi
-    done
-    return 1
+    owner_guard_is_member "$(pwd)" || return 1
+    resolve_remote_repo_identity
+    return 0
 }
 
 discover_git_repo_dirs() {
-    find . -mindepth 1 -type d \
-        \( -name node_modules -o -name vendor -o -name .bak -o -name .tmp -o -name .temp -o -name .archive -o -name build -o -name _deps -o -name .git \) -prune \
-        -o -exec test -e '{}/.git' ';' -print
+    owner_guard_discover_git_dirs "${1:-.}"
 }
 
 # Create all GitHub labels required by dc-init workflow templates if absent.
@@ -278,13 +253,17 @@ ensure_repo_labels() {
         print_warning "--tags: gh CLI not available, skipping label creation"
         return
     fi
-    if [[ -d ".git" ]] && ! repo_owner_is_member; then
-        print_info "Skipping $(basename "$PWD") (owner '${ORG_NAME:-unknown}' not in MEMBERS)"
+    if ! owner_guard_resolve_repo "$(pwd)"; then
+        print_info "Skipping $(basename "$PWD") (no GitHub origin remote)"
         return
     fi
     resolve_remote_repo_identity
-    if [[ -z "$ORG_NAME" || -z "$REPO_SLUG" ]]; then
-        print_warning "--tags: repo identity unknown (ORG_NAME/REPO_SLUG not set), skipping"
+    if ! repo_owner_is_member; then
+        print_info "Skipping $(basename "$PWD") (owner '${OWNER_GUARD_OWNER:-unknown}' not in MEMBERS)"
+        return
+    fi
+    if owner_guard_is_archived "$(pwd)"; then
+        print_info "Skipping $(basename "$PWD") (GitHub repository is archived)"
         return
     fi
 
@@ -1714,36 +1693,18 @@ run_batch_update() {
 
         # --- Owner guard: skip repos not owned by MEMBERS, and skip dev-control itself ---
         local remote_owner=""
-        local remote_url
-        remote_url=$(git config --get remote.origin.url 2>/dev/null || echo "")
-        if [[ "$remote_url" =~ github\.com[:/]([^/]+)/([^/.]+) ]]; then
-            remote_owner="${BASH_REMATCH[1]}"
-            local remote_slug="${BASH_REMATCH[2]}"
-            # Skip dev-control itself — it is the template source, not a target
-            if [[ "$remote_slug" == "dev-control" ]]; then
-                print_info "Skipping $d (dev-control is the template source)"
-                popd >/dev/null || true
-                ((skipped++)) || true
-                continue
-            fi
+        owner_guard_resolve_repo "$(pwd)" && remote_owner="$OWNER_GUARD_OWNER"
+        if [[ "$OWNER_GUARD_REPO" == "dev-control" ]]; then
+            print_info "Skipping $d (dev-control is the template source)"
+            popd >/dev/null || true
+            ((skipped++)) || true
+            continue
         fi
-        if [[ -n "$members_list" && -n "$remote_owner" ]]; then
-            local is_member=false
-            IFS=',' read -ra _members <<<"$members_list"
-            for m in "${_members[@]}"; do
-                m="${m#"${m%%[! ]*}"}"
-                m="${m%"${m##*[! ]}"}"
-                if [[ "$m" == "$remote_owner" ]]; then
-                    is_member=true
-                    break
-                fi
-            done
-            if [[ "$is_member" == "false" ]]; then
-                print_info "Skipping $d (owner '$remote_owner' not in MEMBERS)"
-                popd >/dev/null || true
-                ((skipped++)) || true
-                continue
-            fi
+        if [[ -n "$remote_owner" ]] && ! owner_guard_is_member "$(pwd)"; then
+            print_info "Skipping $d (owner '$remote_owner' not in MEMBERS)"
+            popd >/dev/null || true
+            ((skipped++)) || true
+            continue
         fi
 
         # Reset variables for this repo iteration (prevent carryover)
@@ -2035,51 +1996,21 @@ run_batch_init() {
         # --- Owner guard: skip repos not owned by shared owner or MEMBERS ---
         # Run BEFORE stashing to avoid touching repos we won't process
         local remote_owner=""
-        local remote_url
-        remote_url=$(git config --get remote.origin.url 2>/dev/null || echo "")
-        if [[ "$remote_url" =~ github\.com[:/]([^/]+)/([^/.]+) ]]; then
-            remote_owner="${BASH_REMATCH[1]}"
-            local remote_slug="${BASH_REMATCH[2]}"
-            # Skip dev-control itself — it is the template source, not a target
-            if [[ "$remote_slug" == "dev-control" ]]; then
-                print_info "Skipping $d (dev-control is the template source)"
-                popd >/dev/null || true
-                continue
-            fi
+        owner_guard_resolve_repo "$(pwd)" && remote_owner="$OWNER_GUARD_OWNER"
+        if [[ "$OWNER_GUARD_REPO" == "dev-control" ]]; then
+            print_info "Skipping $d (dev-control is the template source)"
+            popd >/dev/null || true
+            continue
         fi
-        if [[ -n "$remote_owner" ]]; then
-            if [[ "$REUSE_OWNER" == "true" && -n "$REPO_OWNER" ]]; then
-                # Explicit shared owner selected — strict match only
-                if [[ "$remote_owner" != "$REPO_OWNER" ]]; then
-                    print_info "Skipping $d (owner '$remote_owner' differs from '$REPO_OWNER')"
-                    popd >/dev/null || true
-                    continue
-                fi
-            else
-                # No shared owner — fall back to MEMBERS list
-                local members_list=""
-                local global_vars_file="$DEV_CONTROL_DIR/config/profiles/repoVars.env"
-                if [[ -f "$global_vars_file" ]]; then
-                    members_list=$(grep -E '^MEMBERS=' "$global_vars_file" | head -1 | sed 's/^MEMBERS=//' | tr -d '"' || true)
-                fi
-                if [[ -n "$members_list" ]]; then
-                    local is_member=false
-                    IFS=',' read -ra _members <<<"$members_list"
-                    for m in "${_members[@]}"; do
-                        m="${m#"${m%%[! ]*}"}"
-                        m="${m%"${m##*[! ]}"}"
-                        if [[ "$m" == "$remote_owner" ]]; then
-                            is_member=true
-                            break
-                        fi
-                    done
-                    if [[ "$is_member" == "false" ]]; then
-                        print_info "Skipping $d (owner '$remote_owner' not in MEMBERS)"
-                        popd >/dev/null || true
-                        continue
-                    fi
-                fi
-            fi
+        if [[ -n "$remote_owner" && "$REUSE_OWNER" == "true" && -n "$REPO_OWNER" && "$remote_owner" != "$REPO_OWNER" ]]; then
+            print_info "Skipping $d (owner '$remote_owner' differs from '$REPO_OWNER')"
+            popd >/dev/null || true
+            continue
+        fi
+        if [[ -n "$remote_owner" ]] && ! owner_guard_is_member "$(pwd)"; then
+            print_info "Skipping $d (owner '$remote_owner' not in MEMBERS)"
+            popd >/dev/null || true
+            continue
         fi
 
         # --- Batch lifecycle: stash any local changes and pull latest ---
@@ -2335,21 +2266,10 @@ main() {
                     continue
                 fi
                 _seen_dirs="${_seen_dirs}"$'\n'"$_resolved_dir"
-                resolve_remote_repo_identity
-                if [[ -d ".git" ]] && ! repo_owner_is_member; then
-                    print_info "Skipping $(basename "$PWD") (owner '$ORG_NAME' not in MEMBERS)"
-                    popd >/dev/null || true
-                    continue
-                fi
                 ensure_repo_labels
                 popd >/dev/null || true
             done
         else
-            if [[ -d ".git" ]] && ! repo_owner_is_member; then
-                print_info "Skipping $(basename "$PWD") (owner '$ORG_NAME' not in MEMBERS)"
-                exit 0
-            fi
-            resolve_remote_repo_identity
             ensure_repo_labels
         fi
         exit 0

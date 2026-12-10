@@ -394,6 +394,59 @@ EOF
     assert_success
 }
 
+@test "ensure_repo_labels skips local-only repositories" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        mkdir -p '$WORK_DIR/bin'
+        cat > '$WORK_DIR/bin/gh' <<'EOF'
+#!/usr/bin/env bash
+printf 'gh-call\n' >> '$WORK_DIR/gh.calls'
+EOF
+        chmod +x '$WORK_DIR/bin/gh'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        MEMBERS='XAOSTECH, xaoscience'
+        export PATH='$WORK_DIR/bin:'\"$PATH\"
+        ensure_repo_labels
+        [[ ! -f '$WORK_DIR/gh.calls' ]]
+    "
+    assert_success
+}
+
+@test "ensure_repo_labels skips archived member repositories" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git remote add origin https://github.com/XAOSTECH/archived.git
+        mkdir -p '$WORK_DIR/bin'
+        cat > '$WORK_DIR/bin/gh' <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' \"$*\" >> '$WORK_DIR/gh.calls'
+if [[ \"\$1\" == 'repo' && \"\$2\" == 'view' ]]; then
+    printf 'true\n'
+fi
+EOF
+        chmod +x '$WORK_DIR/bin/gh'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        MEMBERS='XAOSTECH, xaoscience'
+        export PATH='$WORK_DIR/bin:'\"$PATH\"
+        ensure_repo_labels
+        [[ -f '$WORK_DIR/gh.calls' ]]
+        ! grep -q '^label list' '$WORK_DIR/gh.calls'
+    "
+    assert_success
+}
+
 @test "only-tags discovery prunes excluded directories" {
     run bash -c "
         set -e
