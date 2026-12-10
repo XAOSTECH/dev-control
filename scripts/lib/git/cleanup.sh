@@ -201,8 +201,8 @@ cleanup_tmp_backup_refs() {
     remote_tag_count=$(count_lines "$remote_tags")
     remote_branch_count=$(count_lines "$remote_branches")
 
-    if [[ $local_tag_count -eq 0 && $local_branch_count -eq 0 &&
-        $remote_tag_count -eq 0 && $remote_branch_count -eq 0 ]]; then
+    if [[ $local_tag_count -eq 0 && $local_branch_count -eq 0
+        && $remote_tag_count -eq 0 && $remote_branch_count -eq 0 ]]; then
         print_success "No temporary or backup references found"
         return 0
     fi

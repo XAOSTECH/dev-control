@@ -164,10 +164,10 @@ recreate_history_with_dates() {
     GIT_AUTHOR_DATE="$head_new_date" \
         GIT_COMMITTER_DATE="$head_new_date" \
         git commit --amend --no-edit || {
-        print_error "Failed to amend HEAD for date restoration"
-        rm -f "$dummy_file"
-        return 1
-    }
+            print_error "Failed to amend HEAD for date restoration"
+            rm -f "$dummy_file"
+            return 1
+        }
 
     print_info "Step 3/3: Removing dummy file and finalising amend"
     rm -f "$dummy_file"
