@@ -105,6 +105,21 @@ jobs:
                 "- **File**: `\(.file)` (line \(.line), col \(.column))\n" +
                 "- **Severity**: \(.level)\n" +
                 "- **Wiki**: https://www.shellcheck.net/wiki/\(.code)\n"' /tmp/lint/results.json 2>/dev/null || echo "No issues parsed"
+
+              if jq -e '.[] | select(.code == 2144)' /tmp/lint/results.json >/dev/null 2>&1; then
+                echo ""
+                echo "## SC2144 glob-existence remediation"
+                echo ""
+                echo "Replace `-f` or `-e` tests with an expanded glob against \`compgen -G\`, or use an array plus \`nullglob\`:"
+                echo ""
+                echo '```bash'
+                echo 'if compgen -G "$pattern" >/dev/null; then'
+                echo '  echo "match found"'
+                echo 'fi'
+                echo '```'
+                echo ""
+                echo "The remediation PR job applies this only to a direct `if [[ -f/-e GLOB ]]; then` test and skips ambiguous expressions."
+              fi
             fi
           } > /tmp/lint/suggestions.md
           
@@ -141,11 +156,14 @@ jobs:
             const reviewComments = [];
             Object.entries(issuesByFile).forEach(([file, issues]) => {
               issues.forEach(issue => {
+                const sc2144Guidance = issue.code === 2144
+                  ? '\n\n**Suggested fix:** test the glob with `compgen -G "$pattern" >/dev/null`, or collect matches with `nullglob` and check the array length.'
+                  : '';
                 reviewComments.push({
                   path: file,
                   line: issue.line,
                   side: 'RIGHT',
-                  body: `**[SC${issue.code}]** ${issue.message}\n\n[📖 Read more](https://www.shellcheck.net/wiki/${issue.code})`
+                  body: `**[SC${issue.code}]** ${issue.message}\n\n[📖 Read more](https://www.shellcheck.net/wiki/${issue.code})${sc2144Guidance}`
                 });
               });
             });
@@ -166,7 +184,7 @@ jobs:
   create-fix-pr:
     name: Create Auto-Fix PR
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'master' || github.ref_name == 'develop') }}
     
     steps:
       - name: Checkout code
@@ -183,8 +201,8 @@ jobs:
         id: app_token
         uses: actions/create-github-app-token@v3
         with:
-          client-id: ${{ secrets['{{SECURITY_CLIENT_ID_SECRET}}'] }}
-          private-key: ${{ secrets['{{SECURITY_PRIVATE_KEY_SECRET}}'] }}
+          client-id: ${{ secrets['{{BOT_CLIENT_ID_SECRET}}'] }}
+          private-key: ${{ secrets['{{BOT_PRIVATE_KEY_SECRET}}'] }}
 
       - name: Setup bot identity for signing
         id: identity
@@ -205,6 +223,50 @@ jobs:
           ERRORS=$(jq '[.[] | select(.level=="error")] | length' /tmp/lint/results.json 2>/dev/null || echo "0")
           echo "errors=$ERRORS" >> $GITHUB_OUTPUT
           [[ "$ERRORS" -gt 0 ]] && echo "has_fixes=true" >> $GITHUB_OUTPUT || echo "has_fixes=false" >> $GITHUB_OUTPUT
+
+      - name: Apply safe SC2144 fixes
+        if: steps.check.outputs.has_fixes == 'true'
+        run: |
+          set -euo pipefail
+          APPLIED=0
+
+          while IFS=$'\t' read -r FILE LINE; do
+            [[ -n "$FILE" && "$LINE" =~ ^[0-9]+$ && -f "$FILE" ]] || continue
+
+            ORIGINAL=$(sed -n "${LINE}p" "$FILE")
+            TRIMMED="${ORIGINAL#"${ORIGINAL%%[![:space:]]*}"}"
+            case "$TRIMMED" in
+              "if [["*) ;;
+              *) continue ;;
+            esac
+            [[ "$TRIMMED" == *" ]]; then" ]] || continue
+
+            BODY="${TRIMMED#if [[ }"
+            case "$BODY" in
+              -f\ *| -e\ *| -d\ *) ;;
+              *) continue ;;
+            esac
+
+            case "$BODY" in
+              -f\ *) GLOB="${BODY#-f }" ;;
+              -e\ *) GLOB="${BODY#-e }" ;;
+              -d\ *) GLOB="${BODY#-d }" ;;
+            esac
+            GLOB="${GLOB% ]]; then}"
+            GLOB="${GLOB//\"/}"
+            [[ -z "$GLOB" ]] && continue
+
+            case "$GLOB" in
+              *'$('*|*'`'*|*';'*|*'|'*|*'&'*|*'>'*|*'<'*) continue ;;
+            esac
+
+            INDENT="${ORIGINAL%%[![:space:]]*}"
+            sed -i "${LINE}c\\${INDENT}if compgen -G \"${GLOB}\" >/dev/null; then" "$FILE"
+            echo "Applied SC2144 fix: ${FILE}:${LINE}"
+            APPLIED=$((APPLIED + 1))
+          done < <(jq -r '.[] | select(.code == 2144) | [.file,.line] | @tsv' /tmp/lint/results.json)
+
+          echo "Applied ${APPLIED} SC2144 remediation(s)"
 
       - name: Apply style fixes with shfmt
         if: steps.check.outputs.has_fixes == 'true'
@@ -238,31 +300,31 @@ jobs:
           fi
           
           # Create feature branch
-          BRANCH="fix/bash-linting-$(date +%s)"
+          BRANCH="fix/bash-linting-$(date -u +%Y%m%d-%H%M%S)"
           git checkout -b "$BRANCH"
           
           # Commit fixes with GPG signature
           git add -A
-          git commit -S -m "fix: apply bash linting auto-fixes\n\n- ShellCheck findings addressed via shellcheck analysis\n- Code style standardised with shfmt\n- Auto-generated by bash-lint-advanced workflow"
+          git commit -S -m "fix(scripts): apply safe Bash linting fixes"
           
           # Push with security app token
           git push origin "$BRANCH" --force-with-lease
           
           # Create PR using security app token
+          gh label create automated --description "Automated maintenance update" --color "3BEF67" 2>/dev/null || true
+          gh label create bash-linting --description "ShellCheck remediation" --color "D29922" 2>/dev/null || true
           PR_URL=$(gh pr create \
             --repo "$GITHUB_REPOSITORY" \
-            --base main \
+            --base "${{ github.ref_name }}" \
             --head "$BRANCH" \
-            --title "🔧 Bash Linting Auto-Fixes" \
-            --body "Automated fixes from bash linting analysis.\n\n## Changes\n- ShellCheck findings addressed\n- Code style standardised with shfmt\n\nAuto-generated by bash-lint-advanced workflow. Please review before merging." \
-            --label "automated")
+            --title "fix: apply safe Bash linting fixes" \
+            --body "Automated remediation from the Bash lint workflow.\n\n## Changes\n- Apply direct SC2144 fixes where the expression is unambiguous\n- Apply ShellCheck and shfmt style changes\n\nAuto-generated by bash-lint-advanced workflow. Please review before merging." \
+            --label "automated,bash-linting")
           PR_NUMBER=${PR_URL##*/}
           git commit --amend --no-edit \
             --trailer "PR: #$PR_NUMBER" \
             --trailer "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git push origin "$BRANCH" --force-with-lease
-            --label "bash-linting" \
-            || echo "PR may already exist for this branch"
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
 

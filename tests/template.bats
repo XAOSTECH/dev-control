@@ -235,3 +235,18 @@ teardown() {
         "$DC_DIR/workflows-templates/bash-lint-advanced.yml"
     assert_failure
 }
+
+@test "advanced Bash lint remediation includes safe SC2144 fixes" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/bash-lint-advanced.yml" \
+        "$DC_DIR/workflows-templates/bash-lint-advanced.yml"; do
+        run grep -F 'Apply safe SC2144 fixes' "$workflow"
+        assert_success
+        run grep -F 'compgen -G' "$workflow"
+        assert_success
+        run grep -F 'SC2144 glob-existence remediation' "$workflow"
+        assert_success
+        run grep -F -- '--label "automated,bash-linting"' "$workflow"
+        assert_success
+    done
+}
