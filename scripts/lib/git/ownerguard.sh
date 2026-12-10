@@ -158,8 +158,8 @@ owner_guard_discover_git_dirs() {
     fi
     find "$root" -mindepth 1 -type d \
         \( -name node_modules -o -name vendor -o -name .venv -o -name venv -o -name target -o -name dist -o -name coverage -o -name .cache -o -name .tmp -o -name .temp -o -name tmp -o -name temp -o -name .archive -o -name .bak -o -name build -o -name _deps -o -name .git \) -prune \
-        -o -exec test -e '{}/.git' ';' -print |
-        while IFS= read -r repo_dir; do
+        -o -exec test -e '{}/.git' ';' -print \
+        | while IFS= read -r repo_dir; do
             owner_guard_is_pruned_dir "$repo_dir" "$@" || printf '%s\n' "$repo_dir"
         done
 }
