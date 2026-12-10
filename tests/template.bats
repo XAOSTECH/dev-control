@@ -215,3 +215,14 @@ teardown() {
     run grep 'init.yml.*remote-init.yml\|remote-init.yml.*init.yml' "$DC_DIR/scripts/template-loading.sh"
     assert_success
 }
+
+@test "validate-pr template excludes Cloudflare build checks from automerge gating" {
+    run grep -F "const nonBlockingAppSlugs = new Set(['cloudflare-workers-and-pages']);" "$DC_DIR/workflows-templates/validate-pr.yml"
+    assert_success
+    run grep -F "const nonBlockingAppOwners = new Set(['cloudflare']);" "$DC_DIR/workflows-templates/validate-pr.yml"
+    assert_success
+    run grep -F 'const appMatches = nonBlockingAppSlugs.has(appSlug) && nonBlockingAppOwners.has(appOwner);' "$DC_DIR/workflows-templates/validate-pr.yml"
+    assert_success
+    run grep -F 'const suiteMatches = nonBlockingAppSlugs.has(suiteSlug) && nonBlockingAppOwners.has(suiteOwner);' "$DC_DIR/workflows-templates/validate-pr.yml"
+    assert_success
+}
