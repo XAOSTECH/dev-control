@@ -1,4 +1,4 @@
-name: Bash Linting with Auto-Fix Suggestions
+name: Bash Linting with ShellCheck
 
 on:
   push:

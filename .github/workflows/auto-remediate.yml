@@ -11,7 +11,7 @@ name: Auto-Remediate
 
 on:
   workflow_run:
-    workflows: ["CodeQL", "Bash Linting with Auto-Fix Suggestions"]
+    workflows: ["CodeQL", "Bash Linting with ShellCheck"]
     types: [completed]
     branches: [main, master]
   schedule:
@@ -59,7 +59,7 @@ jobs:
           fi
           SHA="${{ github.event.workflow_run.head_sha }}"
           THIS="${{ github.event.workflow.name }}"
-          if [[ "$THIS" == "Bash Linting with Auto-Fix Suggestions" ]]; then
+          if [[ "$THIS" == "Bash Linting with ShellCheck" ]]; then
             echo "proceed=true" >> "$GITHUB_OUTPUT"
             echo "Bash-Lint completed successfully on $SHA"
             exit 0
@@ -69,7 +69,7 @@ jobs:
             echo "Unexpected workflow trigger: $THIS"
             exit 0
           fi
-          PEER="Bash Linting with Auto-Fix Suggestions"
+          PEER="Bash Linting with ShellCheck"
           DONE=$(gh run list \
             --workflow "$PEER" --status success --limit 10 \
             --json headSha \
@@ -121,6 +121,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y shellcheck jq curl
           set -euo pipefail
+          # Ubuntu apt repositories do not provide shfmt, so install the official release and verify it.
           case "$(uname -m)" in
             x86_64) SHFMT_ARCH=amd64 ;;
             aarch64) SHFMT_ARCH=arm64 ;;
@@ -176,54 +177,6 @@ jobs:
           echo "total=$TOTAL" >> "$GITHUB_OUTPUT"
           echo "patched=$PATCHED" >> "$GITHUB_OUTPUT"
           echo "ShellCheck: $TOTAL issues, $PATCHED files patched"
-
-      - name: Apply safe SC2144 fixes
-        id: sc2144
-        run: |
-          set -euo pipefail
-          APPLIED=0
-
-          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
-            -exec shellcheck --shell=bash -f json {} + > /tmp/sc2144.json 2>/dev/null || true
-          jq -e 'type == "array"' /tmp/sc2144.json >/dev/null 2>&1 || printf '[]\n' > /tmp/sc2144.json
-
-          while IFS=$'\t' read -r FILE LINE; do
-            [[ -n "$FILE" && "$LINE" =~ ^[0-9]+$ && -f "$FILE" ]] || continue
-
-            ORIGINAL=$(sed -n "${LINE}p" "$FILE")
-            TRIMMED="${ORIGINAL#"${ORIGINAL%%[![:space:]]*}"}"
-            case "$TRIMMED" in
-              "if [["*) ;;
-              *) continue ;;
-            esac
-            [[ "$TRIMMED" == *" ]]; then" ]] || continue
-
-            BODY="${TRIMMED#if [[ }"
-            case "$BODY" in
-              -f\ *| -e\ *| -d\ *) ;;
-              *) continue ;;
-            esac
-
-            case "$BODY" in
-              -f\ *) GLOB="${BODY#-f }" ;;
-              -e\ *) GLOB="${BODY#-e }" ;;
-              -d\ *) GLOB="${BODY#-d }" ;;
-            esac
-            GLOB="${GLOB% ]]; then}"
-            GLOB="${GLOB//\"/}"
-            [[ -z "$GLOB" ]] && continue
-
-            case "$GLOB" in
-              *'$('*|*'`'*|*';'*|*'|'*|*'&'*|*'>'*|*'<'*) continue ;;
-            esac
-
-            INDENT="${ORIGINAL%%[![:space:]]*}"
-            sed -i "${LINE}c\\${INDENT}if compgen -G \"${GLOB}\" >/dev/null; then" "$FILE"
-            APPLIED=$((APPLIED + 1))
-          done < <(jq -r '.[] | select(.code == 2144) | [.file,.line] | @tsv' /tmp/sc2144.json)
-
-          echo "applied=$APPLIED" >> "$GITHUB_OUTPUT"
-          echo "SC2144: $APPLIED direct fixes applied"
 
       - name: Apply shfmt style fixes
         id: shfmt
@@ -299,9 +252,6 @@ jobs:
           echo "alert_list<<EOF" >> "$GITHUB_OUTPUT"
           echo "$ALERT_LIST" >> "$GITHUB_OUTPUT"
           echo "EOF" >> "$GITHUB_OUTPUT"
-          echo "hints<<EOF" >> "$GITHUB_OUTPUT"
-          echo "No external model was used; fixes were limited to deterministic patches and rules." >> "$GITHUB_OUTPUT"
-          echo "EOF" >> "$GITHUB_OUTPUT"
 
       - name: Check for changes
         id: changes
@@ -335,10 +285,9 @@ jobs:
             git push origin --delete "$BRANCH" 2>/dev/null || true
             exit 0
           fi
-          printf 'Automated fixes applied\n\nShellCheck patches: %s file(s) (%s issues)\nSC2144 fixes: %s\nshfmt style: %s file(s)\nCodeQL patterns: %s\nOpen alerts: %s\n\n%s\n\nhttps://github.com/%s/security/code-scanning\n' \
+          printf 'Automated fixes applied\n\nShellCheck patches: %s file(s) (%s issues)\nshfmt style: %s file(s)\nCodeQL patterns: %s\nOpen alerts: %s\n\n%s\n\nhttps://github.com/%s/security/code-scanning\n' \
             "${{ steps.shellcheck.outputs.patched }}" \
             "${{ steps.shellcheck.outputs.total }}" \
-            "${{ steps.sc2144.outputs.applied }}" \
             "${{ steps.shfmt.outputs.formatted }}" \
             "${{ steps.codeql_fixes.outputs.fixed }}" \
             "${{ steps.alerts.outputs.count }}" \

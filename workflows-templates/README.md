@@ -10,7 +10,7 @@ This README is for maintainers editing templates in this repo. It is not copied 
 - `remote-init.yml`: example caller for the reusable central loader workflow.
 - `bash-lint.yml`: baseline bash linting for push/PR/manual runs.
 - `bash-lint-advanced.yml`: ShellCheck analysis, annotations and suggestions. Deterministic repairs are delegated to `auto-remediate.yml`.
-- `auto-remediate.yml`: deterministic ShellCheck diff-patches, SC2144 and shfmt fixes, plus hardcoded CodeQL pattern fixes.
+- `auto-remediate.yml`: deterministic ShellCheck diff-patches and shfmt fixes, plus hardcoded CodeQL pattern fixes.
 - `codeql.yml`: advanced code scanning on PR/schedule/manual.
 - `validate-pr.yml`: unprivileged PR validation gate used by automerge.
 - `automerge.yml`: privileged merge workflow triggered after successful `Validate PR for Automerge`.

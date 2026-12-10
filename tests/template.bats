@@ -274,8 +274,6 @@ teardown() {
         "$DC_DIR/workflows-templates/auto-remediate.yml"; do
         run grep -F 'shellcheck -f diff' "$workflow"
         assert_success
-        run grep -F 'Apply safe SC2144 fixes' "$workflow"
-        assert_success
         run grep -F 'Apply shfmt style fixes' "$workflow"
         assert_success
         run grep -F 'inference.ai.azure.com' "$workflow"
@@ -287,7 +285,7 @@ teardown() {
     done
 }
 
-@test "Bash lint workflows install shfmt from the latest official release" {
+@test "auto-remediate installs shfmt from the latest official release" {
     for workflow in \
         "$DC_DIR/.github/workflows/auto-remediate.yml" \
         "$DC_DIR/workflows-templates/auto-remediate.yml"; do
@@ -299,6 +297,8 @@ teardown() {
         assert_success
         run grep -F 'sudo apt-get install -y shellcheck shfmt jq' "$workflow"
         assert_failure
+        run grep -F 'Ubuntu apt repositories do not provide shfmt' "$workflow"
+        assert_success
     done
 }
 

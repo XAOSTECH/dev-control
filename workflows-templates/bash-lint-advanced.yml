@@ -1,7 +1,7 @@
 # Template created by https://github.com/XAOSTECH/dev-control
 # See templates folder documentation for details.
 
-name: Bash Linting with Auto-Fix Suggestions
+name: Bash Linting with ShellCheck
 
 on:
   push:
