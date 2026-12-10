@@ -454,8 +454,10 @@ get_repo_info() {
         local cached_licence
         cached_licence=$(git config --local dc-init.licence-type 2>/dev/null || echo "")
         if [[ -n "$cached_licence" ]]; then
-            LICENCE_TYPE="$cached_licence"
-            print_info "Loaded licence from git config: $LICENCE_TYPE"
+            case "${cached_licence,,}" in
+                unknown|none|null|n/a|"") ;;
+                *) LICENCE_TYPE="$cached_licence"; print_info "Loaded licence from git config: $LICENCE_TYPE" ;;
+            esac
         fi
 
         local cached_org
@@ -610,6 +612,8 @@ get_repo_info() {
     if [[ -z "$LICENCE_TYPE" ]]; then
         detect_license_from_file
     fi
+
+    readme_resolve_licence_type
 
     PROJECT_NAME="${REPO_SLUG}"
 }
@@ -888,6 +892,10 @@ process_template() {
 
     mkdir -p "$(dirname "$dest")"
 
+    readme_resolve_licence_type
+    LICENSE_TYPE_BADGE="${LICENCE_TYPE:-}"
+    LICENSE_TYPE_BADGE="${LICENSE_TYPE_BADGE//-/--}"
+
     # Copy and replace placeholders
     sed -e "s|{{PROJECT_NAME}}|$PROJECT_NAME|g" \
         -e "s|{{REPO_SLUG}}|$REPO_SLUG|g" \
@@ -913,7 +921,7 @@ process_template() {
         -e "s|{{SECURITY_APP_ID_SECRET}}|${SECURITY_APP_ID_SECRET:-}|g" \
         -e "s|{{SECURITY_CLIENT_ID_SECRET}}|${SECURITY_CLIENT_ID_SECRET:-${SECURITY_APP_ID_SECRET}}|g" \
         -e "s|{{SECURITY_PRIVATE_KEY_SECRET}}|${SECURITY_PRIVATE_KEY_SECRET:-}|g" \
-        -e "s|{{LICENCE_TYPE_BADGE}}|${LICENCE_TYPE//-/--}|g" \
+        -e "s|{{LICENCE_TYPE_BADGE}}|$LICENSE_TYPE_BADGE|g" \
         "$src" >"$dest"
 
     print_success "Created: $dest"
@@ -1373,6 +1381,7 @@ stage_template_paths() {
     for _p in .github/workflows .github/actions .github/ISSUE_TEMPLATE docs; do
         [[ -d "$_p" ]] && git add -A "$_p" 2>/dev/null || true
     done
+    [[ -f README.md ]] && git add README.md 2>/dev/null || true
     for _p in .github/dependabot.yml .github/PULL_REQUEST_TEMPLATE.md LICENSE LICENCE LICENSE.md LICENCE.md LICENSE.txt LICENCE.txt; do
         [[ -f "$_p" ]] && git add "$_p" 2>/dev/null || true
     done
@@ -1406,6 +1415,20 @@ reconcile_codeql_default_setup() {
 #   dir_label   – directory name shown in status messages
 dc_init_commit_and_push() {
     local verb="$1" description="$2" dir_label="$3"
+
+    if git diff --cached --quiet 2>/dev/null; then
+        print_info "No staged template changes for $dir_label – nothing to commit"
+        return 0
+    fi
+
+    local unmerged
+    unmerged=$(git diff --name-only --diff-filter=U 2>/dev/null || true)
+    if [[ -n "$unmerged" ]]; then
+        print_warning "Unmerged files block the dc-init commit for $dir_label:"
+        printf '  - %s\n' $unmerged
+        return 1
+    fi
+
     local current_branch
     current_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
 
@@ -1437,6 +1460,29 @@ dc_init_commit_and_push() {
         fi
     fi
     reconcile_codeql_default_setup
+}
+
+restore_dc_init_stash() {
+    local had_stash="$1"
+    local dir_label="$2"
+
+    [[ "$had_stash" == "true" ]] || return 0
+
+    print_info "Restoring stashed changes for $dir_label..."
+    if git stash pop --quiet 2>/dev/null; then
+        return 0
+    fi
+
+    local unmerged
+    unmerged=$(git diff --name-only --diff-filter=U 2>/dev/null || true)
+    if [[ -n "$unmerged" ]]; then
+        print_warning "Stash restoration left merge conflicts in $dir_label:"
+        printf '  - %s\n' $unmerged
+        print_warning "The stash was retained. Resolve the conflicts manually; no destructive checkout or stash drop was performed."
+    else
+        print_warning "Stash restoration failed for $dir_label. The stash was retained; run 'git stash pop' manually."
+    fi
+    return 1
 }
 
 # ============================================================================
@@ -1609,10 +1655,16 @@ run_batch_update() {
         for _p in .github/workflows .github/actions .github/ISSUE_TEMPLATE docs; do
             [[ -d "$_p" ]] && git add -A "$_p" 2>/dev/null || true
         done
+        [[ -f README.md ]] && git add README.md 2>/dev/null || true
         for _p in .github/PULL_REQUEST_TEMPLATE.md LICENSE LICENCE LICENSE.md LICENCE.md LICENSE.txt LICENCE.txt; do
             [[ -f "$_p" ]] && git add "$_p" 2>/dev/null || true
         done
-        if ! git diff --cached --quiet 2>/dev/null; then
+        local _recovery_unmerged
+        _recovery_unmerged=$(git diff --name-only --diff-filter=U 2>/dev/null || true)
+        if [[ -n "$_recovery_unmerged" ]]; then
+            print_warning "Unmerged files block recovery of template changes in $d:"
+            printf '  - %s\n' $_recovery_unmerged
+        elif ! git diff --cached --quiet 2>/dev/null; then
             git commit -m "chore(dc-init): recover interrupted update" --quiet
             print_info "Recovered uncommitted template changes from previous run in $d"
         fi
@@ -1638,7 +1690,7 @@ run_batch_update() {
                     print_warning "Skipping $d (pull failed — use --local to force)"
                     # Restore stash before skipping
                     if [[ "$had_stash" == "true" ]]; then
-                        git stash pop --quiet 2>/dev/null || true
+                        restore_dc_init_stash "true" "$d"
                     fi
                     popd >/dev/null || true
                     ((skipped++)) || true
@@ -1683,15 +1735,7 @@ run_batch_update() {
 
         # --- Restore stash ---
         if [[ "$had_stash" == "true" ]]; then
-            print_info "Restoring stashed changes..."
-            if ! git stash pop --quiet 2>/dev/null; then
-                print_info "Auto-resolving stash conflicts in $d..."
-                # Accept the stashed (local) version for any conflicted files
-                git checkout --theirs -- . 2>/dev/null || true
-                git add -A 2>/dev/null || true
-                git stash drop --quiet 2>/dev/null || true
-                print_success "Stash conflicts auto-resolved in $d"
-            fi
+            restore_dc_init_stash "true" "$d"
         fi
 
         popd >/dev/null || true
@@ -1849,7 +1893,7 @@ run_batch_init() {
             # If --yes was passed, prefill sensible defaults for the batch
             if [[ "$ASSUME_YES" == "true" ]]; then
                 BATCH_SELECTED_CHOICES="A"
-                BATCH_LICENCE_TYPE="${LICENCE_TYPE:-GPL-3.0}"
+                BATCH_LICENCE_TYPE="${LICENCE_TYPE:-}"
                 BATCH_STABILITY="${STABILITY:-stable}"
                 BATCH_STABILITY_COLOR="${STABILITY_COLOR:-green}"
                 print_info "Batch will run non-interactively with defaults"
@@ -1976,7 +2020,7 @@ run_batch_init() {
         if [[ "$ASSUME_YES" == "true" || "$DEFAULTS_ONLY" == "true" ]]; then
             SHORT_DESCRIPTION="${SHORT_DESCRIPTION:-A project by $ORG_NAME}"
             LONG_DESCRIPTION="${LONG_DESCRIPTION:-$SHORT_DESCRIPTION}"
-            LICENCE_TYPE="${LICENCE_TYPE:-GPL-3.0}"
+            LICENCE_TYPE="${LICENCE_TYPE:-}"
             STABILITY="${STABILITY:-experimental}"
             STABILITY_COLOR="${STABILITY_COLOR:-orange}"
             CURRENT_YEAR=$(date +%Y)
@@ -2019,22 +2063,15 @@ run_batch_init() {
         save_project_metadata
 
         # --- Batch lifecycle: commit, push, and restore stash ---
-        if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
+        stage_template_paths
+        if ! git diff --cached --quiet 2>/dev/null; then
             local choice_desc
             choice_desc=$(describe_template_choices "${SELECTED_TEMPLATE_CHOICES}")
-            git add -A
             dc_init_commit_and_push "load" "$choice_desc" "$d"
         fi
 
         if [[ "$had_stash" == "true" ]]; then
-            print_info "Restoring stashed changes in $d..."
-            if ! git stash pop --quiet 2>/dev/null; then
-                print_info "Auto-resolving stash conflicts in $d..."
-                git checkout --theirs -- . 2>/dev/null || true
-                git add -A 2>/dev/null || true
-                git stash drop --quiet 2>/dev/null || true
-                print_success "Stash conflicts auto-resolved in $d"
-            fi
+            restore_dc_init_stash "true" "$d"
         fi
 
         # Show summary and auto-queue creation for batch mode (no per-repo prompts)
@@ -2084,7 +2121,14 @@ save_project_metadata() {
         git config --local dc-init.repo-url "$REPO_URL" 2>/dev/null || true
         git config --local dc-init.description "$SHORT_DESCRIPTION" 2>/dev/null || true
         git config --local dc-init.long-description "$LONG_DESCRIPTION" 2>/dev/null || true
-        git config --local dc-init.licence-type "$LICENCE_TYPE" 2>/dev/null || true
+        case "${LICENCE_TYPE:-}" in
+            ""|unknown|UNKNOWN|None|NONE|null|NULL|n/a|N/A)
+                git config --local --unset-all dc-init.licence-type 2>/dev/null || true
+                ;;
+            *)
+                git config --local dc-init.licence-type "$LICENCE_TYPE" 2>/dev/null || true
+                ;;
+        esac
         git config --local dc-init.stability "$STABILITY" 2>/dev/null || true
         git config --local dc-init.stability-colour "$STABILITY_COLOR" 2>/dev/null || true
         [[ -n "$WEBSITE_URL" ]] && git config --local dc-init.website-url "$WEBSITE_URL" 2>/dev/null || true
@@ -2241,7 +2285,7 @@ main() {
             PROJECT_NAME="${PROJECT_NAME:-$(basename "$(pwd)")}"
             SHORT_DESCRIPTION="${SHORT_DESCRIPTION:-A project by $ORG_NAME}"
             LONG_DESCRIPTION="${LONG_DESCRIPTION:-$SHORT_DESCRIPTION}"
-            LICENCE_TYPE="${LICENCE_TYPE:-GPL-3.0}"
+            LICENCE_TYPE="${LICENCE_TYPE:-}"
             STABILITY="${STABILITY:-experimental}"
             STABILITY_COLOR="${STABILITY_COLOR:-orange}"
             CURRENT_YEAR=$(date +%Y)
@@ -2311,7 +2355,7 @@ main() {
         fi
         SHORT_DESCRIPTION="${SHORT_DESCRIPTION:-A project by $ORG_NAME}"
         LONG_DESCRIPTION="${LONG_DESCRIPTION:-$SHORT_DESCRIPTION}"
-        LICENCE_TYPE="${LICENCE_TYPE:-GPL-3.0}"
+        LICENCE_TYPE="${LICENCE_TYPE:-}"
         STABILITY="${STABILITY:-experimental}"
         STABILITY_COLOR="${STABILITY_COLOR:-orange}"
         CURRENT_YEAR=$(date +%Y)
@@ -2351,8 +2395,7 @@ main() {
         fi
 
         if [[ "$_stashed" == "true" ]]; then
-            print_info "Restoring stashed changes..."
-            git stash pop --quiet 2>/dev/null || print_warning "Stash pop failed — run 'git stash pop' manually"
+            restore_dc_init_stash "true" "$(basename "$PWD")"
         fi
     fi
 

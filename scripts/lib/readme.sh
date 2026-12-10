@@ -60,8 +60,10 @@ readme_apply() {
     fi
     mkdir -p "$(dirname "$dest")"
 
+    readme_resolve_licence_type
+
     # Derive the licence badge token so {{LICENSE_TYPE_BADGE}} resolves to a static shields badge (a literal '-' must be doubled, e.g. GPL-3.0 -> GPL--3.0).
-    LICENSE_TYPE_BADGE="${LICENCE_TYPE:-${LICENSE_TYPE:-unknown}}"
+    LICENSE_TYPE_BADGE="${LICENCE_TYPE:-${LICENSE_TYPE:-}}"
     LICENSE_TYPE_BADGE="${LICENSE_TYPE_BADGE//-/--}"
 
     local sed_args=() token value esc
@@ -95,14 +97,133 @@ readme_install_docs() {
     done
 }
 
+# Resolve the repository licence before badge generation. Prefer explicit metadata,
+# then local licence/cache/GitHub detection. Never emit "unknown" when an existing
+# README badge already identifies a licence.
+readme_resolve_licence_type() {
+    local candidate="${LICENCE_TYPE:-${LICENSE_TYPE:-}}"
+    candidate="${candidate//[[:space:]]/}"
+    candidate="${candidate,,}"
+
+    if [[ -n "$candidate" && "$candidate" != "unknown" && "$candidate" != "none" && "$candidate" != "null" && "$candidate" != "n/a" ]]; then
+        case "$candidate" in
+            gpl3|gplv3|gpl-3|gpl-3.0|gpl-3.0-only) candidate="GPL-3.0" ;;
+            gpl2|gplv2|gpl-2|gpl-2.0|gpl-2.0-only) candidate="GPL-2.0" ;;
+            apache2|apache-2|apache-2.0) candidate="Apache-2.0" ;;
+            mit) candidate="MIT" ;;
+            bsd3|bsd-3|bsd-3-clause) candidate="BSD-3-Clause" ;;
+            bsd2|bsd-2|bsd-2-clause) candidate="BSD-2-Clause" ;;
+            mpl2|mpl-2|mpl-2.0) candidate="MPL-2.0" ;;
+            isc) candidate="ISC" ;;
+        esac
+    else
+        candidate=""
+    fi
+
+    if [[ -z "$candidate" && -d .git ]]; then
+        candidate=$(git config --local dc-init.licence-type 2>/dev/null || true)
+        case "${candidate,,}" in
+            unknown|none|null|n/a|"") candidate="" ;;
+        esac
+    fi
+
+    if [[ -z "$candidate" ]] && declare -F detect_license_from_file >/dev/null 2>&1; then
+        detect_license_from_file
+        candidate="${LICENCE_TYPE:-}"
+    fi
+
+    if [[ -z "$candidate" ]]; then
+        for license_file in LICENSE LICENCE LICENSE.md LICENCE.md LICENSE.txt LICENCE.txt; do
+            [[ -f "$license_file" ]] || continue
+            local head
+            head=$(head -5 "$license_file" 2>/dev/null || true)
+            if [[ "$head" == *"GNU GENERAL PUBLIC LICENSE"* && ( "$head" == *"Version 3"* || "$head" == *"v3"* ) ]]; then
+                candidate="GPL-3.0"
+            elif [[ "$head" == *"GNU GENERAL PUBLIC LICENSE"* && ( "$head" == *"Version 2"* || "$head" == *"v2"* ) ]]; then
+                candidate="GPL-2.0"
+            elif [[ "$head" == *"Apache"* && "$head" == *"Version 2.0"* ]]; then
+                candidate="Apache-2.0"
+            elif [[ "$head" == *"MIT"* ]]; then
+                candidate="MIT"
+            elif [[ "$head" == *"BSD 3-Clause"* ]]; then
+                candidate="BSD-3-Clause"
+            elif [[ "$head" == *"Mozilla Public License"* && "$head" == *"2.0"* ]]; then
+                candidate="MPL-2.0"
+            elif [[ "$head" == *"ISC"* ]]; then
+                candidate="ISC"
+            fi
+            [[ -n "$candidate" ]] && break
+        done
+    fi
+
+    if [[ -z "$candidate" ]] && command -v gh >/dev/null 2>&1 && [[ -n "${ORG_NAME:-}" && -n "${REPO_SLUG:-}" ]]; then
+        local gh_licence
+        gh_licence=$(gh repo view "${ORG_NAME}/${REPO_SLUG}" --json licenseInfo --jq '.licenseInfo.key' 2>/dev/null || true)
+        case "${gh_licence:-}" in
+            gpl-3.0) candidate="GPL-3.0" ;;
+            gpl-2.0) candidate="GPL-2.0" ;;
+            apache-2.0) candidate="Apache-2.0" ;;
+            mit) candidate="MIT" ;;
+            bsd-3-clause) candidate="BSD-3-Clause" ;;
+            bsd-2-clause) candidate="BSD-2-Clause" ;;
+            mpl-2.0) candidate="MPL-2.0" ;;
+            isc) candidate="ISC" ;;
+        esac
+    fi
+
+    if [[ -z "$candidate" ]]; then
+        local readme_file
+        for readme_file in README.md docs/README.md; do
+            [[ -f "$readme_file" ]] || continue
+            if grep -qiE 'badge/(licence|license)-GPL--3\.0|badge/(licence|license)-GPL-3\.0|license-GPL3|licence-GPL3' "$readme_file"; then
+                candidate="GPL-3.0"
+            elif grep -qiE 'badge/(licence|license)-MIT|license-MIT|licence-MIT' "$readme_file"; then
+                candidate="MIT"
+            elif grep -qiE 'badge/(licence|license)-Apache--2\.0|badge/(licence|license)-Apache-2\.0|license-Apache2|licence-Apache2' "$readme_file"; then
+                candidate="Apache-2.0"
+            elif grep -qiE 'badge/(licence|license)-BSD--3-Clause|badge/(licence|license)-BSD-3-Clause|license-BSD3|licence-BSD3' "$readme_file"; then
+                candidate="BSD-3-Clause"
+            fi
+            [[ -n "$candidate" ]] && break
+        done
+    fi
+
+    LICENCE_TYPE="$candidate"
+}
+
 # Replace the first <p align="center">…</p> block after the H1 with the current repo's standard badge row. Removes duplicate badge blocks (old-format or double-inserted).
 readme_insert_badges() {
-    local readme_path="$1"
+    local first_arg="${1:-docs/README.md}"
+
+    readme_resolve_licence_type
+
+    # Patch both supported README locations only when present. Do not create
+    # a docs/README solely for a badge-only update when the repository uses root README.
+    if [[ "${README_BADGES_SINGLE:-false}" != "true" ]]; then
+        local patched=false
+        if [[ -f "README.md" ]]; then
+            README_BADGES_SINGLE=true readme_insert_badges "README.md"
+            patched=true
+        fi
+        if [[ -f "docs/README.md" ]]; then
+            README_BADGES_SINGLE=true readme_insert_badges "docs/README.md"
+            patched=true
+        fi
+        if [[ "$patched" == "false" ]]; then
+            README_BADGES_SINGLE=true readme_insert_badges "$first_arg"
+        fi
+        return
+    fi
+
+    local readme_path="$first_arg"
     local tmp
     tmp=$(mktemp)
 
     # Static known-licence shield; '-' must be doubled for shields.io badge/ endpoint.
-    local _lic_badge="${LICENCE_TYPE:-${LICENSE_TYPE:-unknown}}"
+    local _lic_badge="${LICENCE_TYPE:-${LICENSE_TYPE:-}}"
+    if [[ -z "$_lic_badge" ]]; then
+        _lic_badge=""
+    fi
     _lic_badge="${_lic_badge//-/--}"
 
     local badges

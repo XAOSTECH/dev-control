@@ -197,6 +197,67 @@ teardown() {
     assert_output --partial "GPL--3.0"
 }
 
+@test "README licence resolver detects GPL-3.0 from LICENSE" {
+    run bash -c "
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        source \"$DC_DIR/scripts/lib/readme.sh\"
+        cd '$WORK_DIR'
+        printf 'GNU GENERAL PUBLIC LICENSE\\nVersion 3\\n' > LICENSE
+        LICENCE_TYPE=''
+        LICENSE_TYPE=''
+        readme_resolve_licence_type
+        printf '%s' \"\$LICENCE_TYPE\"
+    "
+    assert_success
+    assert_output --partial "GPL-3.0"
+}
+
+@test "1AX patches existing root and docs READMEs instead of creating unknown licence badge" {
+    run bash -c "
+        set -e
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        source \"$DC_DIR/scripts/lib/readme.sh\"
+        cd '$WORK_DIR'
+        mkdir -p docs
+        for file in README.md docs/README.md; do
+            printf '# Test Project\\n\\n<p align=\"center\">\\n  <a href=\"https://example.com\"><img alt=\"GitHub repo\" src=\"https://example.com/repo.png\"></a>\\n  <a href=\"https://example.com\"><img alt=\"Licence\" src=\"https://img.shields.io/badge/licence-GPL--3.0-green\"></a>\\n</p>\\n' > \"\$file\"
+        done
+        LICENCE_TYPE='GPL-3.0'
+        LICENSE_TYPE=''
+        ORG_NAME='XAOSTECH'
+        REPO_SLUG='Test'
+        REPO_URL='https://github.com/XAOSTECH/Test'
+        readme_insert_badges docs/README.md
+        grep -q 'licence-GPL--3.0' README.md
+        grep -q 'licence-GPL--3.0' docs/README.md
+        ! grep -R -q 'unknown' README.md docs/README.md
+    "
+    assert_success
+}
+
+@test "dc-init commit helper does not amend with no staged changes" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git commit --allow-empty -q -m 'chore(dc-init): initial template commit'
+        before=\$(git rev-parse HEAD)
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        dc_init_commit_and_push 'update' 'docs' 'test-repo'
+        after=\$(git rev-parse HEAD)
+        [[ \"\$before\" == \"\$after\" ]]
+    "
+    assert_success
+}
+
 # ============================================================================
 # install_workflows_templates — skips init.yml and remote-init.yml
 # Tests inspect the template source directory directly rather than running
@@ -317,6 +378,12 @@ teardown() {
         run grep -F 'Make exactly one commit and open exactly one pull request targeting ${BASE_REF}.' "$workflow"
         assert_success
         run grep -F 'fix/copilot-autofix-$NUMBER' "$workflow"
+        assert_success
+        run grep -F 'code-scanning/alerts/$number' "$workflow"
+        assert_success
+        run grep -F 'copilot-swe-agent[bot]' "$workflow"
+        assert_success
+        run grep -F 'Agentic Autofix assignment failed' "$workflow"
         assert_success
     done
 }
