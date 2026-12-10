@@ -369,6 +369,47 @@ teardown() {
     assert_success
 }
 
+@test "ensure_repo_labels skips external owners before GitHub API calls" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git remote add origin https://github.com/sharkdp/pastel.git
+        mkdir -p '$WORK_DIR/bin'
+        cat > '$WORK_DIR/bin/gh' <<'EOF'
+#!/usr/bin/env bash
+printf 'gh-call\n' >> '$WORK_DIR/gh.calls'
+EOF
+        chmod +x '$WORK_DIR/bin/gh'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        MEMBERS='XAOSTECH, xaoscience'
+        export PATH='$WORK_DIR/bin:'\"$PATH\"
+        ensure_repo_labels
+        [[ ! -f '$WORK_DIR/gh.calls' ]]
+    "
+    assert_success
+}
+
+@test "only-tags discovery prunes excluded directories" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        mkdir -p XAOSTECH/design-flows/.git vendor/external/.git node_modules/pkg/.git
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        discover_git_repo_dirs > '$WORK_DIR/discovered.txt'
+        grep -q '^./XAOSTECH/design-flows$' '$WORK_DIR/discovered.txt'
+        ! grep -q 'vendor/external' '$WORK_DIR/discovered.txt'
+        ! grep -q 'node_modules/pkg' '$WORK_DIR/discovered.txt'
+    "
+    assert_success
+}
+
 @test "dc-init commit helper does not amend with no staged changes" {
     run bash -c "
         set -e

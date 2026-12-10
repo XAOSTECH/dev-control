@@ -265,11 +265,21 @@ repo_owner_is_member() {
     return 1
 }
 
+discover_git_repo_dirs() {
+    find . -mindepth 1 -type d \
+        \( -name node_modules -o -name vendor -o -name .bak -o -name .tmp -o -name .temp -o -name .archive -o -name build -o -name _deps -o -name .git \) -prune \
+        -o -exec test -e '{}/.git' ';' -print
+}
+
 # Create all GitHub labels required by dc-init workflow templates if absent.
 # Safe to call repeatedly — existing labels are left untouched.
 ensure_repo_labels() {
     if ! command -v gh &>/dev/null; then
         print_warning "--tags: gh CLI not available, skipping label creation"
+        return
+    fi
+    if [[ -d ".git" ]] && ! repo_owner_is_member; then
+        print_info "Skipping $(basename "$PWD") (owner '${ORG_NAME:-unknown}' not in MEMBERS)"
         return
     fi
     resolve_remote_repo_identity
@@ -2311,11 +2321,9 @@ main() {
         local _label_dirs=("${POSITIONAL_ARGS[@]}")
         if [[ ${#_label_dirs[@]} -gt 0 || "$BATCH_MODE" == "true" ]]; then
             if [[ ${#_label_dirs[@]} -eq 0 ]]; then
-                while IFS= read -r gitdir; do
-                    _label_dirs+=("$(dirname "$gitdir")")
-                done < <(find . -name .git -not -path './.git' \
-                    -not -path '*/node_modules/*' -not -path '*/.bak/*' \
-                    -not -path '*/vendor/*' | sort)
+                while IFS= read -r repo_dir; do
+                    [[ -n "$repo_dir" ]] && _label_dirs+=("$repo_dir")
+                done < <(discover_git_repo_dirs | sort)
             fi
             local _seen_dirs=""
             for _repo in "${_label_dirs[@]}"; do
