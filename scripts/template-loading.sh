@@ -513,7 +513,6 @@ get_repo_info() {
             esac
         fi
 
-
         local cached_description
         cached_description=$(git config --local dc-init.description 2>/dev/null || echo "")
         if [[ -n "$cached_description" ]]; then
