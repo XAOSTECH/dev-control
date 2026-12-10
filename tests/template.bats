@@ -369,6 +369,55 @@ teardown() {
     assert_success
 }
 
+@test "batch owner guard ignores REUSE_OWNER and accepts any MEMBERS owner" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git remote add origin https://github.com/xaoscience/PlastidTaxaPipeline.git
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        MEMBERS='XAOSTECH, xaoscience'
+        REUSE_OWNER=true
+        REPO_OWNER='XAOSTECH'
+        repo_owner_is_member
+        apply_repo_owner_priority
+        [[ \"\$REPO_OWNER\" == 'xaoscience' && \"\$ORG_NAME\" == 'xaoscience' ]]
+    "
+    assert_success
+}
+
+@test "local-only repository uses REPO_OWNER fallback" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        REUSE_OWNER=true
+        REPO_OWNER='XAOSTECH'
+        apply_repo_owner_priority
+        [[ \"\$REPO_OWNER\" == 'XAOSTECH' && \"\$ORG_NAME\" == 'XAOSTECH' ]]
+    "
+    assert_success
+}
+
+@test "batch flow contains live owner priority and processing logs" {
+    run bash -c "
+        set -e
+        grep -q 'apply_repo_owner_priority' '$LOADER'
+        grep -q 'Processing: ' '$LOADER'
+        ! grep -E -q 'remote_owner.*REUSE_OWNER.*REPO_OWNER|REUSE_OWNER.*remote_owner.*REPO_OWNER' '$LOADER'
+    "
+    assert_success
+}
+
 @test "ensure_repo_labels skips external owners before GitHub API calls" {
     run bash -c "
         set -e

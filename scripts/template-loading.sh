@@ -242,6 +242,26 @@ repo_owner_is_member() {
     return 0
 }
 
+apply_repo_owner_priority() {
+    if owner_guard_resolve_repo "$(pwd)"; then
+        REPO_OWNER="$OWNER_GUARD_OWNER"
+        ORG_NAME="$OWNER_GUARD_OWNER"
+        REPO_SLUG="$OWNER_GUARD_REPO"
+        REPO_URL="https://github.com/$OWNER_GUARD_OWNER/$OWNER_GUARD_REPO"
+        return 0
+    fi
+
+    REPO_OWNER="${REPO_OWNER:-${ORG_NAME:-}}"
+    if [[ -n "$REPO_OWNER" ]]; then
+        ORG_NAME="$REPO_OWNER"
+    fi
+    REPO_SLUG="${REPO_SLUG:-$(basename "$PWD")}"
+    if [[ -n "$REPO_OWNER" ]]; then
+        REPO_URL="${REPO_URL:-https://github.com/$REPO_OWNER/$REPO_SLUG}"
+    fi
+    [[ -n "$REPO_OWNER" ]]
+}
+
 discover_git_repo_dirs() {
     owner_guard_discover_git_dirs "${1:-.}"
 }
@@ -725,13 +745,14 @@ collect_project_info() {
     REPO_SLUG="${input:-$REPO_SLUG}"
 
     # Repository owner (GitHub username or organisation) — allow overriding detected value
-    if [[ "$BATCH_MODE" == "true" && "$REUSE_OWNER" == "true" ]]; then
-        # Shared owner was selected for the batch; skip per-repo prompting and use shared value
-        REPO_OWNER="${REPO_OWNER}"
-        print_info "Using shared repository owner: $REPO_OWNER"
-        if [[ -n "$ORG_NAME" && "$ORG_NAME" != "$REPO_OWNER" ]]; then
-            print_warning "Detected remote owner '$ORG_NAME' differs from chosen shared owner '$REPO_OWNER'"
-        fi
+    if owner_guard_resolve_repo "$(pwd)"; then
+        REPO_OWNER="$OWNER_GUARD_OWNER"
+        ORG_NAME="$REPO_OWNER"
+        print_info "Using live remote repository owner: $REPO_OWNER"
+    elif [[ "$BATCH_MODE" == "true" && "$REUSE_OWNER" == "true" ]]; then
+        REPO_OWNER="${REPO_OWNER:-${ORG_NAME:-}}"
+        ORG_NAME="${ORG_NAME:-$REPO_OWNER}"
+        print_info "Using owner fallback: ${REPO_OWNER:-unknown} (local or remote owner unavailable)"
     elif [[ "$BATCH_MODE" == "true" && "$BATCH_SKIP_OWNER" == "true" ]]; then
         # In batch non-shared mode we do not prefill owner prompt with detected ORG_NAME
         read -rp "Repository owner (user/org): " input
@@ -1632,6 +1653,7 @@ run_batch_update() {
         dirs=("${POSITIONAL_ARGS[@]}")
     else
         # Recursively discover git repos (exclude .bak, .tmp, .temp, archive, build dirs)
+        print_info "Scanning for Git repositories in $(pwd)"
         local find_excludes=(
             -not -path './.git'
             -not -path './.bak/*'
@@ -1718,20 +1740,13 @@ run_batch_update() {
     choice_desc=$(describe_template_choices "$selection")
     print_info "Template selection: ${selection} (${choice_desc})"
 
-    # Load MEMBERS list from repoVars.env for owner guard
-    local members_list=""
-    local global_vars_file="$DEV_CONTROL_DIR/config/profiles/repoVars.env"
-    if [[ -f "$global_vars_file" ]]; then
-        members_list=$(grep -E '^MEMBERS=' "$global_vars_file" | head -1 | sed 's/^MEMBERS=//' | tr -d '"' || true)
-    fi
-
     local updated=0 skipped=0
 
     for d in "${git_dirs[@]}"; do
         print_header
         local _d_label
         _d_label="$([[ "$d" == "." ]] && basename "$PWD" || echo "$d")"
-        print_info "Updating: ${_d_label}"
+        print_info "Processing: ${_d_label}"
 
         pushd "$d" >/dev/null || {
             print_error "Failed to enter $d"
@@ -1819,12 +1834,7 @@ run_batch_update() {
         # --- Load existing repo metadata from git config ---
         get_repo_info
         PROJECT_NAME="$(basename "$PWD")"
-        REPO_SLUG="$(basename "$PWD")"
-        if [[ -z "$ORG_NAME" ]]; then
-            ORG_NAME="$(git config --local dc-init.org-name 2>/dev/null || echo "")"
-        fi
-        REPO_OWNER="${ORG_NAME}"
-        REPO_URL="https://github.com/${ORG_NAME}/${REPO_SLUG}"
+        apply_repo_owner_priority
         SHORT_DESCRIPTION="${SHORT_DESCRIPTION:-$(git config --local dc-init.description 2>/dev/null || echo "")}"
         LONG_DESCRIPTION="${LONG_DESCRIPTION:-$SHORT_DESCRIPTION}"
         LICENCE_TYPE="${LICENCE_TYPE:-$(git config --local dc-init.licence-type 2>/dev/null || echo "")}"
@@ -1869,6 +1879,7 @@ run_batch_init() {
         dirs=("${POSITIONAL_ARGS[@]}")
     else
         # Recursively discover git repos (exclude .bak, .tmp, .temp, archive dirs)
+        print_info "Scanning for Git repositories in $(pwd)"
         local find_excludes=(
             -not -path './.git'
             -not -path './.bak/*'
@@ -1937,6 +1948,7 @@ run_batch_init() {
         print_warning "No directories with remotes found to process (use --local to include local-only repos)"
         return 1
     fi
+    print_info "Found ${#dirs[@]} repositories to process"
 
     # Ask whether to use a single repository owner for all repos (only once)
     # Default to Yes for convenience (empty input treated as Yes)
@@ -1965,7 +1977,7 @@ run_batch_init() {
         ORG_NAME="$REPO_OWNER"
         REUSE_OWNER=true
         BATCH_SKIP_OWNER=false
-        print_info "Using owner: ${REPO_OWNER:-auto-detect per repo} for all repositories"
+        print_info "Owner fallback: ${REPO_OWNER:-auto-detect per repository} (live remotes use their origin owner)"
 
         # Auto-accept reuse of initialisation config
         BATCH_REUSE_TEMPLATES=true
@@ -1995,7 +2007,7 @@ run_batch_init() {
             ORG_NAME="$REPO_OWNER"
             REUSE_OWNER=true
             BATCH_SKIP_OWNER=false
-            print_info "Using owner: $REPO_OWNER for all repositories"
+            print_info "Owner fallback: $REPO_OWNER (live remotes use their origin owner)"
         else
             # Do not prefill owner prompts from detected remotes; prompt per-repo
             BATCH_SKIP_OWNER=true
@@ -2031,6 +2043,7 @@ run_batch_init() {
     fi
 
     for d in "${dirs[@]}"; do
+        print_info "Processing: $d"
 
         pushd "$d" >/dev/null || {
             print_error "Failed to enter $d"
@@ -2040,17 +2053,12 @@ run_batch_init() {
         # Ensure git repo initialised for this folder FIRST (before any config operations)
         check_git_repo
 
-        # --- Owner guard: skip repos not owned by shared owner or MEMBERS ---
+        # --- Owner guard: skip repos not owned by MEMBERS ---
         # Run BEFORE stashing to avoid touching repos we won't process
         local remote_owner=""
         owner_guard_resolve_repo "$(pwd)" && remote_owner="$OWNER_GUARD_OWNER"
         if [[ "$OWNER_GUARD_REPO" == "dev-control" ]]; then
             print_info "Skipping $d (dev-control is the template source)"
-            popd >/dev/null || true
-            continue
-        fi
-        if [[ -n "$remote_owner" && "$REUSE_OWNER" == "true" && -n "$REPO_OWNER" && "$remote_owner" != "$REPO_OWNER" ]]; then
-            print_info "Skipping $d (owner '$remote_owner' differs from '$REPO_OWNER')"
             popd >/dev/null || true
             continue
         fi
@@ -2097,11 +2105,7 @@ run_batch_init() {
 
         # Pre-fill sensible defaults based on folder name
         PROJECT_NAME="$(basename "$PWD")"
-        REPO_SLUG="$(basename "$PWD")"
-        if [[ -n "$REPO_OWNER" ]]; then
-            ORG_NAME="$REPO_OWNER"
-        fi
-        REPO_URL="https://github.com/${ORG_NAME}/${REPO_SLUG}"
+        apply_repo_owner_priority
 
         if [[ "$ASSUME_YES" == "true" || "$DEFAULTS_ONLY" == "true" ]]; then
             SHORT_DESCRIPTION="${SHORT_DESCRIPTION:-A project by $ORG_NAME}"
@@ -2451,6 +2455,7 @@ main() {
 
     get_repo_info
     if [[ "$DEFAULTS_ONLY" == "true" ]]; then
+        apply_repo_owner_priority
         PROJECT_NAME="${PROJECT_NAME:-$(basename "$(pwd)")}"
         REPO_SLUG="${REPO_SLUG:-$PROJECT_NAME}"
         REPO_OWNER="${REPO_OWNER:-$ORG_NAME}"
