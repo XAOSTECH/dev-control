@@ -236,8 +236,8 @@ resolve_remote_repo_identity() {
         return 0
     fi
 
-    REPO_SLUG="$(git config --local dc-init.repo-slug 2>/dev/null || basename "$(pwd)")"
-    ORG_NAME="$(git config --local dc-init.org-name 2>/dev/null || REPO_OWNER 2>/dev/null || true)"
+    REPO_SLUG="$(git config --local dc-init.repo-slug 2>/dev/null || echo "$(basename "$(pwd)")")"
+    ORG_NAME="$(git config --local dc-init.org-name 2>/dev/null || echo "${REPO_OWNER:-}")"
     REPO_OWNER="${REPO_OWNER:-$ORG_NAME}"
     REPO_URL="${REPO_URL:-https://github.com/${ORG_NAME}/${REPO_SLUG}}"
     [[ -n "$ORG_NAME" && -n "$REPO_SLUG" ]]

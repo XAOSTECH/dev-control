@@ -351,6 +351,24 @@ teardown() {
     assert_success
 }
 
+@test "get_repo_info prioritises live remote owner over cached dc-init owner" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git remote add origin https://github.com/XAOSTECH/PRO.git
+        git config --local dc-init.org-name DES
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        get_repo_info
+        [[ \"\$ORG_NAME\" == 'XAOSTECH' && \"\$REPO_SLUG\" == 'PRO' ]]
+    "
+    assert_success
+}
+
 @test "dc-init commit helper does not amend with no staged changes" {
     run bash -c "
         set -e
