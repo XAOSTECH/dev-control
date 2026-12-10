@@ -226,3 +226,12 @@ teardown() {
     run grep -F 'const suiteMatches = nonBlockingAppSlugs.has(suiteSlug) && nonBlockingAppOwners.has(suiteOwner);' "$DC_DIR/workflows-templates/validate-pr.yml"
     assert_success
 }
+
+@test "Bash lint workflows keep findings advisory" {
+    run grep -n 'exit 1' \
+        "$DC_DIR/.github/workflows/bash-lint.yml" \
+        "$DC_DIR/workflows-templates/bash-lint.yml" \
+        "$DC_DIR/.github/workflows/bash-lint-advanced.yml" \
+        "$DC_DIR/workflows-templates/bash-lint-advanced.yml"
+    assert_failure
+}
