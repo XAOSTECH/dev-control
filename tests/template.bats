@@ -255,18 +255,24 @@ teardown() {
     assert_failure
 }
 
-@test "advanced Bash lint remediation includes safe SC2144 fixes" {
+@test "advanced Bash lint remediation applies hardcoded fixes before Copilot fallback" {
     for workflow in \
         "$DC_DIR/.github/workflows/bash-lint-advanced.yml" \
         "$DC_DIR/workflows-templates/bash-lint-advanced.yml"; do
-        run grep -F 'Apply safe SC2144 fixes' "$workflow"
+        run grep -F 'Apply hardcoded ShellCheck fixes' "$workflow"
+        assert_success
+        run grep -F 'shellcheck -f diff' "$workflow"
         assert_success
         run grep -F 'compgen -G' "$workflow"
         assert_success
-        run grep -F 'SC2144 glob-existence remediation' "$workflow"
+        run grep -F 'Start Copilot SWE batch for unresolved ShellCheck findings' "$workflow"
         assert_success
-        run grep -F -- '--label "automated,bash-linting"' "$workflow"
+        run grep -F 'Copilot SWE: fix unresolved ShellCheck findings' "$workflow"
         assert_success
+        run grep -F 'mkdir -p /tmp/lint' "$workflow"
+        assert_success
+        run grep -F 'shellcheck-task-${CODE}' "$workflow"
+        assert_failure
     done
 }
 
@@ -336,13 +342,19 @@ teardown() {
     for workflow in \
         "$DC_DIR/.github/workflows/bash-lint-advanced.yml" \
         "$DC_DIR/workflows-templates/bash-lint-advanced.yml"; do
-        run grep -F 'Start Copilot SWE tasks for unresolved ShellCheck findings' "$workflow"
+        run grep -F 'Start Copilot SWE batch for unresolved ShellCheck findings' "$workflow"
         assert_success
         run grep -F 'agents/repos/$REPO/tasks' "$workflow"
         assert_success
-        run grep -F 'make exactly one commit' "$workflow"
+        run grep -F 'Make exactly one commit' "$workflow"
         assert_success
         run grep -F 'assignees:["copilot-swe-agent[bot]"]' "$workflow"
         assert_success
+        run grep -F 'Copilot SWE: fix unresolved ShellCheck findings' "$workflow"
+        assert_success
+        run grep -F 'head_ref:$head' "$workflow"
+        assert_success
+        run grep -F 'Copilot SWE: fix ShellCheck SC${CODE}' "$workflow"
+        assert_failure
     done
 }

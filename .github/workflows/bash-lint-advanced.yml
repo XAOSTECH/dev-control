@@ -244,19 +244,49 @@ jobs:
         id: check
         continue-on-error: true
         run: |
+          set -euo pipefail
+          mkdir -p /tmp/lint
           find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
-            -exec shellcheck --shell=bash -f json {} + > /tmp/lint/results.json 2>&1 || true
-          
-          ERRORS=$(jq '[.[] | select(.level=="error")] | length' /tmp/lint/results.json 2>/dev/null || echo "0")
-          echo "errors=$ERRORS" >> $GITHUB_OUTPUT
-          [[ "$ERRORS" -gt 0 ]] && echo "has_fixes=true" >> $GITHUB_OUTPUT || echo "has_fixes=false" >> $GITHUB_OUTPUT
+            -exec shellcheck --shell=bash -f json {} + > /tmp/lint/results.json 2>/dev/null || true
+          jq -e 'type == "array"' /tmp/lint/results.json >/dev/null 2>&1 || printf '[]\n' > /tmp/lint/results.json
 
-      - name: Apply safe SC2144 fixes
-        if: steps.check.outputs.has_fixes == 'true'
+          ISSUES=$(jq 'length' /tmp/lint/results.json)
+          ERRORS=$(jq '[.[] | select(.level=="error")] | length' /tmp/lint/results.json)
+          WARNINGS=$(jq '[.[] | select(.level=="warning")] | length' /tmp/lint/results.json)
+          echo "issues=$ISSUES" >> $GITHUB_OUTPUT
+          echo "errors=$ERRORS" >> $GITHUB_OUTPUT
+          echo "warnings=$WARNINGS" >> $GITHUB_OUTPUT
+          [[ "$ISSUES" -gt 0 ]] && echo "has_fixes=true" >> $GITHUB_OUTPUT || echo "has_fixes=false" >> $GITHUB_OUTPUT
+
+      - name: Apply hardcoded ShellCheck fixes
+        id: hardcoded
+        if: always()
         run: |
           set -euo pipefail
-          APPLIED=0
+          mkdir -p /tmp/lint
+          PATCHED_FILES=0
 
+          while IFS= read -r script; do
+            [[ -z "$script" ]] && continue
+            DIFF_OUTPUT=$(shellcheck -f diff "$script" 2>/dev/null || true)
+            if [[ -n "$DIFF_OUTPUT" ]]; then
+              if printf '%s\n' "$DIFF_OUTPUT" | patch -p1 -s 2>/dev/null; then
+                PATCHED_FILES=$((PATCHED_FILES + 1))
+              elif printf '%s\n' "$DIFF_OUTPUT" | patch -p0 -s 2>/dev/null; then
+                PATCHED_FILES=$((PATCHED_FILES + 1))
+              elif printf '%s\n' "$DIFF_OUTPUT" | git apply -p1 --whitespace=nowarn 2>/dev/null; then
+                PATCHED_FILES=$((PATCHED_FILES + 1))
+              elif printf '%s\n' "$DIFF_OUTPUT" | git apply -p0 --whitespace=nowarn 2>/dev/null; then
+                PATCHED_FILES=$((PATCHED_FILES + 1))
+              fi
+            fi
+          done < <(find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*")
+
+          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
+            -exec shellcheck --shell=bash -f json {} + > /tmp/lint/results.json 2>/dev/null || true
+          jq -e 'type == "array"' /tmp/lint/results.json >/dev/null 2>&1 || printf '[]\n' > /tmp/lint/results.json
+
+          APPLIED_SC2144=0
           while IFS=$'\t' read -r FILE LINE; do
             [[ -n "$FILE" && "$LINE" =~ ^[0-9]+$ && -f "$FILE" ]] || continue
 
@@ -289,83 +319,84 @@ jobs:
 
             INDENT="${ORIGINAL%%[![:space:]]*}"
             sed -i "${LINE}c\\${INDENT}if compgen -G \"${GLOB}\" >/dev/null; then" "$FILE"
-            echo "Applied SC2144 fix: ${FILE}:${LINE}"
-            APPLIED=$((APPLIED + 1))
+            echo "Applied hardcoded SC2144 fix: ${FILE}:${LINE}"
+            APPLIED_SC2144=$((APPLIED_SC2144 + 1))
           done < <(jq -r '.[] | select(.code == 2144) | [.file,.line] | @tsv' /tmp/lint/results.json)
 
-          echo "Applied ${APPLIED} SC2144 remediation(s)"
-
-      - name: Apply style fixes with shfmt
-        if: steps.check.outputs.has_fixes == 'true'
-        run: |
-          echo "Adding missing shebangs..."
-          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" | while IFS= read -r f; do
-            if ! head -1 "$f" | grep -q '^#!'; then
-              printf '#!/usr/bin/env bash\n' | cat - "$f" > /tmp/shebang_tmp && mv /tmp/shebang_tmp "$f"
-              echo "Added shebang: $f"
+          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" | while IFS= read -r file; do
+            if ! head -1 "$file" | grep -q '^#!'; then
+              printf '#!/usr/bin/env bash\n' | cat - "$file" > /tmp/shebang_tmp && mv /tmp/shebang_tmp "$file"
+              echo "Added missing shebang: $file"
             fi
           done
-          echo "Applying style fixes..."
           find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
             -exec shfmt -i 4 -bn -ci -w {} +
-          echo "Style fixes applied"
+
+          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
+            -exec shellcheck --shell=bash -f json {} + > /tmp/lint/results-after.json 2>/dev/null || true
+          jq -e 'type == "array"' /tmp/lint/results-after.json >/dev/null 2>&1 || printf '[]\n' > /tmp/lint/results-after.json
+
+          REMAINING=$(jq 'length' /tmp/lint/results-after.json)
+          echo "patched_files=$PATCHED_FILES" >> "$GITHUB_OUTPUT"
+          echo "applied_sc2144=$APPLIED_SC2144" >> "$GITHUB_OUTPUT"
+          echo "remaining=$REMAINING" >> "$GITHUB_OUTPUT"
+          echo "Hardcoded ShellCheck fixes: $PATCHED_FILES diff-patched files, $APPLIED_SC2144 SC2144 fixes"
+          echo "Remaining ShellCheck findings: $REMAINING"
 
       - name: Create fix PR
-        if: steps.check.outputs.has_fixes == 'true' && steps.identity.outputs.gpg-outcome == 'success'
+        id: fix_pr
+        if: steps.identity.outputs.gpg-outcome == 'success'
         run: |
           set -euo pipefail
-          
-          # Configure git for commits
+
           git config user.name "${{ vars.BOT_NAME || 'xaos-bot' }}"
           git config user.email "${{ vars.BOT_EMAIL || 'dev@xaostech.com' }}"
           git config user.signingkey "$(git config user.signingkey)"
-          
-          # Check if there are changes
+
           if git diff --quiet; then
             echo "No changes to commit"
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            echo "branch=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          
-          # Create feature branch
+
           BRANCH="fix/bash-linting-$(date -u +%Y%m%d-%H%M%S)"
           git checkout -b "$BRANCH"
-          
-          # Commit fixes with GPG signature
           git add -A
-          git commit -S -m "fix(scripts): apply safe Bash linting fixes"
-          
-          # Push with security app token
+          git commit -S -m "fix(scripts): apply hardcoded Bash linting fixes"
           git push origin "$BRANCH" --force-with-lease
-          
-          # Create PR using security app token
+
           gh label create automated --description "Automated maintenance update" --color "3BEF67" 2>/dev/null || true
           gh label create bash-linting --description "ShellCheck remediation" --color "D29922" 2>/dev/null || true
+          gh label create automerge --description "Automatically merge this PR" --color "3BEF67" 2>/dev/null || true
           PR_URL=$(gh pr create \
             --repo "$GITHUB_REPOSITORY" \
             --base "${{ github.ref_name }}" \
             --head "$BRANCH" \
-            --title "fix: apply safe Bash linting fixes" \
-            --body "Automated remediation from the Bash lint workflow.\n\n## Changes\n- Apply direct SC2144 fixes where the expression is unambiguous\n- Apply ShellCheck and shfmt style changes\n\nAuto-generated by bash-lint-advanced workflow. Please review before merging." \
-            --label "automated,bash-linting")
+            --title "fix: apply hardcoded Bash linting fixes" \
+            --body "Automated hardcoded remediation from the Bash lint workflow.\n\nShellCheck diff-patches, safe SC2144 fixes, missing shebangs and shfmt style changes are applied before any Copilot fallback.\n\nRemaining findings: ${{ steps.hardcoded.outputs.remaining }}\n\nAuto-generated by bash-lint-advanced workflow. Please review before merging." \
+            --label "automated,bash-linting,automerge")
           PR_NUMBER=${PR_URL##*/}
           git commit --amend --no-edit \
             --trailer "PR: #$PR_NUMBER" \
             --trailer "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git push origin "$BRANCH" --force-with-lease
+          echo "created=true" >> "$GITHUB_OUTPUT"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
 
-      - name: Start Copilot SWE tasks for unresolved ShellCheck findings
+      - name: Start Copilot SWE batch for unresolved ShellCheck findings
         if: always()
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           COPILOT_AGENT_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN || secrets.XB_UT }}
           REPO: ${{ github.repository }}
           BASE_REF: ${{ github.ref_name }}
+          HEAD_REF: ${{ steps.fix_pr.outputs.branch }}
         run: |
           set -euo pipefail
-          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
-            -exec shellcheck --shell=bash -f json {} + > /tmp/lint/results-after.json 2>&1 || true
+          mkdir -p /tmp/lint
           jq -e 'type == "array"' /tmp/lint/results-after.json >/dev/null 2>&1 || printf '[]\n' > /tmp/lint/results-after.json
 
           gh label create automated --color 0075CA --description "Created by automation" --force 2>/dev/null || true
@@ -374,82 +405,95 @@ jobs:
           gh label create security-review --color e11d48 --description "Security alerts requiring manual review" --force 2>/dev/null || true
           gh label create help-wanted --color 008672 --description "Extra attention is needed" --force 2>/dev/null || true
 
-          COUNT=0
-          while IFS= read -r issue; do
-            [[ $COUNT -ge 10 ]] && break
-            CODE=$(jq -r '.code' <<<"$issue")
-            FILE=$(jq -r '.file' <<<"$issue")
-            LINE=$(jq -r '.line' <<<"$issue")
-            MESSAGE=$(jq -r '.message' <<<"$issue")
-            TITLE="Copilot SWE: fix ShellCheck SC${CODE} at ${FILE}:${LINE}"
+          REMAINING=$(jq 'length' /tmp/lint/results-after.json)
+          if [[ "$REMAINING" -eq 0 ]]; then
+            echo "No unresolved ShellCheck findings remain after hardcoded remediation" >> "$GITHUB_STEP_SUMMARY"
+            echo "No Copilot SWE batch started"
+            exit 0
+          fi
 
-            EXISTING=$(gh issue list --repo "$REPO" --state open \
-              --search "\"ShellCheck SC${CODE}\" \"${FILE}\" in:title" \
-              --json number --jq '.[0].number // empty')
-            if [[ -n "$EXISTING" ]]; then
-              echo "Tracking issue #$EXISTING already covers ShellCheck SC${CODE} in $FILE"
-              continue
-            fi
+          FINDINGS=$(jq -r '.[:50] | .[] | "- [SC\(.code)] \(.file):\(.line) - \(.message)"' /tmp/lint/results-after.json)
+          TITLE="Copilot SWE: fix unresolved ShellCheck findings"
+          CUSTOM="Fix all remaining ShellCheck findings after the hardcoded remediation step. Re-run ShellCheck and relevant tests. Make exactly one commit and open exactly one pull request targeting ${BASE_REF}. If ${HEAD_REF:-no-existing-head} is set, update that branch and its existing PR instead of opening another PR. Commit message: fix(scripts): resolve unresolved ShellCheck findings. Add bash-linting, automated and automerge labels. Do not merge the pull request or add unrelated changes."
+          PROMPT="Resolve the remaining ShellCheck findings for ${REPO}.\n\n${FINDINGS}\n\n${CUSTOM}"
 
-            CUSTOM="Fix only ShellCheck SC${CODE} at ${FILE}:${LINE}. Implement the smallest correct fix, run ShellCheck and relevant tests, make exactly one commit, and open exactly one pull request targeting ${BASE_REF}. Commit message: fix(scripts): resolve ShellCheck SC${CODE}. Do not add unrelated changes or merge the pull request."
-            PROMPT="Resolve ShellCheck SC${CODE} in ${FILE}:${LINE}: ${MESSAGE}\n\n${CUSTOM}"
+          EXISTING=$(gh issue list --repo "$REPO" --state open \
+            --search "\"$TITLE\" in:title" \
+            --json number --jq '.[0].number // empty')
+          if [[ -n "$EXISTING" ]]; then
+            gh issue comment "$EXISTING" --repo "$REPO" \
+              --body "Remaining ShellCheck findings changed. Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\n\n${FINDINGS}"
+            echo "Updated existing tracking issue #$EXISTING"
+            echo "Copilot SWE batch not duplicated" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
-            if [[ -n "$COPILOT_AGENT_TOKEN" ]]; then
-              jq -n --arg prompt "$PROMPT" --arg base "$BASE_REF" \
-                '{prompt:$prompt,base_ref:$base,create_pull_request:true}' > "/tmp/shellcheck-task-${CODE}-${LINE}.json"
-              if TASK=$(GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
-                "agents/repos/$REPO/tasks" \
-                --input "/tmp/shellcheck-task-${CODE}-${LINE}.json" 2>/tmp/shellcheck-task-error); then
-                echo "Started Copilot SWE task $(jq -r '.id // "unknown"' <<<"$TASK"): $(jq -r '.html_url // .url // "no URL"' <<<"$TASK")"
-                COUNT=$((COUNT + 1))
-                continue
-              else
-                echo "::warning::Copilot task API unavailable: $(cat /tmp/shellcheck-task-error)"
-              fi
-
+          if [[ -n "$COPILOT_AGENT_TOKEN" ]]; then
+            if [[ -n "$HEAD_REF" ]]; then
               jq -n \
-                --arg title "$TITLE" \
-                --arg body "$PROMPT\n\nWorkflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-                --arg repo "$REPO" \
+                --arg prompt "$PROMPT" \
                 --arg base "$BASE_REF" \
-                --arg custom "$CUSTOM" \
-                '{
-                  title:$title,
-                  body:$body,
-                  labels:["bash-linting","security-review","automated"],
-                  assignees:["copilot-swe-agent[bot]"],
-                  agent_assignment:{
-                    target_repo:$repo,
-                    base_branch:$base,
-                    custom_instructions:$custom,
-                    custom_agent:"",
-                    model:""
-                  }
-                }' > "/tmp/shellcheck-issue-${CODE}-${LINE}.json"
-              if ISSUE_URL=$(GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
-                "repos/$REPO/issues" \
-                --input "/tmp/shellcheck-issue-${CODE}-${LINE}.json" --jq '.html_url' 2>/tmp/shellcheck-issue-error); then
-                echo "Created and assigned Copilot SWE issue: $ISSUE_URL"
-                COUNT=$((COUNT + 1))
-                continue
-              else
-                echo "::warning::Copilot issue assignment unavailable: $(cat /tmp/shellcheck-issue-error)"
-              fi
-            fi
-
-            if ISSUE_URL=$(gh issue create \
-              --repo "$REPO" \
-              --title "$TITLE" \
-              --label "security-review,help-wanted,bash-linting" \
-              --body "ShellCheck SC${CODE}: $MESSAGE\nLocation: $FILE:$LINE\nWiki: https://www.shellcheck.net/wiki/SC${CODE}\n\nCopilot SWE could not be started automatically. Apply a one-commit fix and open a pull request targeting $BASE_REF.\n\nWorkflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"); then
-              echo "Created manual tracking issue: $ISSUE_URL"
-              COUNT=$((COUNT + 1))
+                --arg head "$HEAD_REF" \
+                '{prompt:$prompt,base_ref:$base,head_ref:$head,create_pull_request:true}' > /tmp/shellcheck-task.json
             else
-              echo "::error::Could not create tracking issue for ShellCheck SC${CODE} in $FILE:$LINE"
+              jq -n \
+                --arg prompt "$PROMPT" \
+                --arg base "$BASE_REF" \
+                '{prompt:$prompt,base_ref:$base,create_pull_request:true}' > /tmp/shellcheck-task.json
             fi
-          done < <(jq -c 'unique_by([.code,.file,.line])[]' /tmp/lint/results-after.json)
 
-          echo "Copilot SWE or tracking issues started: $COUNT" >> "$GITHUB_STEP_SUMMARY"
+            if TASK=$(GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
+              "agents/repos/$REPO/tasks" \
+              --input /tmp/shellcheck-task.json 2>/tmp/shellcheck-task-error); then
+              TASK_ID=$(jq -r '.id // "unknown"' <<<"$TASK")
+              TASK_URL=$(jq -r '.html_url // .url // "no URL"' <<<"$TASK")
+              echo "Started one Copilot SWE batch $TASK_ID: $TASK_URL"
+              echo "Copilot SWE batch: $TASK_URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            else
+              echo "::warning::Copilot task API unavailable: $(cat /tmp/shellcheck-task-error)"
+            fi
+
+            jq -n \
+              --arg title "$TITLE" \
+              --arg body "$PROMPT\n\nWorkflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+              --arg repo "$REPO" \
+              --arg base "$BASE_REF" \
+              --arg custom "$CUSTOM" \
+              '{
+                title:$title,
+                body:$body,
+                labels:["bash-linting","automated","help-wanted"],
+                assignees:["copilot-swe-agent[bot]"],
+                agent_assignment:{
+                  target_repo:$repo,
+                  base_branch:$base,
+                  custom_instructions:$custom,
+                  custom_agent:"",
+                  model:""
+                }
+              }' > /tmp/shellcheck-issue.json
+            if ISSUE_URL=$(GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
+              "repos/$REPO/issues" \
+              --input /tmp/shellcheck-issue.json --jq '.html_url' 2>/tmp/shellcheck-issue-error); then
+              echo "Created and assigned generic Copilot SWE issue: $ISSUE_URL"
+              echo "Copilot SWE issue: $ISSUE_URL" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            else
+              echo "::warning::Copilot issue assignment unavailable: $(cat /tmp/shellcheck-issue-error)"
+            fi
+          fi
+
+          if ISSUE_URL=$(gh issue create \
+            --repo "$REPO" \
+            --title "$TITLE" \
+            --label "bash-linting,automated,help-wanted" \
+            --body "${PROMPT}\n\nWorkflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"); then
+            echo "Created generic manual tracking issue: $ISSUE_URL"
+            echo "Tracking issue: $ISSUE_URL" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Could not create generic tracking issue for unresolved ShellCheck findings"
+          fi
 
   summary:
     name: Linting Summary
