@@ -239,6 +239,80 @@ teardown() {
     assert_success
 }
 
+@test "dc-init stash helper creates a restoreable stash for untracked files" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git commit --allow-empty -q -m 'initial'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        printf 'untracked\\n' > local.txt
+        stash_dc_init_changes 'dc-init: test stash' 'test-repo'
+        [[ \"\$DC_INIT_STASH_CREATED\" == 'true' ]]
+        restore_dc_init_stash 'true' 'test-repo'
+        [[ -f local.txt ]]
+    "
+    assert_success
+}
+
+@test "dc-init stash helper does not create a stash for gitlink-only changes" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        mkdir source parent
+        cd source
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        printf 'one\\n' > file.txt
+        git add file.txt
+        git commit -q -m 'source base'
+        printf 'two\\n' >> file.txt
+        git add file.txt
+        git commit -q -m 'source later'
+        later_sha=\$(git rev-parse HEAD)
+        cd ../parent
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git commit --allow-empty -q -m 'parent initial'
+        git -c protocol.file.allow=always submodule add -q ../source nested
+        git commit -q -m 'add nested submodule'
+        cd nested
+        git checkout -q \"\$later_sha\"
+        cd ..
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        stash_dc_init_changes 'dc-init: test stash' 'test-repo'
+        [[ \"\$DC_INIT_STASH_CREATED\" == 'false' ]]
+    "
+    assert_success
+}
+
+@test "dc-init restore does not pop when no stash entry exists" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git commit --allow-empty -q -m 'initial'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        DC_INIT_STASH_CREATED=true
+        DC_INIT_STASH_SHA=''
+        restore_dc_init_stash 'true' 'test-repo'
+        [[ \"\$?\" -eq 0 ]]
+    "
+    assert_success
+}
+
 @test "dc-init commit helper does not amend with no staged changes" {
     run bash -c "
         set -e

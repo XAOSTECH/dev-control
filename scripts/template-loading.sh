@@ -1465,14 +1465,67 @@ dc_init_commit_and_push() {
     reconcile_codeql_default_setup
 }
 
+stash_dc_init_changes() {
+    local message="$1"
+    local dir_label="$2"
+    DC_INIT_STASH_CREATED=false
+    DC_INIT_STASH_SHA=""
+
+    local status_output
+    status_output=$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none 2>/dev/null || true)
+    if [[ -z "$status_output" ]]; then
+        print_info "No local changes to stash for $dir_label"
+        return 0
+    fi
+
+    print_info "Local changes snapshot for $dir_label:"
+    while IFS= read -r line; do
+        [[ -n "$line" ]] && printf '  - %s\n' "$line"
+    done <<<"$status_output"
+
+    local stash_count_before stash_count_after
+    stash_count_before=$(git stash list --format='%H' 2>/dev/null | wc -l | tr -d ' ')
+
+    if git stash push --include-untracked -m "$message" --quiet 2>/dev/null; then
+        stash_count_after=$(git stash list --format='%H' 2>/dev/null | wc -l | tr -d ' ')
+        if [[ "$stash_count_after" -gt "$stash_count_before" ]]; then
+            DC_INIT_STASH_CREATED=true
+            DC_INIT_STASH_SHA=$(git rev-parse -q refs/stash 2>/dev/null || true)
+            print_success "Created stash entry for $dir_label (${stash_count_after} entries)"
+            return 0
+        fi
+    fi
+
+    print_warning "No stash entry was created for $dir_label"
+    print_warning "The snapshot above is still in the worktree unless Git reported a stash entry. Submodule worktree or gitlink-only changes may not be stashable."
+    return 0
+}
+
 restore_dc_init_stash() {
     local had_stash="$1"
     local dir_label="$2"
 
     [[ "$had_stash" == "true" ]] || return 0
 
+    if ! git rev-parse --verify -q refs/stash >/dev/null 2>&1; then
+        print_info "No stash entry exists for $dir_label; no local changes require restoration"
+        DC_INIT_STASH_CREATED=false
+        DC_INIT_STASH_SHA=""
+        return 0
+    fi
+
+    local current_stash_sha
+    current_stash_sha=$(git rev-parse -q refs/stash 2>/dev/null || true)
+    if [[ -n "${DC_INIT_STASH_SHA:-}" && -n "$current_stash_sha" && "$DC_INIT_STASH_SHA" != "$current_stash_sha" ]]; then
+        print_warning "The stash chain changed for $dir_label; refusing to pop an entry that may belong to another operation"
+        print_warning "Expected stash: ${DC_INIT_STASH_SHA:0:12}; current stash: ${current_stash_sha:0:12}"
+        return 1
+    fi
+
     print_info "Restoring stashed changes for $dir_label..."
     if git stash pop --quiet 2>/dev/null; then
+        DC_INIT_STASH_CREATED=false
+        DC_INIT_STASH_SHA=""
         return 0
     fi
 
@@ -1678,9 +1731,8 @@ run_batch_update() {
         current_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
 
         if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
-            print_info "Stashing local changes..."
-            git stash push -m "dc-init: pre-update stash" --quiet
-            had_stash=true
+            stash_dc_init_changes "dc-init: pre-update stash" "$d"
+            had_stash=$DC_INIT_STASH_CREATED
         fi
 
         # --- Pull latest if remote exists ---
@@ -1982,9 +2034,8 @@ run_batch_init() {
         current_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
 
         if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
-            print_info "Stashing local changes in $d..."
-            git stash push -m "dc-init: pre-batch stash" --quiet
-            had_stash=true
+            stash_dc_init_changes "dc-init: pre-batch stash" "$d"
+            had_stash=$DC_INIT_STASH_CREATED
         fi
 
         # Pull latest if remote exists
@@ -2383,9 +2434,9 @@ main() {
     # Stash any dirty working-tree changes first so staging is clean, then pop after the commit.
     if git rev-parse --git-dir >/dev/null 2>&1; then
         local _stashed=false
-        if [[ -n "$(git status --porcelain 2>/dev/null | grep -v '^\?\?')" ]]; then
-            print_info "Stashing local changes before template commit (will restore after)..."
-            git stash push -m "dc-init: pre-template-load stash" --quiet 2>/dev/null && _stashed=true
+        if [[ -n "$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none 2>/dev/null)" ]]; then
+            stash_dc_init_changes "dc-init: pre-template-load stash" "$(basename "$PWD")"
+            _stashed=$DC_INIT_STASH_CREATED
         fi
 
         stage_template_paths
