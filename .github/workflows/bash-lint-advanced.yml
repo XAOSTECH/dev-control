@@ -355,6 +355,102 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
 
+      - name: Start Copilot SWE tasks for unresolved ShellCheck findings
+        if: always()
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          COPILOT_AGENT_TOKEN: ${{ secrets.COPILOT_AGENT_TOKEN || secrets.XB_UT }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          find . -type f -name "*.sh" ! -path "./.git/*" ! -path "./node_modules/*" ! -path "./vendor/*" \
+            -exec shellcheck --shell=bash -f json {} + > /tmp/lint/results-after.json 2>&1 || true
+          jq -e 'type == "array"' /tmp/lint/results-after.json >/dev/null 2>&1 || printf '[]\n' > /tmp/lint/results-after.json
+
+          gh label create automated --color 0075CA --description "Created by automation" --force 2>/dev/null || true
+          gh label create bash-linting --color D29922 --description "ShellCheck remediation" --force 2>/dev/null || true
+          gh label create automerge --color 3BEF67 --description "Automatically merge this PR" --force 2>/dev/null || true
+          gh label create security-review --color e11d48 --description "Security alerts requiring manual review" --force 2>/dev/null || true
+          gh label create help-wanted --color 008672 --description "Extra attention is needed" --force 2>/dev/null || true
+
+          COUNT=0
+          while IFS= read -r issue; do
+            [[ $COUNT -ge 10 ]] && break
+            CODE=$(jq -r '.code' <<<"$issue")
+            FILE=$(jq -r '.file' <<<"$issue")
+            LINE=$(jq -r '.line' <<<"$issue")
+            MESSAGE=$(jq -r '.message' <<<"$issue")
+            TITLE="Copilot SWE: fix ShellCheck SC${CODE} at ${FILE}:${LINE}"
+
+            EXISTING=$(gh issue list --repo "$REPO" --state open \
+              --search "\"ShellCheck SC${CODE}\" \"${FILE}\" in:title" \
+              --json number --jq '.[0].number // empty')
+            if [[ -n "$EXISTING" ]]; then
+              echo "Tracking issue #$EXISTING already covers ShellCheck SC${CODE} in $FILE"
+              continue
+            fi
+
+            CUSTOM="Fix only ShellCheck SC${CODE} at ${FILE}:${LINE}. Implement the smallest correct fix, run ShellCheck and relevant tests, make exactly one commit, and open exactly one pull request targeting ${BASE_REF}. Commit message: fix(scripts): resolve ShellCheck SC${CODE}. Do not add unrelated changes or merge the pull request."
+            PROMPT="Resolve ShellCheck SC${CODE} in ${FILE}:${LINE}: ${MESSAGE}\n\n${CUSTOM}"
+
+            if [[ -n "$COPILOT_AGENT_TOKEN" ]]; then
+              jq -n --arg prompt "$PROMPT" --arg base "$BASE_REF" \
+                '{prompt:$prompt,base_ref:$base,create_pull_request:true}' > "/tmp/shellcheck-task-${CODE}-${LINE}.json"
+              if TASK=$(GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
+                "agents/repos/$REPO/tasks" \
+                --input "/tmp/shellcheck-task-${CODE}-${LINE}.json" 2>/tmp/shellcheck-task-error); then
+                echo "Started Copilot SWE task $(jq -r '.id // "unknown"' <<<"$TASK"): $(jq -r '.html_url // .url // "no URL"' <<<"$TASK")"
+                COUNT=$((COUNT + 1))
+                continue
+              else
+                echo "::warning::Copilot task API unavailable: $(cat /tmp/shellcheck-task-error)"
+              fi
+
+              jq -n \
+                --arg title "$TITLE" \
+                --arg body "$PROMPT\n\nWorkflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+                --arg repo "$REPO" \
+                --arg base "$BASE_REF" \
+                --arg custom "$CUSTOM" \
+                '{
+                  title:$title,
+                  body:$body,
+                  labels:["bash-linting","security-review","automated"],
+                  assignees:["copilot-swe-agent[bot]"],
+                  agent_assignment:{
+                    target_repo:$repo,
+                    base_branch:$base,
+                    custom_instructions:$custom,
+                    custom_agent:"",
+                    model:""
+                  }
+                }' > "/tmp/shellcheck-issue-${CODE}-${LINE}.json"
+              if ISSUE_URL=$(GH_TOKEN="$COPILOT_AGENT_TOKEN" gh api --method POST \
+                "repos/$REPO/issues" \
+                --input "/tmp/shellcheck-issue-${CODE}-${LINE}.json" --jq '.html_url' 2>/tmp/shellcheck-issue-error); then
+                echo "Created and assigned Copilot SWE issue: $ISSUE_URL"
+                COUNT=$((COUNT + 1))
+                continue
+              else
+                echo "::warning::Copilot issue assignment unavailable: $(cat /tmp/shellcheck-issue-error)"
+              fi
+            fi
+
+            if ISSUE_URL=$(gh issue create \
+              --repo "$REPO" \
+              --title "$TITLE" \
+              --label "security-review,help-wanted,bash-linting" \
+              --body "ShellCheck SC${CODE}: $MESSAGE\nLocation: $FILE:$LINE\nWiki: https://www.shellcheck.net/wiki/SC${CODE}\n\nCopilot SWE could not be started automatically. Apply a one-commit fix and open a pull request targeting $BASE_REF.\n\nWorkflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"); then
+              echo "Created manual tracking issue: $ISSUE_URL"
+              COUNT=$((COUNT + 1))
+            else
+              echo "::error::Could not create tracking issue for ShellCheck SC${CODE} in $FILE:$LINE"
+            fi
+          done < <(jq -c 'unique_by([.code,.file,.line])[]' /tmp/lint/results-after.json)
+
+          echo "Copilot SWE or tracking issues started: $COUNT" >> "$GITHUB_STEP_SUMMARY"
+
   summary:
     name: Linting Summary
     runs-on: ubuntu-latest
