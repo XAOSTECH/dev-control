@@ -263,7 +263,63 @@ apply_repo_owner_priority() {
 }
 
 discover_git_repo_dirs() {
-    owner_guard_discover_git_dirs "${1:-.}"
+    owner_guard_discover_git_dirs "$@"
+}
+
+batch_remote_preflight() {
+    local dir="${1:-.}"
+    local label="${2:-$dir}"
+
+    if owner_guard_is_pruned_dir "$dir" "${SKIP_DIRS[@]}"; then
+        print_info "Skipping $label (generated or excluded directory)"
+        return 1
+    fi
+
+    if ! owner_guard_resolve_repo "$dir"; then
+        if [[ "$INCLUDE_LOCAL" == "true" ]]; then
+            return 0
+        fi
+        print_info "Skipping $label (no GitHub origin remote)"
+        return 1
+    fi
+
+    if [[ "$OWNER_GUARD_REPO" == "dev-control" ]]; then
+        print_info "Skipping $label (dev-control is the template source)"
+        return 1
+    fi
+
+    if ! owner_guard_is_member "$dir"; then
+        print_info "Skipping $label (owner '${OWNER_GUARD_OWNER:-unknown}' not in MEMBERS)"
+        return 1
+    fi
+
+    if owner_guard_inspect_remote "$dir"; then
+        if [[ "$OWNER_GUARD_REMOTE_STATE" == "active" ]]; then
+            return 0
+        fi
+    fi
+
+    case "$OWNER_GUARD_REMOTE_STATE" in
+        archived)
+            print_info "Skipping $label (GitHub repository is archived)"
+            ;;
+        unavailable)
+            print_info "Skipping $label (GitHub remote is unavailable or deleted)"
+            ;;
+        auth-failed)
+            print_warning "Skipping $label (GitHub CLI authentication failed; run 'gh auth login')"
+            ;;
+        forbidden)
+            print_warning "Skipping $label (GitHub remote access denied by repository permissions or token scopes)"
+            ;;
+        gh-unavailable)
+            print_warning "Skipping $label (GitHub CLI is unavailable)"
+            ;;
+        *)
+            print_warning "Skipping $label (GitHub remote state could not be verified)"
+            ;;
+    esac
+    return 1
 }
 
 github_cli_error_summary() {
@@ -315,6 +371,19 @@ ensure_repo_labels() {
                 else
                     github_cli_error_summary "access repository" "${OWNER_GUARD_OWNER}/${OWNER_GUARD_REPO}" "$OWNER_GUARD_REMOTE_ERROR"
                 fi
+                ;;
+            auth-failed)
+                if ! gh auth status --hostname github.com >/dev/null 2>&1; then
+                    print_warning "Skipping $(basename "$PWD") (GitHub CLI is not authenticated; run 'gh auth login')"
+                else
+                    print_warning "Skipping $(basename "$PWD") (GitHub CLI authentication failed; run 'gh auth login')"
+                fi
+                ;;
+            forbidden)
+                print_warning "Skipping $(basename "$PWD") (GitHub repository access denied by permissions or token scopes)"
+                ;;
+            gh-unavailable)
+                print_warning "Skipping $(basename "$PWD") (GitHub CLI is unavailable)"
                 ;;
             *)
                 print_warning "Skipping $(basename "$PWD") (GitHub repository state could not be verified)"
@@ -1652,30 +1721,11 @@ run_batch_update() {
     if [[ ${#POSITIONAL_ARGS[@]} -gt 0 ]]; then
         dirs=("${POSITIONAL_ARGS[@]}")
     else
-        # Recursively discover git repos (exclude .bak, .tmp, .temp, archive, build dirs)
+        # Recursively discover git repositories, pruning build, dependency and cache directories.
         print_info "Scanning for Git repositories in $(pwd)"
-        local find_excludes=(
-            -not -path './.git'
-            -not -path './.bak/*'
-            -not -path './.tmp/*'
-            -not -path './.temp/*'
-            -not -path './.archive/*'
-            -not -path '*/node_modules/*'
-            -not -path '*/build/*'
-            -not -path '*/_deps/*'
-            -not -path '*/vendor/*'
-            -not -path '*/.bak/*'
-            -not -path '*/.tmp/*'
-            -not -path '*/.temp/*'
-            -not -path '*/.archive/*'
-        )
-        for _skip in "${SKIP_DIRS[@]}"; do
-            _skip="${_skip%/}" # strip trailing slash
-            find_excludes+=(-not -path "./${_skip}/*" -not -path "*/${_skip}/*")
-        done
-        while IFS= read -r gitdir; do
-            dirs+=("$(dirname "$gitdir")")
-        done < <(find . -name .git "${find_excludes[@]}" | sort)
+        while IFS= read -r repo_dir; do
+            [[ -n "$repo_dir" ]] && dirs+=("$repo_dir")
+        done < <(discover_git_repo_dirs "." "${SKIP_DIRS[@]}" | sort)
     fi
 
     # Filter to only directories with a remote (unless --local)
@@ -1747,27 +1797,15 @@ run_batch_update() {
         local _d_label
         _d_label="$([[ "$d" == "." ]] && basename "$PWD" || echo "$d")"
         print_info "Processing: ${_d_label}"
+        if ! batch_remote_preflight "$d" "$d"; then
+            ((skipped++)) || true
+            continue
+        fi
 
         pushd "$d" >/dev/null || {
             print_error "Failed to enter $d"
             continue
         }
-
-        # --- Owner guard: skip repos not owned by MEMBERS, and skip dev-control itself ---
-        local remote_owner=""
-        owner_guard_resolve_repo "$(pwd)" && remote_owner="$OWNER_GUARD_OWNER"
-        if [[ "$OWNER_GUARD_REPO" == "dev-control" ]]; then
-            print_info "Skipping $d (dev-control is the template source)"
-            popd >/dev/null || true
-            ((skipped++)) || true
-            continue
-        fi
-        if [[ -n "$remote_owner" ]] && ! owner_guard_is_member "$(pwd)"; then
-            print_info "Skipping $d (owner '$remote_owner' not in MEMBERS)"
-            popd >/dev/null || true
-            ((skipped++)) || true
-            continue
-        fi
 
         # Reset variables for this repo iteration (prevent carryover)
         SHORT_DESCRIPTION=""
@@ -1878,27 +1916,11 @@ run_batch_init() {
     if [[ ${#POSITIONAL_ARGS[@]} -gt 0 ]]; then
         dirs=("${POSITIONAL_ARGS[@]}")
     else
-        # Recursively discover git repos (exclude .bak, .tmp, .temp, archive dirs)
+        # Recursively discover git repositories, pruning build, dependency and cache directories.
         print_info "Scanning for Git repositories in $(pwd)"
-        local find_excludes=(
-            -not -path './.git'
-            -not -path './.bak/*'
-            -not -path './.tmp/*'
-            -not -path './.temp/*'
-            -not -path './.archive/*'
-            -not -path '*/node_modules/*'
-            -not -path '*/.bak/*'
-            -not -path '*/.tmp/*'
-            -not -path '*/.temp/*'
-            -not -path '*/.archive/*'
-        )
-        for _skip in "${SKIP_DIRS[@]}"; do
-            _skip="${_skip%/}" # strip trailing slash
-            find_excludes+=(-not -path "./${_skip}/*" -not -path "*/${_skip}/*")
-        done
-        while IFS= read -r gitdir; do
-            dirs+=("$(dirname "$gitdir")")
-        done < <(find . -name .git "${find_excludes[@]}" | sort)
+        while IFS= read -r repo_dir; do
+            [[ -n "$repo_dir" ]] && dirs+=("$repo_dir")
+        done < <(discover_git_repo_dirs "." "${SKIP_DIRS[@]}" | sort)
     fi
 
     # Filter out excluded directories from explicit positional args too
@@ -2044,6 +2066,9 @@ run_batch_init() {
 
     for d in "${dirs[@]}"; do
         print_info "Processing: $d"
+        if ! batch_remote_preflight "$d" "$d"; then
+            continue
+        fi
 
         pushd "$d" >/dev/null || {
             print_error "Failed to enter $d"
@@ -2052,21 +2077,6 @@ run_batch_init() {
 
         # Ensure git repo initialised for this folder FIRST (before any config operations)
         check_git_repo
-
-        # --- Owner guard: skip repos not owned by MEMBERS ---
-        # Run BEFORE stashing to avoid touching repos we won't process
-        local remote_owner=""
-        owner_guard_resolve_repo "$(pwd)" && remote_owner="$OWNER_GUARD_OWNER"
-        if [[ "$OWNER_GUARD_REPO" == "dev-control" ]]; then
-            print_info "Skipping $d (dev-control is the template source)"
-            popd >/dev/null || true
-            continue
-        fi
-        if [[ -n "$remote_owner" ]] && ! owner_guard_is_member "$(pwd)"; then
-            print_info "Skipping $d (owner '$remote_owner' not in MEMBERS)"
-            popd >/dev/null || true
-            continue
-        fi
 
         # --- Batch lifecycle: stash any local changes and pull latest ---
         local had_stash=false

@@ -413,6 +413,8 @@ teardown() {
         set -e
         grep -q 'apply_repo_owner_priority' '$LOADER'
         grep -q 'Processing: ' '$LOADER'
+        grep -q 'batch_remote_preflight' '$LOADER'
+        grep -q 'discover_git_repo_dirs' '$LOADER'
         ! grep -E -q 'remote_owner.*REUSE_OWNER.*REPO_OWNER|REUSE_OWNER.*remote_owner.*REPO_OWNER' '$LOADER'
     "
     assert_success
@@ -640,7 +642,7 @@ EOF
     run bash -c "
         set -e
         cd '$WORK_DIR'
-        mkdir -p XAOSTECH/design-flows/.git vendor/external/.git node_modules/pkg/.git
+        mkdir -p XAOSTECH/design-flows/.git vendor/external/.git node_modules/pkg/.git build/_deps/vk-bootstrap-src/.git Boid/build/_deps/vulkanmemoryallocator-src/.git
         main() { :; }
         DEV_CONTROL_DIR=\"$DC_DIR\"
         source \"$LOADER\"
@@ -648,8 +650,41 @@ EOF
         grep -q '^./XAOSTECH/design-flows$' '$WORK_DIR/discovered.txt'
         ! grep -q 'vendor/external' '$WORK_DIR/discovered.txt'
         ! grep -q 'node_modules/pkg' '$WORK_DIR/discovered.txt'
+        ! grep -q '/build/_deps/' '$WORK_DIR/discovered.txt'
+        owner_guard_is_pruned_dir './Boid/build/_deps/vulkanmemoryallocator-src'
     "
     assert_success
+}
+
+@test "batch preflight skips unavailable deleted remotes before lifecycle work" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git remote add origin https://github.com/xaoscience/RAA.git
+        mkdir -p '$WORK_DIR/bin'
+        cat > '$WORK_DIR/bin/gh' <<'EOF'
+#!/usr/bin/env bash
+if [[ \"\$1\" == 'repo' && \"\$2\" == 'view' ]]; then
+    printf 'GraphQL: Could not resolve to a Repository with the name '\\''xaoscience/RAA'\\'' (repository)\n' >&2
+    exit 1
+fi
+exit 0
+EOF
+        chmod +x '$WORK_DIR/bin/gh'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        MEMBERS='XAOSTECH, xaoscience'
+        SKIP_DIRS=()
+        INCLUDE_LOCAL=false
+        export PATH='$WORK_DIR/bin:'\"$PATH\"
+        ! batch_remote_preflight '$WORK_DIR' '$WORK_DIR'
+    "
+    assert_success
+    assert_output --partial "unavailable or deleted"
 }
 
 @test "dc-init commit helper does not amend with no staged changes" {

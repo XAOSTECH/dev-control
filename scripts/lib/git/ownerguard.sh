@@ -6,6 +6,9 @@
 # SPDX-Licence-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2025-2026 xaoscience
 
+declare -gA OWNER_GUARD_REMOTE_STATE_CACHE=()
+declare -gA OWNER_GUARD_REMOTE_ERROR_CACHE=()
+
 owner_guard_resolve_repo() {
     local dir="${1:-.}"
     OWNER_GUARD_OWNER=""
@@ -63,9 +66,18 @@ owner_guard_inspect_remote() {
     OWNER_GUARD_REMOTE_ERROR=""
 
     owner_guard_resolve_repo "$dir" || return 1
+    local cache_key="$OWNER_GUARD_NWO"
+    if [[ -n "${OWNER_GUARD_REMOTE_STATE_CACHE[$cache_key]+set}" ]]; then
+        OWNER_GUARD_REMOTE_STATE="${OWNER_GUARD_REMOTE_STATE_CACHE[$cache_key]}"
+        OWNER_GUARD_REMOTE_ERROR="${OWNER_GUARD_REMOTE_ERROR_CACHE[$cache_key]:-}"
+        [[ "$OWNER_GUARD_REMOTE_STATE" == "active" ]]
+        return
+    fi
 
     if ! command -v gh >/dev/null 2>&1; then
         OWNER_GUARD_REMOTE_STATE="gh-unavailable"
+        OWNER_GUARD_REMOTE_STATE_CACHE[$cache_key]="gh-unavailable"
+        OWNER_GUARD_REMOTE_ERROR_CACHE[$cache_key]=""
         return 1
     fi
 
@@ -76,23 +88,78 @@ owner_guard_inspect_remote() {
         else
             OWNER_GUARD_REMOTE_STATE="active"
         fi
+        OWNER_GUARD_REMOTE_STATE_CACHE[$cache_key]="$OWNER_GUARD_REMOTE_STATE"
+        OWNER_GUARD_REMOTE_ERROR_CACHE[$cache_key]=""
         return 0
     fi
 
-    OWNER_GUARD_REMOTE_STATE="unavailable"
     OWNER_GUARD_REMOTE_ERROR="$is_archived"
+    local error_lower="${is_archived,,}"
+    if [[ "$error_lower" =~ bad[[:space:]]credentials|authentication|required|not[[:space:]]logged|401 ]]; then
+        OWNER_GUARD_REMOTE_STATE="auth-failed"
+    elif [[ "$error_lower" =~ 403|forbidden|permission|insufficient|resource[[:space:]]not[[:space:]]accessible|scope ]]; then
+        OWNER_GUARD_REMOTE_STATE="forbidden"
+    elif [[ "$error_lower" =~ 404|not[[:space:]]found|could[[:space:]]not[[:space:]]resolve|repository[[:space:]]not[[:space:]]found|does[[:space:]]not[[:space:]]exist ]]; then
+        OWNER_GUARD_REMOTE_STATE="unavailable"
+    else
+        OWNER_GUARD_REMOTE_STATE="unknown"
+    fi
+    OWNER_GUARD_REMOTE_STATE_CACHE[$cache_key]="$OWNER_GUARD_REMOTE_STATE"
+    OWNER_GUARD_REMOTE_ERROR_CACHE[$cache_key]="$OWNER_GUARD_REMOTE_ERROR"
     return 1
 }
 
 owner_guard_is_archived() {
     local dir="${1:-.}"
-    owner_guard_inspect_remote "$dir" || [[ "$OWNER_GUARD_REMOTE_STATE" == "archived" ]]
+    owner_guard_inspect_remote "$dir" || true
     [[ "$OWNER_GUARD_REMOTE_STATE" == "archived" ]]
+}
+
+owner_guard_is_pruned_dir() {
+    local dir="${1:-.}"
+    shift
+    local normalized="${dir#./}"
+    normalized="/${normalized#/}/"
+
+    case "$normalized" in
+        */.git/* | */.git) return 0 ;;
+        */node_modules/* | */node_modules) return 0 ;;
+        */vendor/* | */vendor) return 0 ;;
+        */.venv/* | */.venv) return 0 ;;
+        */venv/* | */venv) return 0 ;;
+        */target/* | */target) return 0 ;;
+        */dist/* | */dist) return 0 ;;
+        */coverage/* | */coverage) return 0 ;;
+        */.cache/* | */.cache) return 0 ;;
+        */.tmp/* | */.tmp) return 0 ;;
+        */.temp/* | */.temp) return 0 ;;
+        */.bak/* | */.bak) return 0 ;;
+        */.archive/* | */.archive) return 0 ;;
+        */build/* | */build) return 0 ;;
+        */_deps/* | */_deps) return 0 ;;
+    esac
+
+    local skip
+    for skip in "$@"; do
+        skip="${skip#./}"
+        skip="${skip%/}"
+        [[ -n "$skip" ]] || continue
+        if [[ "$dir" == "$skip" || "$dir" == "./$skip" || "$dir" == "$skip/"* || "$dir" == "./$skip/"* || "$(basename "$dir")" == "$skip" ]]; then
+            return 0
+        fi
+    done
+    return 1
 }
 
 owner_guard_discover_git_dirs() {
     local root="${1:-.}"
-    find "$root" -mindepth 1 -maxdepth 5 -type d \
+    if [[ $# -gt 0 ]]; then
+        shift
+    fi
+    find "$root" -mindepth 1 -type d \
         \( -name node_modules -o -name vendor -o -name .venv -o -name venv -o -name target -o -name dist -o -name coverage -o -name .cache -o -name .tmp -o -name .temp -o -name tmp -o -name temp -o -name .archive -o -name .bak -o -name build -o -name _deps -o -name .git \) -prune \
-        -o -exec test -e '{}/.git' ';' -print
+        -o -exec test -e '{}/.git' ';' -print |
+        while IFS= read -r repo_dir; do
+            owner_guard_is_pruned_dir "$repo_dir" "$@" || printf '%s\n' "$repo_dir"
+        done
 }
