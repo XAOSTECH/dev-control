@@ -6,7 +6,11 @@ name: Validate PR for Automerge
 
 on:
   pull_request:
-    types: [opened, reopened, labeled, synchronize, edited, ready_for_review, converted_to_draft]
+    types: [opened, reopened, labeled, synchronize, ready_for_review]
+
+concurrency:
+  group: validate-pr-${{ github.repository }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   pull-requests: read
@@ -47,7 +51,9 @@ jobs:
             let shouldMerge = false;
             let reason = '';
             
-            if (isTrustedBotAuthor(author)) {
+            if (isDraft) {
+              reason = `draft PR ignored: ${author}`;
+            } else if (isTrustedBotAuthor(author)) {
               shouldMerge = true;
               reason = `xaos bot author: ${author}`;
             } else if (isCopilotAutofix) {

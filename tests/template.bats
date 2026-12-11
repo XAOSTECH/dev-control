@@ -1041,6 +1041,10 @@ PY
         assert_success
         run grep -F '^copilot\/' "$workflow"
         assert_success
+        run grep -F 'validate-pr-${{ github.repository }}-${{ github.event.pull_request.number }}' "$workflow"
+        assert_success
+        run grep -F 'cancel-in-progress: true' "$workflow"
+        assert_success
     done
 
     for workflow in \
@@ -1095,6 +1099,14 @@ PY
         run grep -F 'closeResolvedIssue' "$workflow"
         assert_success
         run grep -F 'Security Alerts Require Manual Review' "$workflow"
+        assert_success
+        run grep -F 'dev-control/automerge-attempt' "$workflow"
+        assert_success
+        run grep -F 'merge was already attempted for head SHA' "$workflow"
+        assert_success
+        run grep -F 'Merge API skipped PR #' "$workflow"
+        assert_success
+        run grep -F 'cancel-in-progress: false' "$workflow"
         assert_success
     done
 }
@@ -1228,6 +1240,28 @@ PY
         fi
         grep -qxF 'branch older' .github/workflows/security-autofix.yml
     "
+    assert_success
+}
+
+@test "automerge attempt guard is single-use per head SHA" {
+    run node <<'NODE'
+const attempted = new Set();
+
+function shouldAttempt(headSha, checkRuns) {
+  if (checkRuns.some(run => run.name === 'dev-control/automerge-attempt')) return false;
+  if (attempted.has(headSha)) return false;
+  attempted.add(headSha);
+  return true;
+}
+
+const pr69Sha = '80b83a8ec998e89ebb21ba0f4870a80a74d96c02';
+if (!shouldAttempt(pr69Sha, [])) throw new Error('first PR69 attempt was suppressed');
+if (shouldAttempt(pr69Sha, [])) throw new Error('same PR69 SHA attempted twice');
+if (!shouldAttempt('a'.repeat(40), [])) throw new Error('new head SHA was suppressed');
+
+const existingMarker = [{ name: 'dev-control/automerge-attempt', conclusion: 'neutral' }];
+if (shouldAttempt('b'.repeat(40), existingMarker)) throw new Error('existing attempt marker was ignored');
+NODE
     assert_success
 }
 
