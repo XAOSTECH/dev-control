@@ -230,11 +230,11 @@ is_bot_committer() {
     name_lower=$(sign_identity_lower "$name")
     email_lower=$(sign_identity_lower "$email")
 
-    if [[ "$name_lower" == "$(sign_identity_lower "$bot_name")" ]] ||
-       [[ "$name_lower" == "$(sign_identity_lower "$bot_login")" ]] ||
-       [[ "$email_lower" == "$(sign_identity_lower "$bot_email")" ]] ||
-       [[ "$name_lower" == *"[bot]"* ]] ||
-       [[ "$email_lower" == *"+xaostech[bot]@"* ]]; then
+    if [[ "$name_lower" == "$(sign_identity_lower "$bot_name")" ]] \
+        || [[ "$name_lower" == "$(sign_identity_lower "$bot_login")" ]] \
+        || [[ "$email_lower" == "$(sign_identity_lower "$bot_email")" ]] \
+        || [[ "$name_lower" == *"[bot]"* ]] \
+        || [[ "$email_lower" == *"+xaostech[bot]@"* ]]; then
         return 0
     fi
     return 1
@@ -468,8 +468,8 @@ recreate_sign_range_commit_tree() {
         return 1
     fi
 
-    if [[ "${SIGN_MODE:-false}" == "true" ]] &&
-       [[ -z "${SIGNING_KEY_BY_COMMIT:-}" ]]; then
+    if [[ "${SIGN_MODE:-false}" == "true" ]] \
+        && [[ -z "${SIGNING_KEY_BY_COMMIT:-}" ]]; then
         if ! preflight_signing_keys "$range"; then
             return 1
         fi
@@ -489,7 +489,7 @@ recreate_sign_range_commit_tree() {
         committer_name=$(git show -s --format='%cn' "$c")
         committer_email=$(git show -s --format='%ce' "$c")
         committer_date=$(git show -s --format='%cI' "$c")
-        git show -s --format='%B' "$c" > "$message_file"
+        git show -s --format='%B' "$c" >"$message_file"
 
         if [[ "${REAUTHOR_MODE:-false}" == "true" ]]; then
             author_name=$(git config user.name 2>/dev/null || echo "$author_name")
@@ -519,11 +519,11 @@ recreate_sign_range_commit_tree() {
             }
             new_sha=$(
                 GIT_AUTHOR_NAME="$author_name" \
-                GIT_AUTHOR_EMAIL="$author_email" \
-                GIT_AUTHOR_DATE="$author_date" \
-                GIT_COMMITTER_NAME="$committer_name" \
-                GIT_COMMITTER_EMAIL="$committer_email" \
-                GIT_COMMITTER_DATE="$committer_date" \
+                    GIT_AUTHOR_EMAIL="$author_email" \
+                    GIT_AUTHOR_DATE="$author_date" \
+                    GIT_COMMITTER_NAME="$committer_name" \
+                    GIT_COMMITTER_EMAIL="$committer_email" \
+                    GIT_COMMITTER_DATE="$committer_date" \
                     git commit-tree "-S${signing_key}" -F "$message_file" "${parent_args[@]}" "$tree"
             ) || {
                 rm -f "$message_file"
@@ -541,11 +541,11 @@ recreate_sign_range_commit_tree() {
         else
             new_sha=$(
                 GIT_AUTHOR_NAME="$author_name" \
-                GIT_AUTHOR_EMAIL="$author_email" \
-                GIT_AUTHOR_DATE="$author_date" \
-                GIT_COMMITTER_NAME="$committer_name" \
-                GIT_COMMITTER_EMAIL="$committer_email" \
-                GIT_COMMITTER_DATE="$committer_date" \
+                    GIT_AUTHOR_EMAIL="$author_email" \
+                    GIT_AUTHOR_DATE="$author_date" \
+                    GIT_COMMITTER_NAME="$committer_name" \
+                    GIT_COMMITTER_EMAIL="$committer_email" \
+                    GIT_COMMITTER_DATE="$committer_date" \
                     git commit-tree -F "$message_file" "${parent_args[@]}" "$tree"
             ) || {
                 rm -f "$message_file"
