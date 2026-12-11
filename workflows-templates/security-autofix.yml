@@ -416,90 +416,93 @@ jobs:
               rule:.rule.id,
               severity:.rule.severity,
               file:.most_recent_instance.location.path,
-              line:.most_recent_instance.location.start_line
+              line:.most_recent_instance.location.start_line,
+              message:.most_recent_instance.message.text,
+              html_url:.html_url
             }]' > /tmp/open-alerts-all.json 2>/dev/null || echo '[]' > /tmp/open-alerts-all.json
 
           OPEN_ALERT_COUNT=$(jq 'length' /tmp/open-alerts-all.json)
-          printf -v ALERT_SNAPSHOT '## Security alert snapshot\n\nObserved %s open CodeQL alert(s) by workflow run %s:\n\n%s\n' \
-            "$OPEN_ALERT_COUNT" "$WORKFLOW_URL" \
-            "$(jq -r '.[] | "- [\(.severity | ascii_upcase)] \(.rule) – \(.file):\(.line) – https://github.com/'"$REPO"'/security/code-scanning/\(.number)"' /tmp/open-alerts-all.json)"
-
-          ISSUES_JSON=$(gh issue list --repo "$REPO" --state all --limit 100 \
+          AGGREGATES=$(gh issue list --repo "$REPO" --state all --limit 100 \
             --search '"Security Alerts Require Manual Review" in:title' \
-            --json number,title,state --jq '[.[] | select(.title=="Security Alerts Require Manual Review")]')
-          CANONICAL_ISSUE=$(jq -r '[.[] | select(.state=="OPEN")][0].number // ([.[]] | sort_by(.number) | .[0].number // empty)' <<<"$ISSUES_JSON")
+            --json number,title,state)
+          AGGREGATES=$(jq '[.[] | select(.title=="Security Alerts Require Manual Review")]' <<<"$AGGREGATES")
+          CANONICAL_AGGREGATE=$(jq -r '[.[] | select(.state=="OPEN")][0].number // ([.] | sort_by(.number) | .[0].number // empty)' <<<"$AGGREGATES")
 
-          if [[ "$OPEN_ALERT_COUNT" -gt 0 ]]; then
-            if [[ -n "$CANONICAL_ISSUE" ]]; then
-              CANONICAL_STATE=$(jq -r '.[] | select(.number=='"$CANONICAL_ISSUE"') | .state' <<<"$ISSUES_JSON")
-              if [[ "$CANONICAL_STATE" == "CLOSED" ]]; then
-                gh issue reopen "$CANONICAL_ISSUE" --repo "$REPO" 2>/dev/null || \
-                  gh api --method PATCH "repos/$REPO/issues/$CANONICAL_ISSUE" -f state='open' >/dev/null
-              fi
-              gh issue edit "$CANONICAL_ISSUE" --repo "$REPO" \
-                --remove-label "stale" \
-                --add-label "security-review,help-wanted,automerge" 2>/dev/null || true
-              gh issue comment "$CANONICAL_ISSUE" --repo "$REPO" --body "$ALERT_SNAPSHOT"
-              echo "Updated aggregate manual-review issue #$CANONICAL_ISSUE with $OPEN_ALERT_COUNT open alert(s)"
-            else
-              printf -v ISSUE_BODY '## Security alerts require manual review\n\n<!-- dev-control:security-tracking type="aggregate" -->\n\n%s\n' "$ALERT_SNAPSHOT"
-              if ISSUE_URL=$(gh issue create \
-                --repo "$REPO" \
-                --title "Security Alerts Require Manual Review" \
-                --label "security-review,help-wanted,automerge" \
-                --body "$ISSUE_BODY"); then
-                CANONICAL_ISSUE="${ISSUE_URL##*/}"
-                echo "Created aggregate manual-review issue: $ISSUE_URL"
-              else
-                echo "::error::Could not create aggregate manual-review issue"
-              fi
-            fi
-
-            while IFS= read -r duplicate; do
-              [[ -n "$duplicate" ]] || continue
-              [[ "$duplicate" == "$CANONICAL_ISSUE" ]] && continue
-              DUPLICATE_STATE=$(jq -r '.[] | select(.number=='"$duplicate"') | .state' <<<"$ISSUES_JSON")
-              gh issue edit "$duplicate" --repo "$REPO" --add-label "stale" 2>/dev/null || true
-              gh issue comment "$duplicate" --repo "$REPO" \
-                --body "Marked stale and superseded by issue #${CANONICAL_ISSUE:-unknown}. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
-              if [[ "$DUPLICATE_STATE" == "OPEN" ]]; then
-                gh api --method PATCH "repos/$REPO/issues/$duplicate" \
-                  -f state='closed' -f state_reason='duplicate' >/dev/null 2>&1 || true
-              fi
-            done < <(jq -r '.[].number' <<<"$ISSUES_JSON")
-          else
+          if [[ "$OPEN_ALERT_COUNT" -eq 0 ]]; then
             while IFS= read -r resolved_issue; do
               [[ -n "$resolved_issue" ]] || continue
-              RESOLVED_STATE=$(jq -r '.[] | select(.number=='"$resolved_issue"') | .state' <<<"$ISSUES_JSON")
               gh issue edit "$resolved_issue" --repo "$REPO" --remove-label "stale" 2>/dev/null || true
               gh issue comment "$resolved_issue" --repo "$REPO" \
                 --body "Resolved: no open CodeQL alerts remain. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
-              if [[ "$RESOLVED_STATE" == "OPEN" ]]; then
-                gh api --method PATCH "repos/$REPO/issues/$resolved_issue" \
-                  -f state='closed' -f state_reason='completed' >/dev/null 2>&1 || true
-              fi
-            done < <(jq -r '.[].number' <<<"$ISSUES_JSON")
-          fi
+              gh api --method PATCH "repos/$REPO/issues/$resolved_issue" \
+                -f state='closed' -f state_reason='completed' >/dev/null 2>&1 || true
+            done < <(jq -r '.[].number' <<<"$AGGREGATES")
+          elif [[ -n "$CANONICAL_AGGREGATE" ]]; then
+            printf -v ALERT_SNAPSHOT '## Security alert snapshot\n\nObserved %s open CodeQL alert(s) by workflow run %s:\n\n%s\n' \
+              "$OPEN_ALERT_COUNT" "$WORKFLOW_URL" \
+              "$(jq -r '.[] | "- [\(.severity | ascii_upcase)] \(.rule) – \(.file):\(.line) – https://github.com/'"$REPO"'/security/code-scanning/\(.number)"' /tmp/open-alerts-all.json)"
 
-          gh issue list --repo "$REPO" --state open --limit 100 \
-            --search 'Copilot SWE: fix CodeQL alert' \
-            --json number,title \
-            | jq -r '.[] | select(.title | startswith("Copilot SWE: fix CodeQL alert #")) | .number' \
-            | while IFS= read -r old_issue; do
-                [[ -n "$old_issue" ]] || continue
-                OLD_ALERT_NUMBER=$(gh issue view "$old_issue" --repo "$REPO" --json title --jq '.title' | sed -nE 's/^Copilot SWE: fix CodeQL alert #([0-9]+).*/\1/p')
-                if [[ "$OPEN_ALERT_COUNT" -eq 0 ]] || ! jq -e --argjson number "$OLD_ALERT_NUMBER" 'any(.[]; .number==$number)' /tmp/open-alerts-all.json >/dev/null 2>&1; then
-                  gh issue edit "$old_issue" --repo "$REPO" --remove-label "stale" 2>/dev/null || true
-                  gh issue comment "$old_issue" --repo "$REPO" \
-                    --body "The matching CodeQL alert is no longer open. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
-                  gh api --method PATCH "repos/$REPO/issues/$old_issue" \
-                    -f state='closed' -f state_reason='completed' >/dev/null 2>&1 || true
-                else
-                  gh issue edit "$old_issue" --repo "$REPO" --remove-label "stale" 2>/dev/null || true
-                  gh issue comment "$old_issue" --repo "$REPO" \
-                    --body "The matching CodeQL alert remains open. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
-                fi
-              done
+            REPLACEMENTS=$(gh issue list --repo "$REPO" --state all --limit 100 \
+              --search '"Security Alerts Require Manual Review – Remaining Open Alerts" in:title' \
+              --json number,title,state,body)
+            REPLACEMENT=$(jq -r '[.[] | select(.title=="Security Alerts Require Manual Review – Remaining Open Alerts")][0].number // empty' <<<"$REPLACEMENTS")
+
+            if [[ -z "$REPLACEMENT" ]]; then
+              printf -v REPLACEMENT_BODY '## Security alerts require manual review\n\n<!-- dev-control:security-tracking type="replacement" -->\n\n%s\n' "$ALERT_SNAPSHOT"
+              if ISSUE_URL=$(gh issue create \
+                --repo "$REPO" \
+                --title "Security Alerts Require Manual Review – Remaining Open Alerts" \
+                --label "security-review,help-wanted,automerge" \
+                --body "$REPLACEMENT_BODY"); then
+                REPLACEMENT="${ISSUE_URL##*/}"
+                echo "Created replacement issue #$REPLACEMENT for $OPEN_ALERT_COUNT remaining alert(s)"
+              else
+                echo "::error::Could not create replacement issue"
+                exit 1
+              fi
+            else
+              REPLACEMENT_STATE=$(jq -r '[.[] | select(.title=="Security Alerts Require Manual Review – Remaining Open Alerts")][0].state // "OPEN"' <<<"$REPLACEMENTS")
+              if [[ "$REPLACEMENT_STATE" == "CLOSED" ]]; then
+                gh issue reopen "$REPLACEMENT" --repo "$REPO" 2>/dev/null || true
+              fi
+              gh issue edit "$REPLACEMENT" --repo "$REPO" \
+                --remove-label "stale" \
+                --add-label "security-review,help-wanted,automerge" 2>/dev/null || true
+              gh issue comment "$REPLACEMENT" --repo "$REPO" --body "$ALERT_SNAPSHOT" 2>/dev/null || true
+            fi
+
+            gh issue view "$CANONICAL_AGGREGATE" --repo "$REPO" --json title,body,comments > /tmp/aggregate-history.json
+            jq -r --arg run "$WORKFLOW_URL" --arg replacement "$REPLACEMENT" --arg repo "$REPO" '
+              "## Consolidated tracking archive\n\n" +
+              "<!-- dev-control:security-consolidation -->\n\n" +
+              "This aggregate issue is stale and superseded by replacement issue #" + $replacement +
+              " (https://github.com/" + $repo + "/issues/" + $replacement + ").\n\n" +
+              "### Original title\n\n" + (.title // "") + "\n\n" +
+              "### Original description\n\n" + ((.body // "") | tostring) + "\n\n" +
+              "### Original comments\n\n" +
+              ([.comments[]? |
+                "#### Comment by @" + ((.author.login // "unknown") | tostring) +
+                " at " + ((.createdAt // "") | tostring) + "\n\n" +
+                ((.body // "") | tostring)
+              ] | join("\n\n")) +
+              "\n\nWorkflow run: " + $run
+            ' /tmp/aggregate-history.json > /tmp/aggregate-archive.md
+
+            gh issue edit "$CANONICAL_AGGREGATE" --repo "$REPO" --add-label "stale" 2>/dev/null || true
+            gh issue comment "$CANONICAL_AGGREGATE" --repo "$REPO" --body-file /tmp/aggregate-archive.md 2>/dev/null || true
+            gh api --method PATCH "repos/$REPO/issues/$CANONICAL_AGGREGATE" \
+              -f state='closed' -f state_reason='completed' >/dev/null 2>&1 || true
+
+            while IFS= read -r duplicate; do
+              [[ -n "$duplicate" ]] || continue
+              [[ "$duplicate" == "$CANONICAL_AGGREGATE" ]] && continue
+              gh issue edit "$duplicate" --repo "$REPO" --add-label "stale" 2>/dev/null || true
+              gh issue comment "$duplicate" --repo "$REPO" \
+                --body "Marked stale and superseded by replacement issue #$REPLACEMENT. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+              gh api --method PATCH "repos/$REPO/issues/$duplicate" \
+                -f state='closed' -f state_reason='duplicate' >/dev/null 2>&1 || true
+            done < <(jq -r '.[].number' <<<"$AGGREGATES")
+          fi
 
           echo "hardcoded=$HARDCODED" >> "$GITHUB_OUTPUT"
           echo "autofixed=$AUTOFIXED" >> "$GITHUB_OUTPUT"

@@ -922,6 +922,14 @@ EOF
         assert_success
         run grep -F 'Security Alerts Require Manual Review' "$workflow"
         assert_success
+        run grep -F 'Security Alerts Require Manual Review – Remaining Open Alerts' "$workflow"
+        assert_success
+        run grep -F 'dev-control:security-consolidation' "$workflow"
+        assert_success
+        run grep -F 'Original description' "$workflow"
+        assert_success
+        run grep -F 'Original comments' "$workflow"
+        assert_success
         run grep -F 'dev-control:security-tracking' "$workflow"
         assert_success
         run grep -F 'dev-control:security-alert' "$workflow"
@@ -929,8 +937,6 @@ EOF
         run grep -F 'state_reason=' "$workflow"
         assert_success
         run grep -F 'state=' "$workflow"
-        assert_success
-        run grep -F 'gh issue reopen' "$workflow"
         assert_success
         run grep -F 'security-review,help-wanted,automerge' "$workflow"
         assert_success
@@ -954,7 +960,7 @@ for index, line in enumerate(lines):
 PY
         "
         assert_success
-        run grep -F 'printf -v ISSUE_BODY' "$workflow"
+        run grep -F 'printf -v REPLACEMENT_BODY' "$workflow"
         assert_success
         run grep -F 'fix/copilot-autofix-$NUMBER' "$workflow"
         assert_success
@@ -979,11 +985,13 @@ PY
         "$DC_DIR/workflows-templates/auto-remediate.yml"; do
         run grep -F 'Security Alerts Require Manual Review' "$workflow"
         assert_success
+        run grep -F 'Security Alerts Require Manual Review – Remaining Open Alerts' "$workflow"
+        assert_success
+        run grep -F 'dev-control:security-consolidation' "$workflow"
+        assert_success
         run grep -F 'dev-control:security-tracking' "$workflow"
         assert_success
         run grep -F 'state all' "$workflow"
-        assert_success
-        run grep -F 'gh issue reopen' "$workflow"
         assert_success
         run grep -F 'state_reason=' "$workflow"
         assert_success
