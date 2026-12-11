@@ -1644,8 +1644,8 @@ template_selection_is_target_path() {
     if [[ ",${selection// /}," =~ ,[Aa], ]]; then
         case "$path" in
             README.md | docs/* | .github/workflows/* | .github/actions/* | \
-            .github/ISSUE_TEMPLATE/* | .github/dependabot.yml | .github/PULL_REQUEST_TEMPLATE.md | \
-            LICENSE* | LICENCE*)
+                .github/ISSUE_TEMPLATE/* | .github/dependabot.yml | .github/PULL_REQUEST_TEMPLATE.md | \
+                LICENSE* | LICENCE*)
                 return 0
                 ;;
         esac
