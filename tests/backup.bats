@@ -99,7 +99,7 @@ teardown() {
     assert_success
 }
 
-@test "sign preflight uses matching bot and personal keys for mixed committer identities" {
+@test "sign preflight reattributes bot committer to matching host key" {
     local gnupg_home="$TEST_REPO/gpg"
     mkdir -p "$gnupg_home"
     chmod 700 "$gnupg_home"
@@ -112,6 +112,8 @@ teardown() {
         gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
             'xaos-bot <262248812+xaos-bot@users.noreply.github.com>' rsa2048 sign 0 >/dev/null 2>&1
         cd '$TEST_REPO'
+        git config user.name 'xaoscience'
+        git config user.email '69734795+xaoscience@users.noreply.github.com'
         git config commit.gpgsign false
         git config tag.gpgsign false
 
@@ -144,19 +146,18 @@ teardown() {
         [[ \"\$(git log -1 --format='%cn')\" == 'xaoscience' ]]
 
         bot_new=\$(git rev-parse HEAD~1)
-        [[ \"\$(git show -s --format='%cn' \"\$bot_new\")\" == 'xaostech[bot]' ]]
-        [[ \"\$(git show -s --format='%ce' \"\$bot_new\")\" == '260314499+xaostech[bot]@users.noreply.github.com' ]]
+        [[ \"\$(git show -s --format='%cn' \"\$bot_new\")\" == 'xaoscience' ]]
+        [[ \"\$(git show -s --format='%ce' \"\$bot_new\")\" == '69734795+xaoscience@users.noreply.github.com' ]]
         [[ \"\$(git show -s --format='%G?' \"\$bot_new\")\" == 'G' ]]
         [[ \"\$(git show -s --format='%G?' HEAD)\" == 'G' ]]
-        bot_fingerprint=\$(gpg --with-colons --list-secret-keys 262248812+xaos-bot@users.noreply.github.com 2>/dev/null | awk -F: '/^fpr:/{print \$10; exit}')
         personal_fingerprint=\$(gpg --with-colons --list-secret-keys 69734795+xaoscience@users.noreply.github.com 2>/dev/null | awk -F: '/^fpr:/{print \$10; exit}')
-        [[ \"\$(git show -s --format='%GF' \"\$bot_new\")\" == \"\$bot_fingerprint\" ]]
+        [[ \"\$(git show -s --format='%GF' \"\$bot_new\")\" == \"\$personal_fingerprint\" ]]
         [[ \"\$(git show -s --format='%GF' HEAD)\" == \"\$personal_fingerprint\" ]]
     "
     assert_success
 }
 
-@test "sign preflight falls back to host key for bot committer without bot key" {
+@test "sign preflight reattributes unavailable bot committer to host key" {
     local gnupg_home="$TEST_REPO/gpg-no-bot"
     mkdir -p "$gnupg_home"
     chmod 700 "$gnupg_home"
@@ -167,6 +168,8 @@ teardown() {
         gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
             'xaoscience <69734795+xaoscience@users.noreply.github.com>' rsa2048 sign 0 >/dev/null 2>&1
         cd '$TEST_REPO'
+        git config user.name 'xaoscience'
+        git config user.email '69734795+xaoscience@users.noreply.github.com'
         git config commit.gpgsign false
         git config tag.gpgsign false
         GIT_AUTHOR_NAME='xaoscience' GIT_AUTHOR_EMAIL='69734795+xaoscience@users.noreply.github.com' \
@@ -186,8 +189,8 @@ teardown() {
         preflight_signing_keys \"\$RANGE\"
         [[ \"\$(git rev-parse HEAD)\" == \"\$before\" ]]
         recreate_sign_range_commit_tree \"\$RANGE\"
-        [[ \"\$(git show -s --format='%cn' HEAD)\" == 'xaostech[bot]' ]]
-        [[ \"\$(git show -s --format='%ce' HEAD)\" == '260314499+xaostech[bot]@users.noreply.github.com' ]]
+        [[ \"\$(git show -s --format='%cn' HEAD)\" == 'xaoscience' ]]
+        [[ \"\$(git show -s --format='%ce' HEAD)\" == '69734795+xaoscience@users.noreply.github.com' ]]
         [[ \"\$(git show -s --format='%G?' HEAD)\" == 'G' ]]
         [[ \"\$(git show -s --format='%GF' HEAD)\" == \"\$(gpg --with-colons --list-secret-keys 69734795+xaoscience@users.noreply.github.com 2>/dev/null | awk -F: '/^fpr:/{print \$10; exit}')\" ]]
     "

@@ -173,53 +173,6 @@ resolve_secret_key_for_email() {
     return 1
 }
 
-resolve_secret_key_for_bot() {
-    local committer_name="${1:-}"
-    local committer_email="${2:-}"
-    local bot_name="${BOT_NAME:-$(git config --get dc-init.bot-name 2>/dev/null || echo xaos-bot)}"
-    local bot_email="${BOT_EMAIL:-$(git config --get dc-init.bot-email 2>/dev/null || echo 262248812+xaos-bot@users.noreply.github.com)}"
-    local bot_login="${BOT_APP_LOGIN:-}"
-    [[ -n "$bot_login" ]] || bot_login="xaostech[bot]"
-
-    local current_key="" current_fingerprint=""
-    local uid_field uid_lower wanted
-    local -a wanted_values=(
-        "$(sign_identity_lower "$committer_email")"
-        "$(sign_identity_lower "$bot_email")"
-        "$(sign_identity_lower "$bot_name")"
-        "$(sign_identity_lower "$bot_login")"
-        "$(sign_identity_lower "$committer_name")"
-    )
-
-    while IFS=: read -r -a cols; do
-        case "${cols[0]}" in
-            sec)
-                current_key="${cols[4]}"
-                current_fingerprint=""
-                ;;
-            fpr)
-                if [[ -n "$current_key" && -z "$current_fingerprint" ]]; then
-                    current_fingerprint="${cols[9]}"
-                fi
-                ;;
-            uid)
-                [[ -n "$current_key" ]] || continue
-                uid_field="${cols[9]}"
-                uid_lower=$(sign_identity_lower "$uid_field")
-                for wanted in "${wanted_values[@]}"; do
-                    [[ -n "$wanted" ]] || continue
-                    if [[ "$uid_lower" == *"$wanted"* ]]; then
-                        printf '%s|%s\n' "$current_key" "$current_fingerprint"
-                        return 0
-                    fi
-                done
-                ;;
-        esac
-    done < <(gpg --batch --with-colons --with-fingerprint --list-secret-keys 2>/dev/null)
-
-    return 1
-}
-
 is_bot_committer() {
     local name="${1:-}"
     local email="${2:-}"
@@ -250,24 +203,23 @@ resolve_signing_key_for_commit() {
     author_email=$(git show -s --format='%ae' "$commit_sha")
 
     if is_bot_committer "$committer_name" "$committer_email"; then
-        resolved=$(resolve_secret_key_for_bot "$committer_name" "$committer_email") || true
-        if [[ -n "$resolved" ]]; then
-            printf '%s|bot\n' "$resolved"
-            return 0
-        fi
+        local host_name host_email
+        host_name=$(git config --get user.name 2>/dev/null || true)
+        host_email=$(git config --get user.email 2>/dev/null || true)
+        [[ -n "$host_name" ]] || host_name="$author_name"
+        [[ -n "$host_email" ]] || host_email="$author_email"
 
-        resolved=$(resolve_secret_key_for_email "$author_email") || true
+        resolved=$(resolve_secret_key_for_email "$host_email") || true
         if [[ -z "$resolved" ]]; then
-            resolved=$(resolve_secret_key_for_email "$(git config --get user.email 2>/dev/null || true)") || true
+            resolved=$(resolve_secret_key_for_email "$author_email") || true
         fi
         if [[ -n "$resolved" ]]; then
-            print_warning "No bot GPG key is available for commit ${commit_sha:0:7}; preserving bot committer and signing with the matching host key" >&2
-            printf '%s|personal-fallback\n' "$resolved"
+            printf '%s|host-committer\n' "$resolved"
             return 0
         fi
 
-        print_error "No bot GPG secret key or matching host GPG key is available"
-        print_error "Configure a matching key before signing commit ${commit_sha:0:7}"
+        print_error "No matching host GPG key is available for bot-committed commit ${commit_sha:0:7}"
+        print_error "Configure ${host_name:-the host user} <${host_email:-host email}> before signing"
         return 1
     else
         resolved=$(resolve_secret_key_for_email "$committer_email") || true
@@ -281,82 +233,9 @@ resolve_signing_key_for_commit() {
     fi
 }
 
-import_available_gpg_secret_if_needed() {
-    local repovars="${DEV_CONTROL_DIR:-}/config/profiles/repoVars.env"
-    local key_name="${GPG_PRIVATE_KEY_SECRET:-}"
-    local pass_name="${GPG_PASSPHRASE_SECRET:-}"
-    if [[ -f "$repovars" ]]; then
-        [[ -n "$key_name" ]] || key_name=$(sed -n 's/^GPG_PRIVATE_KEY_SECRET=//p' "$repovars" | head -n1 | tr -d '"')
-        [[ -n "$pass_name" ]] || pass_name=$(sed -n 's/^GPG_PASSPHRASE_SECRET=//p' "$repovars" | head -n1 | tr -d '"')
-    fi
-
-    local candidate private_key=""
-    for candidate in BOT_GPG_PRIVATE_KEY GPG_PRIVATE_KEY "$key_name"; do
-        [[ -n "$candidate" ]] || continue
-        private_key="${!candidate:-}"
-        [[ -n "$private_key" ]] || continue
-        if [[ "$private_key" == *"BEGIN PGP PRIVATE KEY BLOCK"* ]]; then
-            break
-        fi
-        private_key=""
-    done
-    [[ -n "$private_key" ]] || return 0
-
-    local key_file
-    key_file=$(mktemp "/tmp/dc-fix-bot-gpg.XXXXXX")
-    chmod 600 "$key_file"
-    printf '%s\n' "$private_key" >"$key_file"
-    if ! gpg --batch --import "$key_file" >/dev/null 2>&1; then
-        rm -f "$key_file"
-        print_error "Configured bot GPG private key could not be imported"
-        return 1
-    fi
-    rm -f "$key_file"
-
-    local fingerprint
-    fingerprint=$(gpg --batch --with-colons --list-secret-keys 2>/dev/null | awk -F: '/^fpr:/{print $10; exit}')
-    [[ -n "$fingerprint" ]] || {
-        print_error "Imported bot GPG key could not be resolved"
-        return 1
-    }
-
-    local passphrase=""
-    for candidate in BOT_GPG_PASSPHRASE GPG_PASSPHRASE "$pass_name"; do
-        [[ -n "$candidate" ]] || continue
-        passphrase="${!candidate:-}"
-        [[ -n "$passphrase" ]] || continue
-        break
-    done
-
-    if [[ -n "$passphrase" ]] && command -v gpg-connect-agent >/dev/null 2>&1 && command -v xxd >/dev/null 2>&1; then
-        local keygrip grip hex
-        while IFS=: read -r -a cols; do
-            [[ "${cols[0]}" == "grp" ]] || continue
-            keygrip="${cols[9]}"
-            [[ -n "$keygrip" ]] || continue
-            hex=$(printf '%s' "$passphrase" | xxd -p -u | tr -d '\n')
-            gpg-connect-agent "PRESET_PASSPHRASE $keygrip -1 $hex" /bye >/dev/null 2>&1 || true
-        done < <(gpg --batch --with-colons --with-keygrip --list-secret-keys "$fingerprint" 2>/dev/null)
-    fi
-
-    local bot_name="${BOT_NAME:-$(git config --get dc-init.bot-name 2>/dev/null || echo xaos-bot)}"
-    local bot_email="${BOT_EMAIL:-$(git config --get dc-init.bot-email 2>/dev/null || echo 262248812+xaos-bot@users.noreply.github.com)}"
-    if [[ -n "$passphrase" ]] && ! gpg --list-keys 2>/dev/null | grep -qF "$bot_email"; then
-        gpg --batch --pinentry-mode loopback --passphrase "$passphrase" \
-            --quick-add-uid "$fingerprint" "${bot_name} <${bot_email}>" >/dev/null 2>&1 || true
-    fi
-
-    print_success "Imported configured bot GPG secret key"
-    return 0
-}
-
 preflight_signing_keys() {
     local range="$1"
     local -a commits=()
-
-    if ! import_available_gpg_secret_if_needed; then
-        return 1
-    fi
 
     if [[ "$range" == "--root" ]]; then
         mapfile -t commits < <(git rev-list --topo-order --reverse HEAD)
@@ -418,9 +297,8 @@ verify_github_commit_signatures() {
     [[ ${#entries[@]} -gt 0 ]] || return 0
 
     if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
-        print_warning "GitHub verification could not be checked because gh is not authenticated"
-        print_warning "The commits were verified only by the local GPG keyring"
-        return 0
+        print_error "GitHub verification could not be checked because gh is not authenticated"
+        return 1
     fi
     if ! git remote get-url origin >/dev/null 2>&1; then
         print_info "No origin remote; skipping GitHub signature verification"
@@ -455,11 +333,6 @@ verify_github_commit_signatures() {
         done
 
         if [[ "$verified" != "true" ]]; then
-            if [[ "$kind" == "personal-fallback" ]]; then
-                print_warning "GitHub did not verify fallback-signed commit ${sha:0:7}: $reason"
-                print_warning "Bot committer identity was preserved; host-key signature is retained"
-                continue
-            fi
             print_error "GitHub could not verify rewritten commit ${sha:0:7}: $reason"
             if [[ "$reason" == "unknown_key" ]]; then
                 print_error "The signing key is not registered to the matching GitHub identity"
@@ -493,7 +366,7 @@ recreate_sign_range_commit_tree() {
     fi
 
     if [[ "${SIGN_MODE:-false}" == "true" ]] \
-        && [[ -z "${SIGNING_KEY_BY_COMMIT:-}" ]]; then
+        && ! declare -p SIGNING_KEY_BY_COMMIT >/dev/null 2>&1; then
         if ! preflight_signing_keys "$range"; then
             return 1
         fi
@@ -543,6 +416,10 @@ recreate_sign_range_commit_tree() {
                 print_error "No preflight signing key for commit ${c:0:7}"
                 return 1
             }
+            if [[ "$signing_kind" == "host-committer" ]]; then
+                committer_name=$(git config --get user.name 2>/dev/null || echo "$author_name")
+                committer_email=$(git config --get user.email 2>/dev/null || echo "$author_email")
+            fi
             new_sha=$(
                 GIT_AUTHOR_NAME="$author_name" \
                     GIT_AUTHOR_EMAIL="$author_email" \
@@ -625,6 +502,12 @@ recreate_sign_range_commit_tree() {
         git reset --hard "$old_tip" >/dev/null
         git update-ref "refs/heads/$branch" "$old_tip" "$new_tip" 2>/dev/null || true
         return 1
+    fi
+
+    if ! git remote get-url origin >/dev/null 2>&1; then
+        print_success "Signed local history; no origin remote configured"
+        SIGNATURES_ALREADY_APPLIED="true"
+        return 0
     fi
 
     print_info "Auto-pushing recreated signed commits to origin/$branch"
