@@ -103,7 +103,7 @@ RECONSTRUCT_AUTO=false                                          # if true, try m
 ALLOW_OVERRIDE_SAME_BRANCH=${ALLOW_OVERRIDE_SAME_BRANCH:-false} # if true, auto-confirm destructive override of original branch when safe
 UPDATE_WORKTREES=${UPDATE_WORKTREES:-false}                     # if true, attempt to update checked-out worktrees for target branch after pushing
 # Atomic preserve mode: perform deterministic commit-tree recreation + sign + date set in a single pass
-ATOMIC_PRESERVE=${ATOMIC_PRESERVE:-false} # set via --atomic-preserve to enable atomic/deterministic preserve
+ATOMIC_PRESERVE=${ATOMIC_PRESERVE:-false}                             # set via --atomic-preserve to enable atomic/deterministic preserve
 PRESERVE_SUPERSEDED_COMMITTER=${PRESERVE_SUPERSEDED_COMMITTER:-false} # add original committer as Co-authored-by when host verification changes the committer
 
 # Restore options
