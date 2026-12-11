@@ -292,6 +292,21 @@ normalize_sign_range() {
     fi
 }
 
+append_preserved_coauthor() {
+    local message_file="$1"
+    local name="$2"
+    local email="$3"
+
+    [[ -n "$message_file" && -f "$message_file" ]] || return 1
+    [[ -n "$name" && -n "$email" ]] || return 0
+    if grep -qiF "Co-authored-by: ${name} <${email}>" "$message_file"; then
+        return 0
+    fi
+
+    printf '\nCo-authored-by: %s <%s>\n' "$name" "$email" >>"$message_file"
+    return 0
+}
+
 verify_github_commit_signatures() {
     local -a entries=("$@")
     [[ ${#entries[@]} -gt 0 ]] || return 0
@@ -386,6 +401,10 @@ recreate_sign_range_commit_tree() {
         committer_name=$(git show -s --format='%cn' "$c")
         committer_email=$(git show -s --format='%ce' "$c")
         committer_date=$(git show -s --format='%cI' "$c")
+        local original_author_name="$author_name"
+        local original_author_email="$author_email"
+        local original_committer_name="$committer_name"
+        local original_committer_email="$committer_email"
         git show -s --format='%B' "$c" >"$message_file"
 
         if [[ "${REAUTHOR_MODE:-false}" == "true" ]]; then
@@ -419,6 +438,15 @@ recreate_sign_range_commit_tree() {
             if [[ "$signing_kind" == "host-committer" ]]; then
                 committer_name=$(git config --get user.name 2>/dev/null || echo "$author_name")
                 committer_email=$(git config --get user.email 2>/dev/null || echo "$author_email")
+                if [[ "$original_committer_name" != "$committer_name" || "$original_committer_email" != "$committer_email" ]]; then
+                    append_preserved_coauthor "$message_file" "$original_committer_name" "$original_committer_email"
+                    print_info "Preserved original committer $original_committer_name <$original_committer_email> as Co-authored-by for commit ${c:0:7}"
+                    print_info "Verification committer: $committer_name <$committer_email>"
+                fi
+            fi
+            if [[ "$author_name" != "$original_author_name" || "$author_email" != "$original_author_email" ]]; then
+                append_preserved_coauthor "$message_file" "$original_author_name" "$original_author_email"
+                print_info "Preserved original author $original_author_name <$original_author_email> as Co-authored-by for commit ${c:0:7}"
             fi
             new_sha=$(
                 GIT_AUTHOR_NAME="$author_name" \

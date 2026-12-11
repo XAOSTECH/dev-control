@@ -99,7 +99,7 @@ teardown() {
     assert_success
 }
 
-@test "sign preflight reattributes bot committer to matching host key" {
+@test "sign preflight preserves bot committer as Co-authored-by under host verification" {
     local gnupg_home="$TEST_REPO/gpg"
     mkdir -p "$gnupg_home"
     chmod 700 "$gnupg_home"
@@ -109,8 +109,6 @@ teardown() {
         export GNUPGHOME='$gnupg_home'
         gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
             'xaoscience <69734795+xaoscience@users.noreply.github.com>' rsa2048 sign 0 >/dev/null 2>&1
-        gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
-            'xaos-bot <262248812+xaos-bot@users.noreply.github.com>' rsa2048 sign 0 >/dev/null 2>&1
         cd '$TEST_REPO'
         git config user.name 'xaoscience'
         git config user.email '69734795+xaoscience@users.noreply.github.com'
@@ -153,11 +151,12 @@ teardown() {
         personal_fingerprint=\$(gpg --with-colons --list-secret-keys 69734795+xaoscience@users.noreply.github.com 2>/dev/null | awk -F: '/^fpr:/{print \$10; exit}')
         [[ \"\$(git show -s --format='%GF' \"\$bot_new\")\" == \"\$personal_fingerprint\" ]]
         [[ \"\$(git show -s --format='%GF' HEAD)\" == \"\$personal_fingerprint\" ]]
+        git show -s --format='%B' \"\$bot_new\" | grep -Fq 'Co-authored-by: xaostech[bot] <260314499+xaostech[bot]@users.noreply.github.com>'
     "
     assert_success
 }
 
-@test "sign preflight reattributes unavailable bot committer to host key" {
+@test "sign preflight preserves unavailable bot committer as Co-authored-by" {
     local gnupg_home="$TEST_REPO/gpg-no-bot"
     mkdir -p "$gnupg_home"
     chmod 700 "$gnupg_home"
@@ -193,6 +192,7 @@ teardown() {
         [[ \"\$(git show -s --format='%ce' HEAD)\" == '69734795+xaoscience@users.noreply.github.com' ]]
         [[ \"\$(git show -s --format='%G?' HEAD)\" == 'G' ]]
         [[ \"\$(git show -s --format='%GF' HEAD)\" == \"\$(gpg --with-colons --list-secret-keys 69734795+xaoscience@users.noreply.github.com 2>/dev/null | awk -F: '/^fpr:/{print \$10; exit}')\" ]]
+        git show -s --format='%B' HEAD | grep -Fq 'Co-authored-by: xaostech[bot] <260314499+xaostech[bot]@users.noreply.github.com>'
     "
     assert_success
 }

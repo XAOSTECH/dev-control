@@ -1304,6 +1304,10 @@ EOF
     assert_success
     run grep -F 'RESTORE_RESOLVED_TARGET' "$DC_DIR/scripts/lib/git/restore.sh"
     assert_success
+    run grep -F 'append_preserved_coauthor' "$DC_DIR/scripts/lib/git/sign.sh"
+    assert_success
+    run grep -F 'Co-authored-by: %s <%s>' "$DC_DIR/scripts/lib/git/sign.sh"
+    assert_success
 }
 
 @test "CodeQL remediation commits and Copilot histories include clickable provenance" {
