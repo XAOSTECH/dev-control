@@ -934,6 +934,26 @@ EOF
         assert_success
         run grep -F 'security-review,help-wanted,automerge' "$workflow"
         assert_success
+        run grep -F 'open-alerts-all.json' "$workflow"
+        assert_success
+        run grep -F 'ALERT_SNAPSHOT' "$workflow"
+        assert_success
+        run grep -F 'Resolved: no open CodeQL alerts remain' "$workflow"
+        assert_success
+        run bash -c "
+            python3 - '$workflow' <<'PY'
+import re
+import sys
+text = open(sys.argv[1], encoding='utf-8').read()
+lines = text.splitlines()
+for index, line in enumerate(lines):
+    if 'gh issue edit' not in line:
+        continue
+    block = '\\n'.join(lines[index:index + 6])
+    assert not re.search(r'(?:--body|--body-file)(?:=|[[:space:]]|$)', block)
+PY
+        "
+        assert_success
         run grep -F 'printf -v ISSUE_BODY' "$workflow"
         assert_success
         run grep -F 'fix/copilot-autofix-$NUMBER' "$workflow"
@@ -966,6 +986,24 @@ EOF
         run grep -F 'gh issue reopen' "$workflow"
         assert_success
         run grep -F 'state_reason=' "$workflow"
+        assert_success
+        run grep -F 'open-alerts-all.json' "$workflow"
+        assert_success
+        run grep -F 'ALERT_SNAPSHOT' "$workflow"
+        assert_success
+        run bash -c "
+            python3 - '$workflow' <<'PY'
+import re
+import sys
+text = open(sys.argv[1], encoding='utf-8').read()
+lines = text.splitlines()
+for index, line in enumerate(lines):
+    if 'gh issue edit' not in line:
+        continue
+    block = '\\n'.join(lines[index:index + 6])
+    assert not re.search(r'(?:--body|--body-file)(?:=|[[:space:]]|$)', block)
+PY
+        "
         assert_success
     done
 }

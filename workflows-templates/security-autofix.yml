@@ -410,15 +410,26 @@ jobs:
             fi
           done < <(jq -c '.[]' /tmp/alerts.json)
 
-          if [[ -s "$MANUAL_ALERTS_FILE" ]]; then
-            printf -v ISSUE_BODY '## Security alerts require manual review\n\n<!-- dev-control:security-tracking type="aggregate" -->\n\nThe following alerts could not be remediated automatically:\n\n%s\n\nWorkflow run: %s\n' \
-              "$(cat "$MANUAL_ALERTS_FILE")" "$WORKFLOW_URL"
+          gh api "repos/$REPO/code-scanning/alerts?state=open&per_page=100" --paginate \
+            --jq '[.[] | {
+              number:.number,
+              rule:.rule.id,
+              severity:.rule.severity,
+              file:.most_recent_instance.location.path,
+              line:.most_recent_instance.location.start_line
+            }]' > /tmp/open-alerts-all.json 2>/dev/null || echo '[]' > /tmp/open-alerts-all.json
 
-            ISSUES_JSON=$(gh issue list --repo "$REPO" --state all --limit 100 \
-              --search '"Security Alerts Require Manual Review" in:title' \
-              --json number,title,state --jq '[.[] | select(.title=="Security Alerts Require Manual Review")]')
-            CANONICAL_ISSUE=$(jq -r '[.[] | select(.state=="OPEN")][0].number // ([.[]] | sort_by(.number) | .[0].number // empty)' <<<"$ISSUES_JSON")
+          OPEN_ALERT_COUNT=$(jq 'length' /tmp/open-alerts-all.json)
+          printf -v ALERT_SNAPSHOT '## Security alert snapshot\n\nObserved %s open CodeQL alert(s) by workflow run %s:\n\n%s\n' \
+            "$OPEN_ALERT_COUNT" "$WORKFLOW_URL" \
+            "$(jq -r '.[] | "- [\(.severity | ascii_upcase)] \(.rule) – \(.file):\(.line) – https://github.com/'"$REPO"'/security/code-scanning/\(.number)"' /tmp/open-alerts-all.json)"
 
+          ISSUES_JSON=$(gh issue list --repo "$REPO" --state all --limit 100 \
+            --search '"Security Alerts Require Manual Review" in:title' \
+            --json number,title,state --jq '[.[] | select(.title=="Security Alerts Require Manual Review")]')
+          CANONICAL_ISSUE=$(jq -r '[.[] | select(.state=="OPEN")][0].number // ([.[]] | sort_by(.number) | .[0].number // empty)' <<<"$ISSUES_JSON")
+
+          if [[ "$OPEN_ALERT_COUNT" -gt 0 ]]; then
             if [[ -n "$CANONICAL_ISSUE" ]]; then
               CANONICAL_STATE=$(jq -r '.[] | select(.number=='"$CANONICAL_ISSUE"') | .state' <<<"$ISSUES_JSON")
               if [[ "$CANONICAL_STATE" == "CLOSED" ]]; then
@@ -427,20 +438,21 @@ jobs:
               fi
               gh issue edit "$CANONICAL_ISSUE" --repo "$REPO" \
                 --remove-label "stale" \
-                --add-label "security-review,help-wanted,automerge" \
-                --body "$ISSUE_BODY"
-              gh issue comment "$CANONICAL_ISSUE" --repo "$REPO" \
-                --body "Updated by security remediation run: $WORKFLOW_URL"
-              echo "Updated aggregate manual-review issue #$CANONICAL_ISSUE"
-            elif ISSUE_URL=$(gh issue create \
-              --repo "$REPO" \
-              --title "Security Alerts Require Manual Review" \
-              --label "security-review,help-wanted,automerge" \
-              --body "$ISSUE_BODY"); then
-              CANONICAL_ISSUE="${ISSUE_URL##*/}"
-              echo "Created aggregate manual-review issue: $ISSUE_URL"
+                --add-label "security-review,help-wanted,automerge" 2>/dev/null || true
+              gh issue comment "$CANONICAL_ISSUE" --repo "$REPO" --body "$ALERT_SNAPSHOT"
+              echo "Updated aggregate manual-review issue #$CANONICAL_ISSUE with $OPEN_ALERT_COUNT open alert(s)"
             else
-              echo "::error::Could not create aggregate manual-review issue"
+              printf -v ISSUE_BODY '## Security alerts require manual review\n\n<!-- dev-control:security-tracking type="aggregate" -->\n\n%s\n' "$ALERT_SNAPSHOT"
+              if ISSUE_URL=$(gh issue create \
+                --repo "$REPO" \
+                --title "Security Alerts Require Manual Review" \
+                --label "security-review,help-wanted,automerge" \
+                --body "$ISSUE_BODY"); then
+                CANONICAL_ISSUE="${ISSUE_URL##*/}"
+                echo "Created aggregate manual-review issue: $ISSUE_URL"
+              else
+                echo "::error::Could not create aggregate manual-review issue"
+              fi
             fi
 
             while IFS= read -r duplicate; do
@@ -455,48 +467,39 @@ jobs:
                   -f state='closed' -f state_reason='duplicate' >/dev/null 2>&1 || true
               fi
             done < <(jq -r '.[].number' <<<"$ISSUES_JSON")
-
-            gh issue list --repo "$REPO" --state open --limit 100 \
-              --search 'Copilot SWE: fix CodeQL alert' \
-              --json number,title \
-              | jq -r '.[] | select(.title | startswith("Copilot SWE: fix CodeQL alert #")) | .number' \
-              | while IFS= read -r old_issue; do
-                  [[ -n "$old_issue" ]] || continue
-                  gh issue edit "$old_issue" --repo "$REPO" --add-label "stale" 2>/dev/null || true
-                  gh issue comment "$old_issue" --repo "$REPO" \
-                    --body "Superseded by aggregate issue #${CANONICAL_ISSUE:-unknown}. Marked stale after handling the current alert set. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
-                  gh api --method PATCH "repos/$REPO/issues/$old_issue" \
-                    -f state='closed' -f state_reason='duplicate' >/dev/null 2>&1 || true
-                done
           else
-            ISSUES_JSON=$(gh issue list --repo "$REPO" --state all --limit 100 \
-              --search '"Security Alerts Require Manual Review" in:title' \
-              --json number,title,state --jq '[.[] | select(.title=="Security Alerts Require Manual Review")]')
             while IFS= read -r resolved_issue; do
               [[ -n "$resolved_issue" ]] || continue
               RESOLVED_STATE=$(jq -r '.[] | select(.number=='"$resolved_issue"') | .state' <<<"$ISSUES_JSON")
               gh issue edit "$resolved_issue" --repo "$REPO" --remove-label "stale" 2>/dev/null || true
               gh issue comment "$resolved_issue" --repo "$REPO" \
-                --body "The current CodeQL alert set is clear. Marked resolved by workflow run: $WORKFLOW_URL" 2>/dev/null || true
+                --body "Resolved: no open CodeQL alerts remain. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
               if [[ "$RESOLVED_STATE" == "OPEN" ]]; then
                 gh api --method PATCH "repos/$REPO/issues/$resolved_issue" \
                   -f state='closed' -f state_reason='completed' >/dev/null 2>&1 || true
               fi
             done < <(jq -r '.[].number' <<<"$ISSUES_JSON")
+          fi
 
-            gh issue list --repo "$REPO" --state open --limit 100 \
-              --search 'Copilot SWE: fix CodeQL alert' \
-              --json number,title \
-              | jq -r '.[] | select(.title | startswith("Copilot SWE: fix CodeQL alert #")) | .number' \
-              | while IFS= read -r old_issue; do
-                  [[ -n "$old_issue" ]] || continue
-                  gh issue edit "$old_issue" --repo "$REPO" --add-label "stale" 2>/dev/null || true
+          gh issue list --repo "$REPO" --state open --limit 100 \
+            --search 'Copilot SWE: fix CodeQL alert' \
+            --json number,title \
+            | jq -r '.[] | select(.title | startswith("Copilot SWE: fix CodeQL alert #")) | .number' \
+            | while IFS= read -r old_issue; do
+                [[ -n "$old_issue" ]] || continue
+                OLD_ALERT_NUMBER=$(gh issue view "$old_issue" --repo "$REPO" --json title --jq '.title' | sed -nE 's/^Copilot SWE: fix CodeQL alert #([0-9]+).*/\1/p')
+                if [[ "$OPEN_ALERT_COUNT" -eq 0 ]] || ! jq -e --argjson number "$OLD_ALERT_NUMBER" 'any(.[]; .number==$number)' /tmp/open-alerts-all.json >/dev/null 2>&1; then
+                  gh issue edit "$old_issue" --repo "$REPO" --remove-label "stale" 2>/dev/null || true
                   gh issue comment "$old_issue" --repo "$REPO" \
-                    --body "The matching CodeQL alert set is clear. Marked resolved by workflow run: $WORKFLOW_URL" 2>/dev/null || true
+                    --body "The matching CodeQL alert is no longer open. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
                   gh api --method PATCH "repos/$REPO/issues/$old_issue" \
                     -f state='closed' -f state_reason='completed' >/dev/null 2>&1 || true
-                done
-          fi
+                else
+                  gh issue edit "$old_issue" --repo "$REPO" --remove-label "stale" 2>/dev/null || true
+                  gh issue comment "$old_issue" --repo "$REPO" \
+                    --body "The matching CodeQL alert remains open. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+                fi
+              done
 
           echo "hardcoded=$HARDCODED" >> "$GITHUB_OUTPUT"
           echo "autofixed=$AUTOFIXED" >> "$GITHUB_OUTPUT"
