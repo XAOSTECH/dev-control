@@ -828,28 +828,36 @@ EOF
     done
 }
 
-@test "security remediation workflows route one alert through Copilot Autofix and SWE fallback" {
+@test "security remediation workflows use app write access and one aggregate fallback issue" {
     for workflow in \
         "$DC_DIR/.github/workflows/security-autofix.yml" \
         "$DC_DIR/workflows-templates/security-autofix.yml"; do
+        run grep -F 'permission-security-events: write' "$workflow"
+        assert_success
         run grep -F 'code-scanning/alerts/$NUMBER/autofix' "$workflow"
         assert_success
         run grep -F 'code-scanning/alerts/$NUMBER/autofix/commits' "$workflow"
         assert_success
-        run grep -F 'agents/repos/$REPO/tasks' "$workflow"
+        run grep -F 'record_manual_alert' "$workflow"
         assert_success
-        run grep -F 'assignees:["copilot-swe-agent[bot]"]' "$workflow"
+        run grep -F 'Security Alerts Require Manual Review' "$workflow"
         assert_success
-        run grep -F 'Make exactly one commit and open exactly one pull request targeting ${BASE_REF}.' "$workflow"
+        run grep -F 'printf -v ISSUE_BODY' "$workflow"
         assert_success
         run grep -F 'fix/copilot-autofix-$NUMBER' "$workflow"
         assert_success
-        run grep -F 'code-scanning/alerts/$number' "$workflow"
-        assert_success
+        run grep -F 'COPILOT_AGENT_TOKEN' "$workflow"
+        assert_failure 1
         run grep -F 'copilot-swe-agent[bot]' "$workflow"
-        assert_success
-        run grep -F 'Agentic Autofix assignment failed' "$workflow"
-        assert_success
+        assert_failure 1
+        run grep -F 'Copilot SWE: fix CodeQL alert' "$workflow"
+        assert_failure 1
+        run grep -F 'agents/repos/$REPO/tasks' "$workflow"
+        assert_failure 1
+        run grep -F 'assignees:["copilot-swe-agent[bot]"]' "$workflow"
+        assert_failure 1
+        run grep -F '\nRule:' "$workflow"
+        assert_failure 1
     done
 }
 
