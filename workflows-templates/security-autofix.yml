@@ -419,13 +419,13 @@ jobs:
             if [[ -n "$existing_issue" ]]; then
               gh issue edit "$existing_issue" --repo "$REPO" \
                 --remove-label "stale" \
-                --add-label "security-review,help-wanted" \
+                --add-label "security-review,help-wanted,automerge" \
                 --body "$ISSUE_BODY"
               echo "Updated aggregate manual-review issue #$existing_issue"
             elif ISSUE_URL=$(gh issue create \
               --repo "$REPO" \
               --title "Security Alerts Require Manual Review" \
-              --label "security-review,help-wanted" \
+              --label "security-review,help-wanted,automerge" \
               --body "$ISSUE_BODY"); then
               echo "Created aggregate manual-review issue: $ISSUE_URL"
             else

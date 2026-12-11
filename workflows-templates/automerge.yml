@@ -282,6 +282,12 @@ jobs:
                   (/^(?:OWNER|MEMBER|COLLABORATOR)$/i.test(association) ||
                     /^(?:copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\])$/i.test(author || ''));
                 if (!copilot) continue;
+                await github.rest.issues.addLabels({
+                  owner,
+                  repo,
+                  issue_number: number,
+                  labels: ['automerge'],
+                });
                 refs.push({
                   number,
                   head_ref: headRef,
@@ -363,11 +369,21 @@ jobs:
                 echo "Dropping Initial plan commit $commit_sha from PR #$PR_NUMBER"
                 continue
               fi
-              if ! git cherry-pick --no-verify "$commit_sha"; then
-                git cherry-pick --abort 2>/dev/null || true
-                echo "::error::Could not rewrite Copilot PR #$PR_NUMBER because a commit conflicted"
-                exit 1
+              if git cherry-pick "$commit_sha"; then
+                continue
               fi
+
+              unmerged=$(git diff --name-only --diff-filter=U)
+              if [[ -z "$unmerged" ]]; then
+                git cherry-pick --skip 2>/dev/null || true
+                echo "Dropping empty commit $commit_sha from PR #$PR_NUMBER"
+                continue
+              fi
+
+              git cherry-pick --abort 2>/dev/null || true
+              echo "::error::Could not rewrite Copilot PR #$PR_NUMBER because $commit_sha conflicted:"
+              printf '  - %s\n' $unmerged
+              exit 1
             done
 
             NEW_HEAD_SHA=$(git rev-parse HEAD)

@@ -922,6 +922,8 @@ EOF
         assert_success
         run grep -F 'Security Alerts Require Manual Review' "$workflow"
         assert_success
+        run grep -F 'security-review,help-wanted,automerge' "$workflow"
+        assert_success
         run grep -F 'printf -v ISSUE_BODY' "$workflow"
         assert_success
         run grep -F 'fix/copilot-autofix-$NUMBER' "$workflow"
@@ -975,7 +977,9 @@ EOF
         assert_success
         run grep -F 'Initial plan' "$workflow"
         assert_success
-        run grep -F 'cherry-pick --no-verify' "$workflow"
+        run grep -F 'git cherry-pick "$commit_sha"' "$workflow"
+        assert_success
+        run grep -F 'Dropping empty commit' "$workflow"
         assert_success
         run grep -F 'git config user.name "$BOT_NAME"' "$workflow"
         assert_success
