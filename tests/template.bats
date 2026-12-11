@@ -1260,7 +1260,7 @@ PY
     assert_success
     run grep -F 'GIT_COMMITTER_EMAIL="$committer_email"' "$DC_DIR/scripts/lib/git/sign.sh"
     assert_success
-    run grep -F 'git commit-tree -S -F "$message_file"' "$DC_DIR/scripts/lib/git/sign.sh"
+    run grep -F 'git commit-tree "-S${signing_key}" -F "$message_file"' "$DC_DIR/scripts/lib/git/sign.sh"
     assert_success
     run grep -F 'resolve_backup_restore_ref "$RESTORE_ARG"' "$DC_DIR/scripts/fix-history.sh"
     assert_success

@@ -99,6 +99,98 @@ teardown() {
     assert_success
 }
 
+@test "sign preflight uses matching bot and personal keys for mixed committer identities" {
+    local gnupg_home="$TEST_REPO/gpg"
+    mkdir -p "$gnupg_home"
+    chmod 700 "$gnupg_home"
+
+    run bash -c "
+        set -e
+        export GNUPGHOME='$gnupg_home'
+        gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
+            'xaoscience <69734795+xaoscience@users.noreply.github.com>' rsa2048 sign 0 >/dev/null 2>&1
+        gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
+            'xaos-bot <262248812+xaos-bot@users.noreply.github.com>' rsa2048 sign 0 >/dev/null 2>&1
+        cd '$TEST_REPO'
+        git config commit.gpgsign false
+        git config tag.gpgsign false
+
+        git config user.signingkey \"\$(gpg --with-colons --list-secret-keys 69734795+xaoscience@users.noreply.github.com 2>/dev/null | awk -F: '/^sec:/{print \$5; exit}')\"
+
+        GIT_AUTHOR_NAME='xaoscience' GIT_AUTHOR_EMAIL='69734795+xaoscience@users.noreply.github.com' \
+            GIT_COMMITTER_NAME='xaostech[bot]' GIT_COMMITTER_EMAIL='260314499+xaostech[bot]@users.noreply.github.com' \
+            git commit --allow-empty -m 'fix(bot): preserve bot provenance' -q
+        bot_commit=\$(git rev-parse HEAD)
+
+        GIT_AUTHOR_NAME='xaoscience' GIT_AUTHOR_EMAIL='69734795+xaoscience@users.noreply.github.com' \
+            GIT_COMMITTER_NAME='xaoscience' GIT_COMMITTER_EMAIL='69734795+xaoscience@users.noreply.github.com' \
+            git commit --allow-empty -m 'fix(user): preserve personal provenance' -q
+
+        source '$COLOURS'
+        source '$PRINT'
+        source '$BATS_TEST_DIRNAME/../scripts/lib/git/sign.sh'
+        ORIGINAL_BRANCH='main'
+        RANGE='HEAD~2..HEAD'
+        SIGN_MODE=true
+        REAUTHOR_MODE=false
+        BOT_NAME='xaos-bot'
+        BOT_EMAIL='262248812+xaos-bot@users.noreply.github.com'
+        BOT_APP_LOGIN='xaostech[bot]'
+        normalize_sign_range
+        preflight_signing_keys \"\$RANGE\"
+        recreate_sign_range_commit_tree \"\$RANGE\"
+
+        [[ \"\$(git log -1 --format='%an')\" == 'xaoscience' ]]
+        [[ \"\$(git log -1 --format='%cn')\" == 'xaoscience' ]]
+
+        bot_new=\$(git rev-parse HEAD~1)
+        [[ \"\$(git show -s --format='%cn' \"\$bot_new\")\" == 'xaostech[bot]' ]]
+        [[ \"\$(git show -s --format='%ce' \"\$bot_new\")\" == '260314499+xaostech[bot]@users.noreply.github.com' ]]
+        [[ \"\$(git show -s --format='%G?' \"\$bot_new\")\" == 'G' ]]
+        [[ \"\$(git show -s --format='%G?' HEAD)\" == 'G' ]]
+        bot_fingerprint=\$(gpg --with-colons --list-secret-keys 262248812+xaos-bot@users.noreply.github.com 2>/dev/null | awk -F: '/^fpr:/{print \$10; exit}')
+        personal_fingerprint=\$(gpg --with-colons --list-secret-keys 69734795+xaoscience@users.noreply.github.com 2>/dev/null | awk -F: '/^fpr:/{print \$10; exit}')
+        [[ \"\$(git show -s --format='%GF' \"\$bot_new\")\" == \"\$bot_fingerprint\" ]]
+        [[ \"\$(git show -s --format='%GF' HEAD)\" == \"\$personal_fingerprint\" ]]
+    "
+    assert_success
+}
+
+@test "sign preflight refuses an unavailable bot key before rewriting" {
+    local gnupg_home="$TEST_REPO/gpg-no-bot"
+    mkdir -p "$gnupg_home"
+    chmod 700 "$gnupg_home"
+
+    run bash -c "
+        set -e
+        export GNUPGHOME='$gnupg_home'
+        gpg --batch --pinentry-mode loopback --passphrase '' --quick-generate-key \
+            'xaoscience <69734795+xaoscience@users.noreply.github.com>' rsa2048 sign 0 >/dev/null 2>&1
+        cd '$TEST_REPO'
+        git config commit.gpgsign false
+        git config tag.gpgsign false
+        GIT_AUTHOR_NAME='xaoscience' GIT_AUTHOR_EMAIL='69734795+xaoscience@users.noreply.github.com' \
+            GIT_COMMITTER_NAME='xaostech[bot]' GIT_COMMITTER_EMAIL='260314499+xaostech[bot]@users.noreply.github.com' \
+            git commit --allow-empty -m 'fix(bot): requires bot key' -q
+        before=\$(git rev-parse HEAD)
+
+        source '$COLOURS'
+        source '$PRINT'
+        source '$BATS_TEST_DIRNAME/../scripts/lib/git/sign.sh'
+        RANGE='HEAD~1..HEAD'
+        SIGN_MODE=true
+        BOT_NAME='xaos-bot'
+        BOT_EMAIL='262248812+xaos-bot@users.noreply.github.com'
+        BOT_APP_LOGIN='xaostech[bot]'
+        normalize_sign_range
+        if preflight_signing_keys \"\$RANGE\"; then
+            exit 1
+        fi
+        [[ \"\$(git rev-parse HEAD)\" == \"\$before\" ]]
+    "
+    assert_success
+}
+
 @test "backup creation refuses corrupted object databases" {
     local commit_sha
     commit_sha=$(git rev-parse HEAD)
