@@ -309,28 +309,97 @@ jobs:
             --trailer "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git push origin "$BRANCH" --force-with-lease
 
+          DUPLICATE_PRS=$(gh pr list --repo "$REPO" --state open --limit 100 \
+            --json number,title --jq '[.[] | select(.title=="Auto-Remediation: Security and Lint Fixes")]')
+          while IFS= read -r duplicate_pr; do
+            [[ -n "$duplicate_pr" ]] || continue
+            [[ "$duplicate_pr" == "$PR_NUMBER" ]] && continue
+            gh pr edit "$duplicate_pr" --repo "$REPO" --add-label "stale" 2>/dev/null || true
+            gh pr comment "$duplicate_pr" --repo "$REPO" \
+              --body "Marked stale and superseded by auto-remediation PR #$PR_NUMBER. Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" 2>/dev/null || true
+            gh pr close "$duplicate_pr" --repo "$REPO" --comment "Closed as duplicate of PR #$PR_NUMBER. Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" 2>/dev/null || true
+          done < <(jq -r '.[].number' <<<"$DUPLICATE_PRS")
+
+          TRACKING_JSON=$(gh issue list --repo "$REPO" --state all --limit 100 \
+            --search '"Security Alerts Require Manual Review" in:title' \
+            --json number,title,state --jq '[.[] | select(.title=="Security Alerts Require Manual Review")]')
+          while IFS= read -r tracking_issue; do
+            [[ -n "$tracking_issue" ]] || continue
+            TRACKING_STATE=$(jq -r '.[] | select(.number=='"$tracking_issue"') | .state' <<<"$TRACKING_JSON")
+            if [[ "$TRACKING_STATE" == "CLOSED" ]]; then
+              gh issue reopen "$tracking_issue" --repo "$REPO" 2>/dev/null || true
+            fi
+            gh issue edit "$tracking_issue" --repo "$REPO" \
+              --remove-label "stale" \
+              --add-label "security-review,help-wanted,automerge" 2>/dev/null || true
+            gh issue comment "$tracking_issue" --repo "$REPO" \
+              --body "Auto-remediation PR #$PR_NUMBER is handling the current alert set. Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" 2>/dev/null || true
+          done < <(jq -r '.[].number' <<<"$TRACKING_JSON")
+
       - name: Open tracking issue when nothing could be patched
         if: steps.changes.outputs.has_changes == 'false' && steps.alerts.outputs.count > 0
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           ALERT_LIST: ${{ steps.ai_hints.outputs.alert_list }}
           REPO: ${{ github.repository }}
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh label create "security-review" --color "#e11d48" --description "Security alerts requiring manual review" --force 2>/dev/null || true
-          printf 'Open alerts for manual review\n\n%s\n\nhttps://github.com/%s/security/code-scanning\n' \
-            "$ALERT_LIST" "$REPO" > /tmp/issue_body.md
+          gh label create "help-wanted" --color "#008672" --description "Extra attention is needed" --force 2>/dev/null || true
+          gh label create "automerge" --color "#3BEF67" --description "Automatically merge this PR" --force 2>/dev/null || true
+          printf 'Open alerts for manual review\n\n<!-- dev-control:security-tracking type="aggregate" -->\n\n%s\n\nhttps://github.com/%s/security/code-scanning\n\nWorkflow run: %s\n' \
+            "$ALERT_LIST" "$REPO" "$WORKFLOW_URL" > /tmp/issue_body.md
 
-          ISSUE_NUMBER=$(gh issue list --state open --label "security-review" \
+          ISSUES_JSON=$(gh issue list --repo "$REPO" --state all --limit 100 \
             --search '"Security Alerts Require Manual Review" in:title' \
-            --json number --jq '.[0].number // empty' 2>/dev/null || true)
+            --json number,title,state --jq '[.[] | select(.title=="Security Alerts Require Manual Review")]')
+          CANONICAL_ISSUE=$(jq -r '[.[] | select(.state=="OPEN")][0].number // ([.[]] | sort_by(.number) | .[0].number // empty)' <<<"$ISSUES_JSON")
 
-          if [[ -n "$ISSUE_NUMBER" ]]; then
-            gh issue edit "$ISSUE_NUMBER" --remove-label "stale" --add-label "security-review,help-wanted" 2>/dev/null || true
-            gh issue comment "$ISSUE_NUMBER" --body-file /tmp/issue_body.md
-            echo "Updated tracking issue #$ISSUE_NUMBER with latest alert set"
-          else
-            gh issue create \
-              --title "Security Alerts Require Manual Review" \
-              --label "security-review,help-wanted" \
+          if [[ -n "$CANONICAL_ISSUE" ]]; then
+            CANONICAL_STATE=$(jq -r '.[] | select(.number=='"$CANONICAL_ISSUE"') | .state' <<<"$ISSUES_JSON")
+            if [[ "$CANONICAL_STATE" == "CLOSED" ]]; then
+              gh issue reopen "$CANONICAL_ISSUE" --repo "$REPO" 2>/dev/null || \
+                gh api --method PATCH "repos/$REPO/issues/$CANONICAL_ISSUE" -f state='open' >/dev/null
+            fi
+            gh issue edit "$CANONICAL_ISSUE" --repo "$REPO" \
+              --remove-label "stale" \
+              --add-label "security-review,help-wanted,automerge" \
               --body-file /tmp/issue_body.md
+            gh issue comment "$CANONICAL_ISSUE" --repo "$REPO" \
+              --body "Updated by auto-remediation run: $WORKFLOW_URL"
+            echo "Updated tracking issue #$CANONICAL_ISSUE"
+          else
+            ISSUE_URL=$(gh issue create \
+              --repo "$REPO" \
+              --title "Security Alerts Require Manual Review" \
+              --label "security-review,help-wanted,automerge" \
+              --body-file /tmp/issue_body.md)
+            CANONICAL_ISSUE="${ISSUE_URL##*/}"
+            echo "Created tracking issue: $ISSUE_URL"
           fi
+
+          while IFS= read -r duplicate; do
+            [[ -n "$duplicate" ]] || continue
+            [[ "$duplicate" == "$CANONICAL_ISSUE" ]] && continue
+            DUPLICATE_STATE=$(jq -r '.[] | select(.number=='"$duplicate"') | .state' <<<"$ISSUES_JSON")
+            gh issue edit "$duplicate" --repo "$REPO" --add-label "stale" 2>/dev/null || true
+            gh issue comment "$duplicate" --repo "$REPO" \
+              --body "Marked stale and superseded by issue #${CANONICAL_ISSUE:-unknown}. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+            if [[ "$DUPLICATE_STATE" == "OPEN" ]]; then
+              gh api --method PATCH "repos/$REPO/issues/$duplicate" \
+                -f state='closed' -f state_reason='duplicate' >/dev/null 2>&1 || true
+            fi
+          done < <(jq -r '.[].number' <<<"$ISSUES_JSON")
+
+          gh issue list --repo "$REPO" --state open --limit 100 \
+            --search 'Copilot SWE: fix CodeQL alert' \
+            --json number,title \
+            | jq -r '.[] | select(.title | startswith("Copilot SWE: fix CodeQL alert #")) | .number' \
+            | while IFS= read -r old_issue; do
+                [[ -n "$old_issue" ]] || continue
+                gh issue edit "$old_issue" --repo "$REPO" --add-label "stale" 2>/dev/null || true
+                gh issue comment "$old_issue" --repo "$REPO" \
+                  --body "Superseded by aggregate issue #${CANONICAL_ISSUE:-unknown}. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+                gh api --method PATCH "repos/$REPO/issues/$old_issue" \
+                  -f state='closed' -f state_reason='duplicate' >/dev/null 2>&1 || true
+              done

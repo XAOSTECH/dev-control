@@ -922,6 +922,16 @@ EOF
         assert_success
         run grep -F 'Security Alerts Require Manual Review' "$workflow"
         assert_success
+        run grep -F 'dev-control:security-tracking' "$workflow"
+        assert_success
+        run grep -F 'dev-control:security-alert' "$workflow"
+        assert_success
+        run grep -F 'state_reason=' "$workflow"
+        assert_success
+        run grep -F 'state=' "$workflow"
+        assert_success
+        run grep -F 'gh issue reopen' "$workflow"
+        assert_success
         run grep -F 'security-review,help-wanted,automerge' "$workflow"
         assert_success
         run grep -F 'printf -v ISSUE_BODY' "$workflow"
@@ -932,7 +942,7 @@ EOF
         assert_failure 1
         run grep -F 'copilot-swe-agent[bot]' "$workflow"
         assert_failure 1
-        run grep -F 'Copilot SWE: fix CodeQL alert' "$workflow"
+        run grep -F -- '--title "Copilot SWE: fix CodeQL alert' "$workflow"
         assert_failure 1
         run grep -F 'agents/repos/$REPO/tasks' "$workflow"
         assert_failure 1
@@ -940,6 +950,23 @@ EOF
         assert_failure 1
         run grep -F '\nRule:' "$workflow"
         assert_failure 1
+    done
+}
+
+@test "security tracking workflows reuse and retire duplicate issues" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml"; do
+        run grep -F 'Security Alerts Require Manual Review' "$workflow"
+        assert_success
+        run grep -F 'dev-control:security-tracking' "$workflow"
+        assert_success
+        run grep -F 'state all' "$workflow"
+        assert_success
+        run grep -F 'gh issue reopen' "$workflow"
+        assert_success
+        run grep -F 'state_reason=' "$workflow"
+        assert_success
     done
 }
 
@@ -988,6 +1015,16 @@ EOF
         run grep -F "merge_method: 'rebase'" "$workflow"
         assert_success
         run grep -F '^copilot\/' "$workflow"
+        assert_success
+        run grep -F 'extractAlertIdentity' "$workflow"
+        assert_success
+        run grep -F 'Marked stale and superseded' "$workflow"
+        assert_success
+        run grep -F 'headRef === candidate.head.ref' "$workflow"
+        assert_success
+        run grep -F 'closeResolvedIssue' "$workflow"
+        assert_success
+        run grep -F 'Security Alerts Require Manual Review' "$workflow"
         assert_success
     done
 }
