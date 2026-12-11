@@ -758,6 +758,34 @@ EOF
     assert_success
 }
 
+@test "rerunning a selected workflow template does not stash the template-managed file" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        mkdir -p .github/workflows
+        printf 'old workflow\n' > .github/workflows/security-autofix.yml
+        git add .github/workflows/security-autofix.yml
+        git commit -q -m 'chore: initial repository'
+        printf 'same local template copy\n' > .github/workflows/security-autofix.yml
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        build_template_folders
+        prepare_template_load_commit '2,3,1AX'
+        [[ \"\$DC_INIT_LOAD_STASHED\" == 'false' ]]
+        [[ -z \"\$(git stash list)\" ]]
+        git status --porcelain=v1 | grep -q 'security-autofix.yml'
+        printf 'same local template copy\n' > .github/workflows/security-autofix.yml
+        finish_template_load_commit '2,3,1AX' 'test-repo'
+        git diff --quiet
+        git diff --cached --quiet
+        [[ -z \"\$(git stash list)\" ]]
+    "
+    assert_success
+}
 # ============================================================================
 # install_workflows_templates — skips init.yml and remote-init.yml
 # Tests inspect the template source directory directly rather than running

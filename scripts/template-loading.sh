@@ -1635,9 +1635,74 @@ dc_init_commit_and_push() {
     reconcile_codeql_default_setup
 }
 
+template_selection_is_target_path() {
+    local selection="${1:-}"
+    local path="${2#./}"
+
+    [[ -n "$selection" ]] || return 1
+
+    if [[ ",${selection// /}," =~ ,[Aa], ]]; then
+        case "$path" in
+            README.md | docs/* | .github/workflows/* | .github/actions/* | \
+            .github/ISSUE_TEMPLATE/* | .github/dependabot.yml | .github/PULL_REQUEST_TEMPLATE.md | \
+            LICENSE* | LICENCE*)
+                return 0
+                ;;
+        esac
+        return 1
+    fi
+
+    local IFS=','
+    local rawsel sel num suffix folder_type
+    for rawsel in $selection; do
+        sel=$(echo "$rawsel" | tr -d ' ')
+        [[ -n "$sel" ]] || continue
+        if [[ "$sel" =~ ^([0-9]+)([A-Za-z]+)$ ]]; then
+            num="${BASH_REMATCH[1]}"
+            suffix="${BASH_REMATCH[2]}"
+        else
+            num="$sel"
+            suffix=""
+        fi
+        folder_type="${TEMPLATE_FOLDERS[$num]:-}"
+
+        case "$folder_type" in
+            docs)
+                if [[ "$suffix" =~ [Xx] ]]; then
+                    [[ "$path" == "README.md" || "$path" == "docs/README.md" ]] && return 0
+                elif [[ "$suffix" =~ [Aa] ]]; then
+                    [[ "$path" == "docs/README.md" ]] && return 0
+                elif [[ "$suffix" =~ [Bb] ]]; then
+                    [[ "$path" == "docs/CONTRIBUTING.md" ]] && return 0
+                elif [[ "$suffix" =~ [Cc] ]]; then
+                    [[ "$path" == "docs/CODE_OF_CONDUCT.md" ]] && return 0
+                elif [[ "$suffix" =~ [Dd] ]]; then
+                    [[ "$path" == "docs/SECURITY.md" ]] && return 0
+                elif [[ -z "$suffix" ]]; then
+                    [[ "$path" == docs/* ]] && return 0
+                fi
+                ;;
+            workflows)
+                [[ "$path" == .github/workflows/* ]] && return 0
+                ;;
+            actions)
+                [[ "$path" == .github/actions/* ]] && return 0
+                ;;
+            github)
+                [[ "$path" == .github/ISSUE_TEMPLATE/* || "$path" == ".github/PULL_REQUEST_TEMPLATE.md" || "$path" == ".github/dependabot.yml" ]] && return 0
+                ;;
+            licences)
+                [[ "$path" == LICENSE* || "$path" == LICENCE* ]] && return 0
+                ;;
+        esac
+    done
+    return 1
+}
+
 stash_dc_init_changes() {
     local message="$1"
     local dir_label="$2"
+    local selection="${3:-}"
     DC_INIT_STASH_CREATED=false
     DC_INIT_STASH_SHA=""
 
@@ -1648,15 +1713,41 @@ stash_dc_init_changes() {
         return 0
     fi
 
-    print_info "Local changes snapshot for $dir_label:"
+    build_template_folders
+
+    local -a stash_paths=()
+    local -A seen_paths=()
     while IFS= read -r line; do
-        [[ -n "$line" ]] && printf '  - %s\n' "$line"
+        [[ -n "$line" ]] || continue
+        local path="${line:3}"
+        if [[ "$path" == *" -> "* ]]; then
+            path="${path##* -> }"
+        fi
+        [[ -n "$path" ]] || continue
+        if template_selection_is_target_path "$selection" "$path"; then
+            print_info "Template target retained for commit: $path"
+            continue
+        fi
+        if [[ -z "${seen_paths[$path]+x}" ]]; then
+            seen_paths[$path]=1
+            stash_paths+=("$path")
+        fi
     done <<<"$status_output"
+
+    if [[ ${#stash_paths[@]} -eq 0 ]]; then
+        print_info "No unrelated local changes to stash for $dir_label"
+        return 0
+    fi
+
+    print_info "Local changes snapshot for $dir_label:"
+    for path in "${stash_paths[@]}"; do
+        printf '  - %s\n' "$path"
+    done
 
     local stash_count_before stash_count_after
     stash_count_before=$(git stash list --format='%H' 2>/dev/null | wc -l | tr -d ' ')
 
-    if git stash push --include-untracked -m "$message" --quiet 2>/dev/null; then
+    if git stash push --include-untracked --quiet -m "$message" -- "${stash_paths[@]}" 2>/dev/null; then
         stash_count_after=$(git stash list --format='%H' 2>/dev/null | wc -l | tr -d ' ')
         if [[ "$stash_count_after" -gt "$stash_count_before" ]]; then
             DC_INIT_STASH_CREATED=true
@@ -1712,12 +1803,13 @@ restore_dc_init_stash() {
 }
 
 prepare_template_load_commit() {
+    local selection="${1:-}"
     DC_INIT_LOAD_STASHED=false
     if ! git rev-parse --git-dir >/dev/null 2>&1; then
         return 0
     fi
     if [[ -n "$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none 2>/dev/null)" ]]; then
-        stash_dc_init_changes "dc-init: pre-template-load stash" "$(basename "$PWD")"
+        stash_dc_init_changes "dc-init: pre-template-load stash" "$(basename "$PWD")" "$selection"
         DC_INIT_LOAD_STASHED=$DC_INIT_STASH_CREATED
     fi
 }
@@ -2522,7 +2614,7 @@ main() {
     local selection="${SELECTED_TEMPLATE_CHOICES:-}"
 
     echo ""
-    prepare_template_load_commit
+    prepare_template_load_commit "$selection"
     [[ "$CREATE_LABELS" == "true" ]] && ensure_repo_labels
     print_info "Installing templates..."
     install_templates "$selection"
