@@ -169,6 +169,45 @@ jobs:
           MANUAL_ALERTS_FILE="/tmp/manual-alerts.md"
           : > "$MANUAL_ALERTS_FILE"
 
+          rewrite_commit_provenance() {
+            local pr_number="$1"
+            local alert_number="$2"
+            local issue_number="$3"
+            local workflow_url="$4"
+            local copilot_commit_url="${5:-}"
+            local message_file
+            message_file=$(mktemp)
+            git show -s --format=%B HEAD | awk '
+              {
+                lower = tolower($0)
+                if (lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/) next
+                if (lower ~ /^[[:space:]]*-[[:space:]]*(alert|tracking issue|copilot commit|workflow run):/) next
+                lines[++count] = $0
+              }
+              END {
+                while (count > 0 && lines[count] ~ /^[[:space:]]*$/) count--
+                for (i = 1; i <= count; i++) print lines[i]
+              }
+            ' > "$message_file"
+            printf '\nPR: #%s\n' "$pr_number" >> "$message_file"
+            if [[ -n "$issue_number" ]]; then
+              printf 'Tracking issue: #%s\n' "$issue_number" >> "$message_file"
+            fi
+            if [[ -n "$alert_number" ]]; then
+              printf 'CodeQL alert: https://github.com/%s/security/code-scanning/%s\n' "$REPO" "$alert_number" >> "$message_file"
+            fi
+            if [[ -n "$copilot_commit_url" ]]; then
+              printf 'Copilot commit: %s\n' "$copilot_commit_url" >> "$message_file"
+            fi
+            printf 'Workflow run: %s\n' "$workflow_url" >> "$message_file"
+            if [[ "$IDENTITY_OUTCOME" == "success" ]]; then
+              git commit --amend -S -F "$message_file"
+            else
+              git commit --amend -F "$message_file"
+            fi
+            rm -f "$message_file"
+          }
+
           create_hardcoded_pr() {
             local branch="$1"
             local title="$2"
@@ -203,17 +242,11 @@ jobs:
             fi
             pr_number="${pr_url##*/}"
 
-            if [[ "$IDENTITY_OUTCOME" == "success" ]]; then
-              git commit --amend -S -m "$commit_message" \
-                -m "$body" \
-                -m "PR: #$pr_number" \
-                -m "Workflow run: $WORKFLOW_URL"
-            else
-              git commit --amend -m "$commit_message" \
-                -m "$body" \
-                -m "PR: #$pr_number" \
-                -m "Workflow run: $WORKFLOW_URL"
-            fi
+            rewrite_commit_provenance \
+              "$pr_number" \
+              "$alert_number" \
+              "${TRACKING_ISSUE_NUMBER:-}" \
+              "$WORKFLOW_URL"
             git push origin "$branch" --force-with-lease
             echo "Created $pr_url"
           }
@@ -279,8 +312,8 @@ jobs:
                     if ! git diff --quiet -- "$FILE"; then
                       TITLE="fix(actions): pin $ACTION for CodeQL alert #$NUMBER"
                       COMMIT="fix(actions): pin $ACTION for CodeQL alert #$NUMBER"
-                      printf -v BODY 'Pin %s@%s to commit %s for CodeQL alert #%s.\n\nAlert: %s\nLocation: %s:%s\nTracking issue: %s\nWorkflow run: %s' \
-                        "$ACTION" "$REF" "$SHA" "$NUMBER" "$HTML_URL" "$FILE" "$LINE" "${TRACKING_ISSUE_URL:-none}" "$WORKFLOW_URL"
+                      printf -v BODY 'Pin %s@%s to commit %s for CodeQL alert #%s.\n\nLocation: %s:%s' \
+                        "$ACTION" "$REF" "$SHA" "$NUMBER" "$FILE" "$LINE"
                       if create_hardcoded_pr "$BRANCH" "$TITLE" "$COMMIT" "$BODY" "$NUMBER"; then
                         HARDCODED=$((HARDCODED + 1))
                       fi
@@ -312,8 +345,8 @@ jobs:
                 sed -i "${LINE}c\\${FIXED}" "$FILE"
                 TITLE="fix(actions): quote shell output for CodeQL alert #$NUMBER"
                 COMMIT="fix(actions): quote shell output for CodeQL alert #$NUMBER"
-                printf -v BODY 'Quote shell variable redirection for CodeQL alert #%s.\n\nAlert: %s\nLocation: %s:%s\nTracking issue: %s\nWorkflow run: %s' \
-                  "$NUMBER" "$HTML_URL" "$FILE" "$LINE" "${TRACKING_ISSUE_URL:-none}" "$WORKFLOW_URL"
+                printf -v BODY 'Quote shell variable redirection for CodeQL alert #%s.\n\nLocation: %s:%s' \
+                  "$NUMBER" "$FILE" "$LINE"
                 if create_hardcoded_pr "$BRANCH" "$TITLE" "$COMMIT" "$BODY" "$NUMBER"; then
                   HARDCODED=$((HARDCODED + 1))
                 fi
@@ -340,8 +373,8 @@ jobs:
               if ! git diff --quiet -- "$FILE"; then
                 TITLE="fix(actions): neutralise code injection for CodeQL alert #$NUMBER"
                 COMMIT="fix(actions): neutralise code injection for CodeQL alert #$NUMBER"
-                printf -v BODY 'Move GitHub context used in a shell command into an environment variable for CodeQL alert #%s.\n\nAlert: %s\nLocation: %s:%s\nTracking issue: %s\nWorkflow run: %s' \
-                  "$NUMBER" "$HTML_URL" "$FILE" "$LINE" "${TRACKING_ISSUE_URL:-none}" "$WORKFLOW_URL"
+                printf -v BODY 'Move GitHub context used in a shell command into an environment variable for CodeQL alert #%s.\n\nLocation: %s:%s' \
+                  "$NUMBER" "$FILE" "$LINE"
                 if create_hardcoded_pr "$BRANCH" "$TITLE" "$COMMIT" "$BODY" "$NUMBER"; then
                   HARDCODED=$((HARDCODED + 1))
                 fi
@@ -427,12 +460,7 @@ jobs:
           - Rule: ${RULE}
           - Severity: ${SEVERITY}
           - Location: ${FILE}:${LINE}
-          - Alert: ${HTML_URL}
-          - Tracking issue: ${TRACKING_ISSUE_URL:-none}
-          - Copilot commit: https://github.com/${REPO}/commit/${COMMIT_SHA}
           - Autofix: ${DESCRIPTION}
-
-          Workflow run: ${WORKFLOW_URL}
           EOF
               )
               if pr_url=$(gh pr create \
@@ -443,25 +471,12 @@ jobs:
                 --body "$BODY" \
                 --label "security,automated,automerge"); then
                 pr_number="${pr_url##*/}"
-                if [[ "$IDENTITY_OUTCOME" == "success" ]]; then
-                  git commit --amend -S \
-                    -m "$TITLE" \
-                    -m "$BODY" \
-                    -m "PR: #$pr_number" \
-                    -m "CodeQL alert: $HTML_URL" \
-                    -m "Tracking issue: ${TRACKING_ISSUE_URL:-none}" \
-                    -m "Copilot commit: https://github.com/$REPO/commit/$COMMIT_SHA" \
-                    -m "Workflow run: $WORKFLOW_URL"
-                else
-                  git commit --amend \
-                    -m "$TITLE" \
-                    -m "$BODY" \
-                    -m "PR: #$pr_number" \
-                    -m "CodeQL alert: $HTML_URL" \
-                    -m "Tracking issue: ${TRACKING_ISSUE_URL:-none}" \
-                    -m "Copilot commit: https://github.com/$REPO/commit/$COMMIT_SHA" \
-                    -m "Workflow run: $WORKFLOW_URL"
-                fi
+                rewrite_commit_provenance \
+                  "$pr_number" \
+                  "$NUMBER" \
+                  "${TRACKING_ISSUE_NUMBER:-}" \
+                  "$WORKFLOW_URL" \
+                  "https://github.com/$REPO/commit/$COMMIT_SHA"
                 git push origin "$BRANCH" --force-with-lease
                 echo "Created Copilot Autofix PR $pr_url"
                 AUTOFIXED=$((AUTOFIXED + 1))

@@ -1243,6 +1243,44 @@ PY
     assert_success
 }
 
+@test "provenance canonicaliser emits one copy of each trailer" {
+    run bash -c "
+        set -e
+        message_file=\$(mktemp)
+        cat > \"\$message_file\" <<'EOF'
+fix(security): canonical provenance
+
+PR: #151
+Tracking issue: https://github.com/XAOSTECH/dev-control/issues/135
+CodeQL alert set: https://github.com/XAOSTECH/dev-control/security/code-scanning
+Workflow run: https://github.com/XAOSTECH/dev-control/actions/runs/111
+PR: #152
+Tracking issue: #135
+Workflow run: https://github.com/XAOSTECH/dev-control/actions/runs/222
+EOF
+        canonical=\$(mktemp)
+        awk '
+          {
+            lower=tolower(\$0)
+            if (lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/) next
+            if (lower ~ /^[[:space:]]*-[[:space:]]*(alert|tracking issue|copilot commit|workflow run):/) next
+            lines[++count]=\$0
+          }
+          END {
+            while (count > 0 && lines[count] ~ /^[[:space:]]*$/) count--
+            for (i=1;i<=count;i++) print lines[i]
+          }
+        ' \"\$message_file\" > \"\$canonical\"
+        printf '\nPR: #152\nTracking issue: #135\nWorkflow run: https://github.com/XAOSTECH/dev-control/actions/runs/48848549114\n' >> \"\$canonical\"
+        [[ \$(grep -c '^PR: #152$' \"\$canonical\") -eq 1 ]]
+        [[ \$(grep -c '^Tracking issue: #135$' \"\$canonical\") -eq 1 ]]
+        [[ \$(grep -c '^Workflow run:' \"\$canonical\") -eq 1 ]]
+        ! grep -q 'CodeQL alert set:' \"\$canonical\"
+        rm -f \"\$message_file\" \"\$canonical\"
+    "
+    assert_success
+}
+
 @test "history fixer pulls, preserves identities and restores short backup refs" {
     for script in \
         "$DC_DIR/scripts/fix-history.sh" \
@@ -1279,6 +1317,45 @@ PY
         run grep -E 'Tracking issue|issue_numbers|Tracking issue:' "$workflow"
         assert_success
         run grep -E 'CodeQL alert|security/code-scanning|ALERT_NUMBERS' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml"; do
+        run grep -F 'CodeQL alert set:' "$workflow"
+        assert_failure
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml" \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml" \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -F 'rewrite_commit_provenance' "$workflow"
+        if [[ "$workflow" == *"/automerge.yml" ]]; then
+            assert_failure
+        else
+            assert_success
+        fi
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/update.yml" \
+        "$DC_DIR/workflows-templates/update.yml" \
+        "$DC_DIR/.github/workflows/codeql.yml" \
+        "$DC_DIR/workflows-templates/codeql.yml" \
+        "$DC_DIR/.github/workflows/replace.yml" \
+        "$DC_DIR/workflows-templates/replace.yml" \
+        "$DC_DIR/.github/workflows/humanise.yml" \
+        "$DC_DIR/workflows-templates/humanise.yml" \
+        "$DC_DIR/.github/workflows/anglicise.yml" \
+        "$DC_DIR/workflows-templates/anglicise.yml"; do
+        run grep -F -- '--trailer "PR:' "$workflow"
+        assert_failure
+        run grep -F 'lower ~ /^[[:space:]]*(pr|' "$workflow"
         assert_success
     done
 }

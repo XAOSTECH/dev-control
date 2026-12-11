@@ -304,13 +304,40 @@ jobs:
           if [[ -n "$TRACKING_ISSUE_NUMBER" ]]; then
             TRACKING_ISSUE_URL="https://github.com/$REPO/issues/$TRACKING_ISSUE_NUMBER"
           fi
+          rewrite_commit_provenance() {
+            local pr_number="$1"
+            local issue_number="$2"
+            local workflow_url="$3"
+            local message_file
+            message_file=$(mktemp)
+            git show -s --format=%B HEAD | awk '
+              {
+                lower = tolower($0)
+                if (lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/) next
+                if (lower ~ /^[[:space:]]*-[[:space:]]*(alert|tracking issue|copilot commit|workflow run):/) next
+                lines[++count] = $0
+              }
+              END {
+                while (count > 0 && lines[count] ~ /^[[:space:]]*$/) count--
+                for (i = 1; i <= count; i++) print lines[i]
+              }
+            ' > "$message_file"
+            printf '\nPR: #%s\n' "$pr_number" >> "$message_file"
+            if [[ -n "$issue_number" ]]; then
+              printf 'Tracking issue: #%s\n' "$issue_number" >> "$message_file"
+            fi
+            while IFS= read -r alert_url; do
+              [[ -n "$alert_url" && "$alert_url" != "null" ]] || continue
+              printf 'CodeQL alert: %s\n' "$alert_url" >> "$message_file"
+            done < <(jq -r '[.[].html_url // empty] | unique[]' /tmp/alerts.json)
+            printf 'Workflow run: %s\n' "$workflow_url" >> "$message_file"
+            git commit --amend -S -F "$message_file"
+            rm -f "$message_file"
+          }
           git checkout -b "$BRANCH"
           git add -A
           git commit -S \
-            -m "fix(security): apply ShellCheck, shfmt and CodeQL remediation" \
-            -m "CodeQL alert set: https://github.com/$REPO/security/code-scanning" \
-            -m "Tracking issue: ${TRACKING_ISSUE_URL:-none}" \
-            -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            -m "fix(security): apply ShellCheck, shfmt and CodeQL remediation"
           git push origin "$BRANCH"
           # Prune stale fix/auto-remediate-* remote branches; keep the 5 most recent.
           gh api "repos/${{ github.repository }}/branches" --paginate --jq '.[].name' \
@@ -327,15 +354,14 @@ jobs:
             git push origin --delete "$BRANCH" 2>/dev/null || true
             exit 0
           fi
-          printf 'Automated fixes applied\n\nShellCheck patches: %s file(s) (%s issues)\nshfmt style: %s file(s)\nCodeQL patterns: %s\nOpen alerts: %s\n\nTracking issue: %s\n\n%s\n\nhttps://github.com/%s/security/code-scanning\n' \
+          printf 'Automated fixes applied\n\nShellCheck patches: %s file(s) (%s issues)\nshfmt style: %s file(s)\nCodeQL patterns: %s\nOpen alerts: %s\n\nTracking issue: %s\n\n%s\n' \
             "${{ steps.shellcheck.outputs.patched }}" \
             "${{ steps.shellcheck.outputs.total }}" \
             "${{ steps.shfmt.outputs.formatted }}" \
             "${{ steps.codeql_fixes.outputs.fixed }}" \
             "${{ steps.alerts.outputs.count }}" \
             "${TRACKING_ISSUE_URL:-none}" \
-            "$ALERT_LIST" \
-            "$REPO" > /tmp/pr_body.md
+            "$ALERT_LIST" > /tmp/pr_body.md
           PR_URL=$(gh pr create \
             --repo "${{ github.repository }}" \
             --base main \
@@ -344,17 +370,10 @@ jobs:
             --body-file /tmp/pr_body.md \
             --label "security,automated,automerge")
           PR_NUMBER=${PR_URL##*/}
-          AMEND_ARGS=(--amend --no-edit -S --trailer "PR: #$PR_NUMBER")
-          while IFS= read -r ALERT_URL; do
-            if [[ -n "$ALERT_URL" && "$ALERT_URL" != "null" ]]; then
-              AMEND_ARGS+=(--trailer "CodeQL alert: $ALERT_URL")
-            fi
-          done < <(jq -r '.[].html_url // empty' /tmp/alerts.json)
-          if [[ -n "${TRACKING_ISSUE_URL:-}" ]]; then
-            AMEND_ARGS+=(--trailer "Tracking issue: $TRACKING_ISSUE_URL")
-          fi
-          AMEND_ARGS+=(--trailer "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}")
-          git commit "${AMEND_ARGS[@]}"
+          rewrite_commit_provenance \
+            "$PR_NUMBER" \
+            "${TRACKING_ISSUE_NUMBER:-}" \
+            "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git push origin "$BRANCH" --force-with-lease
 
           DUPLICATE_PRS=$(gh pr list --repo "$REPO" --state open --limit 100 \

@@ -440,6 +440,8 @@ jobs:
                 {
                   lower = tolower($0)
                   if (lower ~ /^[[:space:]]*(co-authored-by|signed-off-by):/) next
+                  if (lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/) next
+                  if (lower ~ /^[[:space:]]*-[[:space:]]*(alert|tracking issue|copilot commit|workflow run):/) next
                   lines[++count] = $0
                 }
                 END {
@@ -449,10 +451,7 @@ jobs:
               ' > "$message_file"
 
             for issue_number in $ISSUE_NUMBERS; do
-              issue_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/issues/$issue_number"
-              if ! grep -Fq "$issue_url" "$message_file"; then
-                printf '\nTracking issue: %s\n' "$issue_url" >>"$message_file"
-              fi
+              printf '\nTracking issue: #%s\n' "$issue_number" >>"$message_file"
             done
             for alert_number in $ALERT_NUMBERS; do
               alert_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/security/code-scanning/$alert_number"
@@ -461,7 +460,7 @@ jobs:
               fi
             done
             if [[ -n "$PR_NUMBER" ]] && ! grep -Fq "/pull/$PR_NUMBER" "$message_file"; then
-              printf '\nPR: %s/%s/pull/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PR_NUMBER" >>"$message_file"
+              printf '\nPR: #%s\n' "$PR_NUMBER" >>"$message_file"
             fi
             if [[ -n "${GITHUB_RUN_ID:-}" ]] && ! grep -Fq "/actions/runs/$GITHUB_RUN_ID" "$message_file"; then
               printf '\nWorkflow run: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >>"$message_file"
