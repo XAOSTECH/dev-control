@@ -304,15 +304,20 @@ jobs:
                 });
                 const identityText = `${pr.title || ''}\n${pr.body || ''}\n${headRef || ''}`;
                 const identities = new Set();
+                const issueNumbers = new Set();
+                const alertNumbers = new Set();
                 for (const match of identityText.matchAll(/(?:codeql|code-scanning)[^\n#]*alert\s*#(\d+)/gi)) {
                   identities.add(`codeql-alert-${match[1]}`);
+                  alertNumbers.add(parseInt(match[1], 10));
                 }
                 for (const match of identityText.matchAll(/fix\/copilot-autofix-(\d+)/gi)) {
                   identities.add(`codeql-alert-${match[1]}`);
+                  alertNumbers.add(parseInt(match[1], 10));
                 }
                 for (const match of identityText.matchAll(/(?:fixes|closes)\s+#(\d+)/gi)) {
                   const issueNumber = parseInt(match[1], 10);
                   identities.add(`issue-${issueNumber}`);
+                  issueNumbers.add(issueNumber);
                   try {
                     const { data: issue } = await github.rest.issues.get({
                       owner,
@@ -321,6 +326,11 @@ jobs:
                     });
                     for (const alertMatch of `${issue.title || ''}\n${issue.body || ''}`.matchAll(/Alert #(\d+)/gi)) {
                       identities.add(`codeql-alert-${alertMatch[1]}`);
+                      alertNumbers.add(parseInt(alertMatch[1], 10));
+                    }
+                    for (const alertMatch of `${issue.title || ''}\n${issue.body || ''}`.matchAll(/security\/code-scanning\/(\d+)/gi)) {
+                      identities.add(`codeql-alert-${alertMatch[1]}`);
+                      alertNumbers.add(parseInt(alertMatch[1], 10));
                     }
                   } catch (error) {
                     core.warning(`Could not expand Copilot PR #${number} issue identity: ${error.message}`);
@@ -385,6 +395,8 @@ jobs:
                   head_ref: headRef,
                   base_ref: pr.base.ref,
                   expected_head_sha: number === verifyNumber ? (process.env.VERIFY_HEAD_SHA || '') : '',
+                  issue_numbers: [...issueNumbers].sort((left, right) => left - right),
+                  alert_numbers: [...alertNumbers].sort((left, right) => left - right),
                 });
               } catch (error) {
                 core.warning(`Could not inspect PR #${number}: ${error.message}`);
@@ -411,6 +423,8 @@ jobs:
           IDENTITY_OUTCOME: ${{ steps.identity.outputs.gpg-outcome }}
           BOT_NAME: ${{ vars.BOT_NAME || '{{BOT_NAME}}' }}
           BOT_EMAIL: ${{ vars.BOT_EMAIL || '{{BOT_EMAIL}}' }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
         run: |
           set -euo pipefail
           git config user.name "$BOT_NAME"
@@ -434,6 +448,25 @@ jobs:
                 }
               ' > "$message_file"
 
+            for issue_number in $ISSUE_NUMBERS; do
+              issue_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/issues/$issue_number"
+              if ! grep -Fq "$issue_url" "$message_file"; then
+                printf '\nTracking issue: %s\n' "$issue_url" >>"$message_file"
+              fi
+            done
+            for alert_number in $ALERT_NUMBERS; do
+              alert_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/security/code-scanning/$alert_number"
+              if ! grep -Fq "$alert_url" "$message_file"; then
+                printf '\nCodeQL alert: %s\n' "$alert_url" >>"$message_file"
+              fi
+            done
+            if [[ -n "$PR_NUMBER" ]] && ! grep -Fq "/pull/$PR_NUMBER" "$message_file"; then
+              printf '\nPR: %s/%s/pull/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PR_NUMBER" >>"$message_file"
+            fi
+            if [[ -n "${GITHUB_RUN_ID:-}" ]] && ! grep -Fq "/actions/runs/$GITHUB_RUN_ID" "$message_file"; then
+              printf '\nWorkflow run: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >>"$message_file"
+            fi
+
             local author_name author_email author_date committer_date
             author_name=$(git show -s --format=%an "$commit_sha")
             author_email=$(git show -s --format=%ae "$commit_sha")
@@ -444,12 +477,16 @@ jobs:
               GIT_AUTHOR_NAME="$author_name" \
               GIT_AUTHOR_EMAIL="$author_email" \
               GIT_AUTHOR_DATE="$author_date" \
+              GIT_COMMITTER_NAME="$BOT_NAME" \
+              GIT_COMMITTER_EMAIL="$BOT_EMAIL" \
               GIT_COMMITTER_DATE="$committer_date" \
                 git commit -S -F "$message_file"
             else
               GIT_AUTHOR_NAME="$author_name" \
               GIT_AUTHOR_EMAIL="$author_email" \
               GIT_AUTHOR_DATE="$author_date" \
+              GIT_COMMITTER_NAME="$BOT_NAME" \
+              GIT_COMMITTER_EMAIL="$BOT_EMAIL" \
               GIT_COMMITTER_DATE="$committer_date" \
                 git commit -F "$message_file"
             fi
@@ -460,6 +497,8 @@ jobs:
             HEAD_REF=$(jq -r '.head_ref' <<<"$ref")
             BASE_REF=$(jq -r '.base_ref' <<<"$ref")
             EXPECTED_HEAD_SHA=$(jq -r '.expected_head_sha // ""' <<<"$ref")
+            ISSUE_NUMBERS=$(jq -r '.issue_numbers // [] | .[]' <<<"$ref" | xargs)
+            ALERT_NUMBERS=$(jq -r '.alert_numbers // [] | .[]' <<<"$ref" | xargs)
 
             git fetch --no-tags origin \
               "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" \

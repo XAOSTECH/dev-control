@@ -211,7 +211,8 @@ jobs:
               file:.most_recent_instance.location.path,
               line:.most_recent_instance.location.start_line,
               end_line:.most_recent_instance.location.end_line,
-              message:.most_recent_instance.message.text
+              message:.most_recent_instance.message.text,
+              html_url:.html_url
             }]" > /tmp/alerts.json 2>/dev/null || echo '[]' > /tmp/alerts.json
           COUNT=$(jq 'length' /tmp/alerts.json)
           echo "count=$COUNT" >> "$GITHUB_OUTPUT"
@@ -250,7 +251,7 @@ jobs:
       - name: Build deterministic alert summary
         id: ai_hints
         run: |
-          ALERT_LIST=$(jq -r '.[] | "- [\(.severity | ascii_upcase)] \(.rule) – \(.file):\(.line) – \(.message)"' \
+          ALERT_LIST=$(jq -r '.[] | "- [\(.severity | ascii_upcase)] [\(.rule)](\(.html_url)) – \(.file):\(.line) – \(.message)"' \
             /tmp/alerts.json 2>/dev/null | head -20 || true)
           echo "alert_list<<EOF" >> "$GITHUB_OUTPUT"
           echo "$ALERT_LIST" >> "$GITHUB_OUTPUT"
@@ -269,9 +270,47 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           BRANCH="fix/auto-remediate-$(date -u +%Y%m%d-%H%M%S)"
+          TRACKING_ISSUE_NUMBER=""
+          TRACKING_ISSUE_URL=""
+          TRACKING_ISSUES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+            --search '"Security Alerts Require Manual Review – Remaining Open Alerts" in:title' \
+            --json number,title,state 2>/dev/null || echo '[]')
+          TRACKING_ISSUE_NUMBER=$(jq -r --arg title "Security Alerts Require Manual Review – Remaining Open Alerts" \
+            '[.[] | select(.title==$title)][0].number // empty' <<<"$TRACKING_ISSUES")
+          if [[ -z "$TRACKING_ISSUE_NUMBER" ]]; then
+            AGGREGATE_ISSUES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+              --search '"Security Alerts Require Manual Review" in:title' \
+              --json number,title,state 2>/dev/null || echo '[]')
+            TRACKING_ISSUE_NUMBER=$(jq -r --arg title "Security Alerts Require Manual Review" \
+              '[.[] | select(.title==$title)][0].number // empty' <<<"$AGGREGATE_ISSUES")
+          fi
+          if [[ $(jq 'length' /tmp/alerts.json 2>/dev/null || echo 0) -gt 0 ]] \
+            && ! jq -e --arg title "Security Alerts Require Manual Review – Remaining Open Alerts" \
+              '.[]? | select(.title==$title)' <<<"$TRACKING_ISSUES" >/dev/null 2>&1; then
+            PREFLIGHT_BODY=$(jq -r '
+              "## Security alerts require manual review\n\n" +
+              "<!-- dev-control:security-tracking type=\"replacement\" -->\n\n" +
+              ([.[] | "- [\(.severity | ascii_upcase)] [\(.rule)](\(.html_url)) – \(.file):\(.line)"] | join("\n"))
+            ' /tmp/alerts.json)
+            if ISSUE_URL=$(gh issue create \
+              --repo "$REPO" \
+              --title "Security Alerts Require Manual Review – Remaining Open Alerts" \
+              --label "security-review,help-wanted,automerge" \
+              --body "$PREFLIGHT_BODY"); then
+              TRACKING_ISSUE_NUMBER="${ISSUE_URL##*/}"
+              echo "Created tracking issue #$TRACKING_ISSUE_NUMBER before remediation"
+            fi
+          fi
+          if [[ -n "$TRACKING_ISSUE_NUMBER" ]]; then
+            TRACKING_ISSUE_URL="https://github.com/$REPO/issues/$TRACKING_ISSUE_NUMBER"
+          fi
           git checkout -b "$BRANCH"
           git add -A
-          git commit -S -m "fix(security): apply ShellCheck, shfmt and CodeQL remediation"
+          git commit -S \
+            -m "fix(security): apply ShellCheck, shfmt and CodeQL remediation" \
+            -m "CodeQL alert set: https://github.com/$REPO/security/code-scanning" \
+            -m "Tracking issue: ${TRACKING_ISSUE_URL:-none}" \
+            -m "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           git push origin "$BRANCH"
           # Prune stale fix/auto-remediate-* remote branches; keep the 5 most recent.
           gh api "repos/${{ github.repository }}/branches" --paginate --jq '.[].name' \
@@ -288,12 +327,13 @@ jobs:
             git push origin --delete "$BRANCH" 2>/dev/null || true
             exit 0
           fi
-          printf 'Automated fixes applied\n\nShellCheck patches: %s file(s) (%s issues)\nshfmt style: %s file(s)\nCodeQL patterns: %s\nOpen alerts: %s\n\n%s\n\nhttps://github.com/%s/security/code-scanning\n' \
+          printf 'Automated fixes applied\n\nShellCheck patches: %s file(s) (%s issues)\nshfmt style: %s file(s)\nCodeQL patterns: %s\nOpen alerts: %s\n\nTracking issue: %s\n\n%s\n\nhttps://github.com/%s/security/code-scanning\n' \
             "${{ steps.shellcheck.outputs.patched }}" \
             "${{ steps.shellcheck.outputs.total }}" \
             "${{ steps.shfmt.outputs.formatted }}" \
             "${{ steps.codeql_fixes.outputs.fixed }}" \
             "${{ steps.alerts.outputs.count }}" \
+            "${TRACKING_ISSUE_URL:-none}" \
             "$ALERT_LIST" \
             "$REPO" > /tmp/pr_body.md
           PR_URL=$(gh pr create \
@@ -304,9 +344,17 @@ jobs:
             --body-file /tmp/pr_body.md \
             --label "security,automated,automerge")
           PR_NUMBER=${PR_URL##*/}
-          git commit --amend --no-edit \
-            --trailer "PR: #$PR_NUMBER" \
-            --trailer "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          AMEND_ARGS=(--amend --no-edit -S --trailer "PR: #$PR_NUMBER")
+          while IFS= read -r ALERT_URL; do
+            if [[ -n "$ALERT_URL" && "$ALERT_URL" != "null" ]]; then
+              AMEND_ARGS+=(--trailer "CodeQL alert: $ALERT_URL")
+            fi
+          done < <(jq -r '.[].html_url // empty' /tmp/alerts.json)
+          if [[ -n "${TRACKING_ISSUE_URL:-}" ]]; then
+            AMEND_ARGS+=(--trailer "Tracking issue: $TRACKING_ISSUE_URL")
+          fi
+          AMEND_ARGS+=(--trailer "Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}")
+          git commit "${AMEND_ARGS[@]}"
           git push origin "$BRANCH" --force-with-lease
 
           DUPLICATE_PRS=$(gh pr list --repo "$REPO" --state open --limit 100 \

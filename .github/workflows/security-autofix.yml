@@ -116,6 +116,52 @@ jobs:
           BASE_REF=$(gh api "repos/$REPO" --jq '.default_branch')
           git fetch origin "$BASE_REF"
 
+          TRACKING_ISSUE_NUMBER=""
+          TRACKING_ISSUE_URL=""
+          TRACKING_ISSUES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+            --search '"Security Alerts Require Manual Review – Remaining Open Alerts" in:title' \
+            --json number,title,state 2>/dev/null || echo '[]')
+          AGGREGATE_ISSUES='[]'
+          TRACKING_ISSUE_NUMBER=$(jq -r --arg title "Security Alerts Require Manual Review – Remaining Open Alerts" \
+            '[.[] | select(.title==$title)][0].number // empty' <<<"$TRACKING_ISSUES")
+          if [[ -z "$TRACKING_ISSUE_NUMBER" ]]; then
+            AGGREGATE_ISSUES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+              --search '"Security Alerts Require Manual Review" in:title' \
+              --json number,title,state 2>/dev/null || echo '[]')
+            TRACKING_ISSUE_NUMBER=$(jq -r --arg title "Security Alerts Require Manual Review" \
+              '[.[] | select(.title==$title)][0].number // empty' <<<"$AGGREGATE_ISSUES")
+          fi
+          if [[ -n "$TRACKING_ISSUE_NUMBER" ]]; then
+            TRACKING_ISSUE_URL="https://github.com/$REPO/issues/$TRACKING_ISSUE_NUMBER"
+          fi
+          if [[ -z "$TRACKING_ISSUE_NUMBER" ]] || jq -e --arg title "Security Alerts Require Manual Review" \
+            '.[]? | select(.title==$title)' <<<"$AGGREGATE_ISSUES" >/dev/null 2>&1; then
+            if ! jq -e --arg title "Security Alerts Require Manual Review – Remaining Open Alerts" \
+              '.[]? | select(.title==$title)' <<<"$TRACKING_ISSUES" >/dev/null 2>&1; then
+              gh api "repos/$REPO/code-scanning/alerts?state=open&per_page=100" --paginate \
+                --jq '[.[] | select(.rule.severity=="error" or .rule.severity=="warning") | {
+                  number:.number, rule:.rule.id, severity:.rule.severity,
+                  file:.most_recent_instance.location.path, line:.most_recent_instance.location.start_line
+                }]' > /tmp/preflight-open-alerts.json 2>/dev/null || echo '[]' > /tmp/preflight-open-alerts.json
+              if [[ $(jq 'length' /tmp/preflight-open-alerts.json) -gt 0 ]]; then
+                PREFLIGHT_BODY=$(jq -r '
+                  "## Security alerts require manual review\n\n" +
+                  "<!-- dev-control:security-tracking type=\"replacement\" -->\n\n" +
+                  ([.[] | "- [\(.severity | ascii_upcase)] \(.rule) – \(.file):\(.line) – https://github.com/'"$REPO"'/security/code-scanning/\(.number)"] | join("\n"))
+                ' /tmp/preflight-open-alerts.json)
+                if ISSUE_URL=$(gh issue create \
+                  --repo "$REPO" \
+                  --title "Security Alerts Require Manual Review – Remaining Open Alerts" \
+                  --label "security-review,help-wanted,automerge" \
+                  --body "$PREFLIGHT_BODY"); then
+                  TRACKING_ISSUE_NUMBER="${ISSUE_URL##*/}"
+                  TRACKING_ISSUE_URL="https://github.com/$REPO/issues/$TRACKING_ISSUE_NUMBER"
+                  echo "Created tracking issue #$TRACKING_ISSUE_NUMBER before remediation"
+                fi
+              fi
+            fi
+          fi
+
           HARDCODED=0
           AUTOFIXED=0
           MANUAL=0
@@ -162,8 +208,13 @@ jobs:
                 -m "$body" \
                 -m "PR: #$pr_number" \
                 -m "Workflow run: $WORKFLOW_URL"
-              git push origin "$branch" --force-with-lease
+            else
+              git commit --amend -m "$commit_message" \
+                -m "$body" \
+                -m "PR: #$pr_number" \
+                -m "Workflow run: $WORKFLOW_URL"
             fi
+            git push origin "$branch" --force-with-lease
             echo "Created $pr_url"
           }
 
@@ -228,8 +279,8 @@ jobs:
                     if ! git diff --quiet -- "$FILE"; then
                       TITLE="fix(actions): pin $ACTION for CodeQL alert #$NUMBER"
                       COMMIT="fix(actions): pin $ACTION for CodeQL alert #$NUMBER"
-                      printf -v BODY 'Pin %s@%s to commit %s for CodeQL alert #%s.\n\nAlert: %s\nLocation: %s:%s\nWorkflow run: %s' \
-                        "$ACTION" "$REF" "$SHA" "$NUMBER" "$HTML_URL" "$FILE" "$LINE" "$WORKFLOW_URL"
+                      printf -v BODY 'Pin %s@%s to commit %s for CodeQL alert #%s.\n\nAlert: %s\nLocation: %s:%s\nTracking issue: %s\nWorkflow run: %s' \
+                        "$ACTION" "$REF" "$SHA" "$NUMBER" "$HTML_URL" "$FILE" "$LINE" "${TRACKING_ISSUE_URL:-none}" "$WORKFLOW_URL"
                       if create_hardcoded_pr "$BRANCH" "$TITLE" "$COMMIT" "$BODY" "$NUMBER"; then
                         HARDCODED=$((HARDCODED + 1))
                       fi
@@ -261,8 +312,8 @@ jobs:
                 sed -i "${LINE}c\\${FIXED}" "$FILE"
                 TITLE="fix(actions): quote shell output for CodeQL alert #$NUMBER"
                 COMMIT="fix(actions): quote shell output for CodeQL alert #$NUMBER"
-                printf -v BODY 'Quote shell variable redirection for CodeQL alert #%s.\n\nAlert: %s\nLocation: %s:%s\nWorkflow run: %s' \
-                  "$NUMBER" "$HTML_URL" "$FILE" "$LINE" "$WORKFLOW_URL"
+                printf -v BODY 'Quote shell variable redirection for CodeQL alert #%s.\n\nAlert: %s\nLocation: %s:%s\nTracking issue: %s\nWorkflow run: %s' \
+                  "$NUMBER" "$HTML_URL" "$FILE" "$LINE" "${TRACKING_ISSUE_URL:-none}" "$WORKFLOW_URL"
                 if create_hardcoded_pr "$BRANCH" "$TITLE" "$COMMIT" "$BODY" "$NUMBER"; then
                   HARDCODED=$((HARDCODED + 1))
                 fi
@@ -289,8 +340,8 @@ jobs:
               if ! git diff --quiet -- "$FILE"; then
                 TITLE="fix(actions): neutralise code injection for CodeQL alert #$NUMBER"
                 COMMIT="fix(actions): neutralise code injection for CodeQL alert #$NUMBER"
-                printf -v BODY 'Move GitHub context used in a shell command into an environment variable for CodeQL alert #%s.\n\nAlert: %s\nLocation: %s:%s\nWorkflow run: %s' \
-                  "$NUMBER" "$HTML_URL" "$FILE" "$LINE" "$WORKFLOW_URL"
+                printf -v BODY 'Move GitHub context used in a shell command into an environment variable for CodeQL alert #%s.\n\nAlert: %s\nLocation: %s:%s\nTracking issue: %s\nWorkflow run: %s' \
+                  "$NUMBER" "$HTML_URL" "$FILE" "$LINE" "${TRACKING_ISSUE_URL:-none}" "$WORKFLOW_URL"
                 if create_hardcoded_pr "$BRANCH" "$TITLE" "$COMMIT" "$BODY" "$NUMBER"; then
                   HARDCODED=$((HARDCODED + 1))
                 fi
@@ -377,6 +428,8 @@ jobs:
           - Severity: ${SEVERITY}
           - Location: ${FILE}:${LINE}
           - Alert: ${HTML_URL}
+          - Tracking issue: ${TRACKING_ISSUE_URL:-none}
+          - Copilot commit: https://github.com/${REPO}/commit/${COMMIT_SHA}
           - Autofix: ${DESCRIPTION}
 
           Workflow run: ${WORKFLOW_URL}
@@ -395,9 +448,21 @@ jobs:
                     -m "$TITLE" \
                     -m "$BODY" \
                     -m "PR: #$pr_number" \
+                    -m "CodeQL alert: $HTML_URL" \
+                    -m "Tracking issue: ${TRACKING_ISSUE_URL:-none}" \
+                    -m "Copilot commit: https://github.com/$REPO/commit/$COMMIT_SHA" \
                     -m "Workflow run: $WORKFLOW_URL"
-                  git push origin "$BRANCH" --force-with-lease
+                else
+                  git commit --amend \
+                    -m "$TITLE" \
+                    -m "$BODY" \
+                    -m "PR: #$pr_number" \
+                    -m "CodeQL alert: $HTML_URL" \
+                    -m "Tracking issue: ${TRACKING_ISSUE_URL:-none}" \
+                    -m "Copilot commit: https://github.com/$REPO/commit/$COMMIT_SHA" \
+                    -m "Workflow run: $WORKFLOW_URL"
                 fi
+                git push origin "$BRANCH" --force-with-lease
                 echo "Created Copilot Autofix PR $pr_url"
                 AUTOFIXED=$((AUTOFIXED + 1))
               else
