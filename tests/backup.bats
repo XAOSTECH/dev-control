@@ -140,6 +140,7 @@ teardown() {
         normalize_sign_range
         preflight_signing_keys \"\$RANGE\"
         recreate_sign_range_commit_tree \"\$RANGE\"
+        [[ \"\$SIGN_RANGE_IDENTITY_RESULT\" == 'override' ]]
 
         [[ \"\$(git log -1 --format='%an')\" == 'xaoscience' ]]
         [[ \"\$(git log -1 --format='%cn')\" == 'xaoscience' ]]
@@ -190,6 +191,7 @@ teardown() {
         preflight_signing_keys \"\$RANGE\"
         [[ \"\$(git rev-parse HEAD)\" == \"\$before\" ]]
         recreate_sign_range_commit_tree \"\$RANGE\"
+        [[ \"\$SIGN_RANGE_IDENTITY_RESULT\" == 'preserved' ]]
         [[ \"\$(git show -s --format='%cn' HEAD)\" == 'xaoscience' ]]
         [[ \"\$(git show -s --format='%ce' HEAD)\" == '69734795+xaoscience@users.noreply.github.com' ]]
         [[ \"\$(git show -s --format='%G?' HEAD)\" == 'G' ]]

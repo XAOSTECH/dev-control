@@ -1316,6 +1316,10 @@ EOF
     assert_success
     run grep -F 'PRESERVE_SUPERSEDED_COMMITTER=true' "$DC_DIR/tests/backup.bats"
     assert_success
+    run grep -F 'Sign range completed with identity override' "$DC_DIR/scripts/lib/git/sign.sh"
+    assert_success
+    run grep -F 'Sign range completed with identity preserved' "$DC_DIR/scripts/lib/git/sign.sh"
+    assert_success
 }
 
 @test "CodeQL remediation commits and Copilot histories include clickable provenance" {

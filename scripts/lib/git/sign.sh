@@ -366,6 +366,7 @@ recreate_sign_range_commit_tree() {
     local range="$1"
     local old_tip
     local new_tip=""
+    SIGN_RANGE_IDENTITY_RESULT="preserved"
     old_tip=$(git rev-parse HEAD)
 
     local -a commits=()
@@ -444,6 +445,7 @@ recreate_sign_range_commit_tree() {
                         print_info "Preserved original committer $original_committer_name <$original_committer_email> as Co-authored-by for commit ${c:0:7}"
                     else
                         print_info "Superseded committer $original_committer_name <$original_committer_email> omitted from commit message"
+                        SIGN_RANGE_IDENTITY_RESULT="override"
                     fi
                     print_info "Verification committer: $committer_name <$committer_email>"
                 fi
@@ -642,7 +644,11 @@ sign_mode() {
     fi
 
     if recreate_sign_range_commit_tree "$RANGE"; then
-        print_success "Sign range completed without identity loss"
+        if [[ "${SIGN_RANGE_IDENTITY_RESULT:-preserved}" == "override" ]]; then
+            print_success "Sign range completed with identity override"
+        else
+            print_success "Sign range completed with identity preserved"
+        fi
         SIGNATURES_ALREADY_APPLIED="true"
         return 0
     fi
