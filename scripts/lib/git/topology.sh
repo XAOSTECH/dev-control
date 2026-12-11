@@ -48,13 +48,17 @@ linearise_range_to_branch() {
         print_info "Linearising commit: $c"
         local tree
         tree=$(git rev-parse "$c^{tree}")
-        local author_name author_email author_date commit_msg
+        local author_name author_email author_date committer_name committer_email committer_date commit_msg
         author_name=$(git show -s --format='%an' "$c")
         author_email=$(git show -s --format='%ae' "$c")
         author_date=$(git show -s --format='%aI' "$c")
+        committer_name=$(git show -s --format='%cn' "$c")
+        committer_email=$(git show -s --format='%ce' "$c")
+        committer_date=$(git show -s --format='%cI' "$c")
         commit_msg=$(git log -1 --format=%B "$c")
 
-        GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$author_date" GIT_COMMITTER_DATE="$author_date" \
+        GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$author_date" \
+            GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$committer_date" \
             new_sha=$(echo "$commit_msg" | git commit-tree "$tree" ${last_new:+-p $last_new})
 
         last_new="$new_sha"
@@ -90,11 +94,13 @@ preserve_and_sign_topology_range_to_branch() {
     for c in $(git rev-list --topo-order --reverse "$range"); do
         local tree
         tree=$(git rev-parse "$c^{tree}")
-        local author_name author_email author_date commit_msg
+        local author_name author_email author_date committer_name committer_email committer_date commit_msg
         author_name=$(git show -s --format='%an' "$c")
         author_email=$(git show -s --format='%ae' "$c")
         author_date=$(git show -s --format='%aI' "$c")
-        author_date=$(git show -s --format='%aI' "$c")
+        committer_name=$(git show -s --format='%cn' "$c")
+        committer_email=$(git show -s --format='%ce' "$c")
+        committer_date=$(git show -s --format='%cI' "$c")
         commit_msg=$(git log -1 --format=%B "$c")
         print_info "Recreating + signing commit: ${c:0:7} with date: $author_date"
 
@@ -111,7 +117,8 @@ preserve_and_sign_topology_range_to_branch() {
         # Signing happens in Phase 2 via rebase which properly preserves dates with signatures
         # Research confirmed: commit-tree -S can have root commit issues; rebase is more reliable
         GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" \
-            GIT_AUTHOR_DATE="$author_date" GIT_COMMITTER_DATE="$author_date" \
+            GIT_AUTHOR_DATE="$author_date" \
+            GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$committer_date" \
             new_sha=$(echo "$commit_msg" | git commit-tree "${parent_args[@]}" "$tree")
 
         if [[ -z "$new_sha" ]]; then
@@ -188,12 +195,16 @@ preserve_topology_range_to_branch() {
         print_info "Recreating commit: $c"
         local tree
         tree=$(git rev-parse "$c^{tree}")
-        local author_name author_email author_date commit_msg
+        local author_name author_email author_date committer_name committer_email committer_date commit_msg
         author_name=$(git show -s --format='%an' "$c")
         author_email=$(git show -s --format='%ae' "$c")
+        committer_name=$(git show -s --format='%cn' "$c")
+        committer_email=$(git show -s --format='%ce' "$c")
+        committer_date=$(git show -s --format='%cI' "$c")
         # Use current_pr_timestamp in TIMED_SIGN_MODE, otherwise original date
         if [[ "$TIMED_SIGN_MODE" == "true" ]]; then
             author_date="$current_pr_timestamp"
+            committer_date="$current_pr_timestamp"
         else
             author_date=$(git show -s --format='%aI' "$c")
         fi
@@ -210,7 +221,8 @@ preserve_topology_range_to_branch() {
 
         # CRITICAL: Create commits WITHOUT -S flag to preserve dates via environment variables
         # Signing will be applied afterward if needed, which preserves the dates we set here
-        GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$author_date" GIT_COMMITTER_DATE="$author_date" \
+        GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$author_date" \
+            GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$committer_date" \
             new_sha=$(echo "$commit_msg" | git commit-tree "$tree" "${parent_args[@]}")
 
         if [[ -z "$new_sha" ]]; then
@@ -256,7 +268,9 @@ sign_commits_preserving_dates() {
         GIT_AUTHOR_NAME="$(git show -s --format=%an "$GIT_COMMIT")"
         GIT_AUTHOR_EMAIL="$(git show -s --format=%ae "$GIT_COMMIT")"
         GIT_AUTHOR_DATE="$original_date"
-        GIT_COMMITTER_DATE="$original_date"
+        GIT_COMMITTER_NAME="$(git show -s --format=%cn "$GIT_COMMIT")"
+        GIT_COMMITTER_EMAIL="$(git show -s --format=%ce "$GIT_COMMIT")"
+        GIT_COMMITTER_DATE="$(git show -s --format=%cI "$GIT_COMMIT")"
         
         # Use git commit-tree with GPG signing and environment variable dates
         tree=$(git rev-parse "$GIT_COMMIT^{tree}")
@@ -340,11 +354,14 @@ atomic_preserve_range_to_branch() {
         print_info "[atomic] Recreating commit: $c"
         echo "[atomic] Recreating commit: $c" >>"$logf"
 
-        local tree author_name author_email author_date commit_msg
+        local tree author_name author_email author_date committer_name committer_email committer_date commit_msg
         tree=$(git rev-parse "$c^{tree}")
         author_name=$(git show -s --format='%an' "$c")
         author_email=$(git show -s --format='%ae' "$c")
         author_date=$(git show -s --format='%aI' "$c")
+        committer_name=$(git show -s --format='%cn' "$c")
+        committer_email=$(git show -s --format='%ce' "$c")
+        committer_date=$(git show -s --format='%cI' "$c")
         commit_msg=$(git log -1 --format=%B "$c")
 
         parent_args=()
@@ -358,7 +375,7 @@ atomic_preserve_range_to_branch() {
 
         # Create unsigned commit with exact parents/tree and author dates
         GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$author_date" \
-            GIT_COMMITTER_DATE="$author_date" \
+            GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$committer_date" \
             new_sha=$(echo "$commit_msg" | git commit-tree "$tree" "${parent_args[@]}")
 
         if [[ -z "$new_sha" ]]; then
@@ -377,7 +394,8 @@ atomic_preserve_range_to_branch() {
 
         # Amend to sign (and ensure dates preserved). Fail-fast on unsigned commits unless allowed.
         echo "[atomic] Amending/signing commit: $new_sha -> date: $author_date" | tee -a "$logf"
-        GIT_AUTHOR_DATE="$author_date" GIT_COMMITTER_DATE="$author_date" \
+        GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$author_date" \
+            GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$committer_date" \
             git commit --amend --no-edit -n -S >>"$logf" 2>&1 || true
 
         signed_sha=$(git rev-parse HEAD)

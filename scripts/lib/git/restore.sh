@@ -28,6 +28,90 @@ fi
 # RESTORE — list/restore backup bundles, tags and tmp branches
 # ============================================================================
 
+resolve_backup_restore_ref() {
+    local candidate="$1"
+    RESTORE_RESOLVED_REF=""
+    RESTORE_RESOLVED_KIND=""
+    RESTORE_RESOLVED_TARGET=""
+
+    [[ -n "$candidate" ]] || return 1
+
+    if git remote get-url origin >/dev/null 2>&1; then
+        git fetch --prune --tags origin >/dev/null 2>&1 || true
+    fi
+
+    local normalized="${candidate#origin/}"
+    normalized="${normalized#refs/tags/}"
+    normalized="${normalized#refs/heads/}"
+
+    if git rev-parse --verify --quiet "${normalized}^{commit}" >/dev/null 2>&1; then
+        RESTORE_RESOLVED_REF="$normalized"
+        RESTORE_RESOLVED_KIND="tag-or-ref"
+    else
+        local tag_pattern
+        local -a matching_tags=()
+        if [[ "$normalized" == backup/* ]]; then
+            mapfile -t matching_tags < <(git tag -l "$normalized" --sort=-creatordate)
+        elif [[ "$normalized" =~ ^[0-9]{8}T[0-9]{6}Z$ ]]; then
+            mapfile -t matching_tags < <(git tag -l "backup/*-${normalized}" --sort=-creatordate)
+        else
+            mapfile -t matching_tags < <(git tag -l "backup/*${normalized}" --sort=-creatordate)
+        fi
+
+        if [[ ${#matching_tags[@]} -gt 0 ]]; then
+            RESTORE_RESOLVED_REF="${matching_tags[0]}"
+            RESTORE_RESOLVED_KIND="tag"
+        fi
+    fi
+
+    if [[ -z "$RESTORE_RESOLVED_REF" && "$normalized" != backup/* ]] \
+        && git remote get-url origin >/dev/null 2>&1; then
+        local remote_tag output
+        output=$(git ls-remote --tags origin "refs/tags/backup/*${normalized}" "refs/tags/$normalized" 2>/dev/null || true)
+        remote_tag=$(printf '%s\n' "$output" | awk '!/\^{}$/ && $2 != "" {sub(/^refs\/tags\//,"",$2); print $2; exit}')
+        if [[ -n "$remote_tag" ]]; then
+            git fetch origin "refs/tags/$remote_tag:refs/tags/$remote_tag" >/dev/null 2>&1 || true
+            if git rev-parse --verify --quiet "refs/tags/$remote_tag^{commit}" >/dev/null 2>&1; then
+                RESTORE_RESOLVED_REF="refs/tags/$remote_tag"
+                RESTORE_RESOLVED_KIND="remote-tag"
+            fi
+        fi
+    fi
+
+    if [[ -z "$RESTORE_RESOLVED_REF" ]] \
+        && git remote get-url origin >/dev/null 2>&1; then
+        local remote_branch output
+        output=$(git ls-remote --heads origin "refs/heads/$normalized" 2>/dev/null || true)
+        remote_branch=$(printf '%s\n' "$output" | awk 'NR == 1 && $2 != "" {print $2; exit}')
+        if [[ -n "$remote_branch" ]]; then
+            git fetch origin "$remote_branch:$remote_branch" >/dev/null 2>&1 || true
+            RESTORE_RESOLVED_REF="$remote_branch"
+            RESTORE_RESOLVED_KIND="remote-branch"
+        fi
+    fi
+
+    if [[ -z "$RESTORE_RESOLVED_REF" ]]; then
+        return 1
+    fi
+
+    local ref_name="$RESTORE_RESOLVED_REF"
+    ref_name="${ref_name#refs/tags/}"
+    ref_name="${ref_name#refs/heads/}"
+    ref_name="${ref_name#backup/}"
+
+    if [[ -n "${RESTORE_TARGET:-}" ]]; then
+        RESTORE_RESOLVED_TARGET="$RESTORE_TARGET"
+    elif [[ "$RESTORE_RESOLVED_KIND" == "remote-branch" ]]; then
+        RESTORE_RESOLVED_TARGET="$normalized"
+    elif [[ "$ref_name" =~ ^(.+)-pre-(sign|restore)-[0-9]{8}T[0-9]{6}Z$ ]]; then
+        RESTORE_RESOLVED_TARGET="${BASH_REMATCH[1]}"
+    elif [[ "$ref_name" =~ ^(.+)-pre-sign-[0-9]{8}T[0-9]{6}Z$ ]]; then
+        RESTORE_RESOLVED_TARGET="${BASH_REMATCH[1]}"
+    fi
+
+    return 0
+}
+
 # List available backup bundles, harness bundles and backup tags and tmp branches
 list_restore_candidates() {
     echo "Available backup bundles (in /tmp):"
@@ -50,6 +134,22 @@ restore_candidate() {
         git bundle list-heads "$candidate" || true
         # Defer to interactive chooser for exact ref selection
         list_backups_and_restore
+        return 0
+    fi
+
+    if resolve_backup_restore_ref "$candidate"; then
+        TIMESTAMP=$(date -u +%Y%m%dT%H%M%SZ)
+        local_name="${RESTORE_RESOLVED_REF#refs/tags/}"
+        local_name="${local_name#refs/heads/}"
+        local_name="${local_name#backup/}"
+        local_name="${local_name//\//-}"
+        local_restore="restore/${local_name}-${TIMESTAMP}"
+        git branch -f "$local_restore" "$RESTORE_RESOLVED_REF" || {
+            print_error "Could not create restore branch from $RESTORE_RESOLVED_REF"
+            return 1
+        }
+        git push -u origin "$local_restore" >/dev/null 2>&1 || print_warning "Failed to push restore branch"
+        print_success "Created restore branch: $local_restore"
         return 0
     fi
 

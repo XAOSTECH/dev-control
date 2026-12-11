@@ -53,6 +53,52 @@ teardown() {
     assert [ "$(git tag --list 'backup/main-pre-sign-*' | wc -l | tr -d ' ')" -eq 1 ]
 }
 
+@test "history restore resolver accepts full, short and timestamp backup tag forms" {
+    git tag "backup/main-pre-sign-20261211T174943Z"
+
+    run bash -c "
+        cd '$TEST_REPO'
+        source '$COLOURS'
+        source '$PRINT'
+        source '$BATS_TEST_DIRNAME/../scripts/lib/git/restore.sh'
+        for candidate in \
+            'backup/main-pre-sign-20261211T174943Z' \
+            'main-pre-sign-20261211T174943Z' \
+            '20261211T174943Z'; do
+            resolve_backup_restore_ref \"\$candidate\"
+            [[ \"\$RESTORE_RESOLVED_REF\" == 'backup/main-pre-sign-20261211T174943Z' ]]
+            [[ \"\$RESTORE_RESOLVED_TARGET\" == 'main' ]]
+        done
+    "
+    assert_success
+}
+
+@test "commit recreation preserves original author and committer identities" {
+    git config user.name "xaos-bot"
+    git config user.email "262248812+xaos-bot@users.noreply.github.com"
+    GIT_AUTHOR_NAME="xaoscience" GIT_AUTHOR_EMAIL="69734795+xaoscience@users.noreply.github.com" \
+        GIT_COMMITTER_NAME="xaos-bot" GIT_COMMITTER_EMAIL="262248812+xaos-bot@users.noreply.github.com" \
+        git commit --allow-empty --quiet -m "fix(server): preserve identity"
+
+    run bash -c "
+        cd '$TEST_REPO'
+        source '$COLOURS'
+        source '$PRINT'
+        source '$BATS_TEST_DIRNAME/../scripts/lib/git/sign.sh'
+        ORIGINAL_BRANCH='main'
+        RANGE='HEAD~1..HEAD'
+        SIGN_MODE=false
+        REAUTHOR_MODE=false
+        normalize_sign_range
+        recreate_sign_range_commit_tree '$RANGE'
+        [[ \"\$(git log -1 --format='%an')\" == 'xaoscience' ]]
+        [[ \"\$(git log -1 --format='%ae')\" == '69734795+xaoscience@users.noreply.github.com' ]]
+        [[ \"\$(git log -1 --format='%cn')\" == 'xaos-bot' ]]
+        [[ \"\$(git log -1 --format='%ce')\" == '262248812+xaos-bot@users.noreply.github.com' ]]
+    "
+    assert_success
+}
+
 @test "backup creation refuses corrupted object databases" {
     local commit_sha
     commit_sha=$(git rev-parse HEAD)

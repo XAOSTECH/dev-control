@@ -698,6 +698,61 @@ select_stash_files() {
 # GIT CHECKS
 # ============================================================================
 
+sync_history_remote() {
+    if ! git remote get-url origin >/dev/null 2>&1; then
+        print_warning "No origin remote; continuing with local history"
+        return 0
+    fi
+
+    local branch
+    branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+    if [[ -z "$branch" || "$branch" == "HEAD" ]]; then
+        print_info "Detached HEAD; fetching origin refs without pulling"
+        git fetch --prune --tags origin >/dev/null 2>&1 || print_warning "Origin fetch failed"
+        return 0
+    fi
+
+    print_info "Synchronising $branch with origin/$branch"
+    if ! git fetch --prune --tags origin >/dev/null 2>&1; then
+        print_warning "Origin fetch failed; refusing to rewrite stale history"
+        return 1
+    fi
+
+    if [[ "${DRY_RUN:-false}" == "true" ]]; then
+        print_info "DRY-RUN: fetched origin/$branch; no pull or rewrite"
+        return 0
+    fi
+
+    if ! git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
+        print_warning "Origin has no tracking ref for $branch; continuing locally"
+        return 0
+    fi
+
+    local remote_ahead local_ahead
+    remote_ahead=$(git rev-list --count "HEAD..refs/remotes/origin/$branch" 2>/dev/null || echo 0)
+    local_ahead=$(git rev-list --count "refs/remotes/origin/$branch..HEAD" 2>/dev/null || echo 0)
+
+    if [[ "$remote_ahead" -gt 0 && "$local_ahead" -gt 0 ]]; then
+        print_error "Branch $branch has diverged from origin/$branch"
+        print_error "Remote: +$remote_ahead commit(s), local: +$local_ahead commit(s)"
+        print_info "Resolve the divergence with git pull or a merge/rebase, then retry"
+        return 1
+    fi
+
+    if [[ "$remote_ahead" -gt 0 ]]; then
+        print_info "Pulling origin/$branch before history rewrite"
+        if ! git pull --ff-only origin "$branch" >/dev/null 2>&1; then
+            print_error "Fast-forward pull of origin/$branch failed"
+            return 1
+        fi
+        print_success "Pulled origin/$branch"
+    elif [[ "$local_ahead" -gt 0 ]]; then
+        print_info "Local $branch is ahead of origin/$branch; preserving local commits"
+    fi
+
+    return 0
+}
+
 check_git_repo() {
     local skip_uncommitted_check="${1:-false}"
 
@@ -754,6 +809,11 @@ check_git_repo() {
                 exit 1
                 ;;
         esac
+    fi
+
+    if [[ "$skip_uncommitted_check" != "true" ]] && ! sync_history_remote; then
+        print_error "History operation stopped because the current branch could not be synchronised safely"
+        exit 1
     fi
 }
 
@@ -1559,6 +1619,60 @@ main() {
                 exit 0
             fi
 
+            sync_history_remote
+
+            if resolve_backup_restore_ref "$RESTORE_ARG"; then
+                TIMESTAMP=$(date -u +%Y%m%dT%H%M%SZ)
+                local_name="${RESTORE_RESOLVED_REF#refs/tags/}"
+                local_name="${local_name#refs/heads/}"
+                local_name="${local_name#backup/}"
+                local_name="${local_name//\//-}"
+                local_restore="restore/${local_name}-${TIMESTAMP}"
+                TARGET_BRANCH="${RESTORE_RESOLVED_TARGET:-$(git rev-parse --abbrev-ref HEAD)}"
+
+                if [[ "$DRY_RUN" == "true" ]]; then
+                    print_info "DRY-RUN: would create restore branch: $local_restore from $RESTORE_RESOLVED_REF"
+                    echo "Top $RESTORE_LIST_N commits on $RESTORE_RESOLVED_REF:"
+                    git --no-pager log --oneline "$RESTORE_RESOLVED_REF" -n "$RESTORE_LIST_N"
+                    print_info "DRY-RUN: would reset $TARGET_BRANCH to $RESTORE_RESOLVED_REF"
+                else
+                    git branch -f "$local_restore" "$RESTORE_RESOLVED_REF" || {
+                        print_error "Failed to create restore branch from $RESTORE_RESOLVED_REF"
+                        exit 1
+                    }
+                    git push -u origin "$local_restore" || print_warning "Failed to push restore branch"
+                    print_success "Created restore branch: $local_restore"
+                    echo "Top $RESTORE_LIST_N commits on $local_restore:"
+                    git --no-pager log --oneline "$local_restore" -n "$RESTORE_LIST_N"
+
+                    CONFIRM_RESET=""
+                    if [[ "$RESTORE_AUTO" == "true" || "$ASSUME_YES" == "true" ]]; then
+                        CONFIRM_RESET="y"
+                    elif [[ -t 3 ]]; then
+                        read -u 3 -rp "Reset ${TARGET_BRANCH} to $RESTORE_RESOLVED_REF and force-push? [y/N]: " CONFIRM_RESET || true
+                    else
+                        print_warning "Non-interactive restore needs --restore-auto or -y to reset $TARGET_BRANCH"
+                    fi
+
+                    if [[ "$CONFIRM_RESET" =~ ^[Yy] ]]; then
+                        TAG="backup/${TARGET_BRANCH//\//-}-pre-restore-${TIMESTAMP}"
+                        git tag -f "$TAG" "refs/heads/$TARGET_BRANCH" 2>/dev/null || true
+                        git push origin "refs/tags/$TAG" >/dev/null 2>&1 || true
+                        git checkout "$TARGET_BRANCH" || git checkout -b "$TARGET_BRANCH"
+                        git reset --hard "$RESTORE_RESOLVED_REF"
+                        if git push --force-with-lease origin "$TARGET_BRANCH"; then
+                            print_success "$TARGET_BRANCH reset to $RESTORE_RESOLVED_REF and pushed"
+                        else
+                            print_error "Failed to push $TARGET_BRANCH to origin"
+                            exit 1
+                        fi
+                    else
+                        print_info "Reset cancelled. Restore branch remains: $local_restore"
+                    fi
+                fi
+                exit 0
+            fi
+
             # If it's a tag or local ref
             if git rev-parse --verify --quiet "$RESTORE_ARG" >/dev/null; then
                 print_info "Found tag/local ref: $RESTORE_ARG - creating restore branch"
@@ -1577,7 +1691,8 @@ main() {
             fi
 
             # If it's a remote branch name, try fetching from origin
-            if git ls-remote --heads origin "refs/heads/${RESTORE_ARG}" >/dev/null 2>&1; then
+            REMOTE_BRANCH_OUTPUT=$(git ls-remote --heads origin "refs/heads/${RESTORE_ARG}" 2>/dev/null || true)
+            if [[ -n "$REMOTE_BRANCH_OUTPUT" ]]; then
                 print_info "Found origin/${RESTORE_ARG}. Creating restore branch..."
                 TIMESTAMP=$(date -u +%Y%m%dT%H%M%SZ)
                 local_restore="restore/${RESTORE_ARG//\//_}-${TIMESTAMP}"

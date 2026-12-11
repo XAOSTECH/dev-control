@@ -175,7 +175,12 @@ if ! date -d "$date_part" >/dev/null 2>&1; then
 fi
 
 # Amend and sign commit; --allow-empty handles merge commits that become empty after rebase.
-GIT_AUTHOR_DATE="$date_part" GIT_COMMITTER_DATE="$date_part" \
+author_name=$(git show -s --format=%an HEAD)
+author_email=$(git show -s --format=%ae HEAD)
+committer_name=$(git show -s --format=%cn HEAD)
+committer_email=$(git show -s --format=%ce HEAD)
+GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$date_part" \
+  GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$date_part" \
   git commit --amend --no-edit --allow-empty -S >/dev/null 2>&1 || { echo "[ERROR] git commit --amend -S failed" >&2; exit 1; }
 
 sig_status=$(git log -1 --format='%G?' HEAD 2>/dev/null || true)
@@ -312,7 +317,13 @@ apply_dates_from_preserve_map() {
         while [[ $attempt -lt 3 ]]; do
             attempt=$((attempt + 1))
             echo "[DEBUG] Amend attempt $attempt for $new_sha" | tee -a "$logf"
-            GIT_AUTHOR_DATE="$date" GIT_COMMITTER_DATE="$date" \
+            local author_name author_email committer_name committer_email
+            author_name=$(git show -s --format='%an' HEAD)
+            author_email=$(git show -s --format='%ae' HEAD)
+            committer_name=$(git show -s --format='%cn' HEAD)
+            committer_email=$(git show -s --format='%ce' HEAD)
+            GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$date" \
+                GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$date" \
                 git commit --amend --no-edit -n -S >/dev/null 2>>"$logf" && success=true && break
             sleep 0.1
         done

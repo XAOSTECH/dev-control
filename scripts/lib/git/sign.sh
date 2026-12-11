@@ -157,6 +157,149 @@ normalize_sign_range() {
     fi
 }
 
+recreate_sign_range_commit_tree() {
+    local range="$1"
+    local old_tip
+    local new_tip=""
+    old_tip=$(git rev-parse HEAD)
+
+    local -a commits=()
+    if [[ "$range" == "--root" ]]; then
+        mapfile -t commits < <(git rev-list --topo-order --reverse HEAD)
+    else
+        mapfile -t commits < <(git rev-list --topo-order --reverse "$range")
+    fi
+
+    if [[ ${#commits[@]} -eq 0 ]]; then
+        print_error "No commits found in sign range: $range"
+        return 1
+    fi
+
+    declare -A sha_map
+    local message_file
+    message_file=$(mktemp "/tmp/git-fix-sign-message.XXXXXX")
+
+    for c in "${commits[@]}"; do
+        local tree author_name author_email author_date
+        local committer_name committer_email committer_date commit_msg
+        tree=$(git rev-parse "$c^{tree}")
+        author_name=$(git show -s --format='%an' "$c")
+        author_email=$(git show -s --format='%ae' "$c")
+        author_date=$(git show -s --format='%aI' "$c")
+        committer_name=$(git show -s --format='%cn' "$c")
+        committer_email=$(git show -s --format='%ce' "$c")
+        committer_date=$(git show -s --format='%cI' "$c")
+        git show -s --format='%B' "$c" > "$message_file"
+
+        if [[ "${REAUTHOR_MODE:-false}" == "true" ]]; then
+            author_name=$(git config user.name 2>/dev/null || echo "$author_name")
+            author_email=$(git config user.email 2>/dev/null || echo "$author_email")
+        fi
+
+        local -a parent_args=()
+        local parent_line p
+        parent_line=$(git rev-list --parents -n 1 "$c")
+        read -r -a parent_words <<<"$parent_line"
+        for p in "${parent_words[@]:1}"; do
+            if [[ -n "${sha_map[$p]:-}" ]]; then
+                parent_args+=("-p" "${sha_map[$p]}")
+            else
+                parent_args+=("-p" "$p")
+            fi
+        done
+
+        local new_sha
+        print_info "Recreating and signing commit ${c:0:7}"
+        if [[ "${SIGN_MODE:-false}" == "true" ]]; then
+            new_sha=$(
+                GIT_AUTHOR_NAME="$author_name" \
+                GIT_AUTHOR_EMAIL="$author_email" \
+                GIT_AUTHOR_DATE="$author_date" \
+                GIT_COMMITTER_NAME="$committer_name" \
+                GIT_COMMITTER_EMAIL="$committer_email" \
+                GIT_COMMITTER_DATE="$committer_date" \
+                    git commit-tree -S -F "$message_file" "${parent_args[@]}" "$tree"
+            ) || {
+                rm -f "$message_file"
+                print_error "Failed to recreate and sign commit ${c:0:7}"
+                return 1
+            }
+        else
+            new_sha=$(
+                GIT_AUTHOR_NAME="$author_name" \
+                GIT_AUTHOR_EMAIL="$author_email" \
+                GIT_AUTHOR_DATE="$author_date" \
+                GIT_COMMITTER_NAME="$committer_name" \
+                GIT_COMMITTER_EMAIL="$committer_email" \
+                GIT_COMMITTER_DATE="$committer_date" \
+                    git commit-tree -F "$message_file" "${parent_args[@]}" "$tree"
+            ) || {
+                rm -f "$message_file"
+                print_error "Failed to recreate commit ${c:0:7}"
+                return 1
+            }
+        fi
+
+        if [[ -z "$new_sha" ]]; then
+            rm -f "$message_file"
+            print_error "Commit recreation returned no object for ${c:0:7}"
+            return 1
+        fi
+
+        sha_map["$c"]="$new_sha"
+        new_tip="$new_sha"
+    done
+    rm -f "$message_file"
+
+    if [[ -z "$new_tip" ]]; then
+        print_error "Signed history recreation produced no commit tip"
+        return 1
+    fi
+
+    local branch="${ORIGINAL_BRANCH:-}"
+    [[ -z "$branch" || "$branch" == "HEAD" ]] \
+        && branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+    if [[ -z "$branch" || "$branch" == "HEAD" ]]; then
+        print_error "Cannot determine the branch to update after signing"
+        return 1
+    fi
+
+    if ! git update-ref "refs/heads/$branch" "$new_tip" "$old_tip"; then
+        print_error "Could not update $branch to the recreated signed history"
+        return 1
+    fi
+    git reset --hard "$new_tip" >/dev/null
+
+    local unsigned=0 sig_status
+    if [[ "${SIGN_MODE:-false}" == "true" ]]; then
+        for c in "${commits[@]}"; do
+            local recreated="${sha_map[$c]}"
+            sig_status=$(git log -1 --format='%G?' "$recreated" 2>/dev/null || echo "")
+            if [[ "$sig_status" != "G" ]]; then
+                unsigned=$((unsigned + 1))
+            fi
+        done
+    fi
+    if [[ "$unsigned" -gt 0 ]]; then
+        print_error "$unsigned recreated commit(s) did not receive a good GPG signature"
+        git reset --hard "$old_tip" >/dev/null
+        git update-ref "refs/heads/$branch" "$old_tip" "$new_tip" 2>/dev/null || true
+        return 1
+    fi
+
+    print_info "Auto-pushing recreated signed commits to origin/$branch"
+    if git push --force-with-lease origin "$branch"; then
+        print_success "Successfully pushed signed commits to origin/$branch"
+        SIGNATURES_ALREADY_APPLIED="true"
+        return 0
+    fi
+
+    print_warning "Force-push failed; local signed history remains at $branch"
+    print_warning "Push manually with: git push --force-with-lease origin $branch"
+    SIGNATURES_ALREADY_APPLIED="true"
+    return 0
+}
+
 sign_mode() {
     print_header
     check_git_repo
@@ -213,6 +356,21 @@ sign_mode() {
             exit 0
         fi
     fi
+
+    if [[ "$DRY_RUN" == "true" ]]; then
+        print_info "DRY-RUN: would recreate and sign commits in range: $RANGE"
+        print_info "DRY-RUN: author and committer identities and dates would be preserved"
+        return 0
+    fi
+
+    if recreate_sign_range_commit_tree "$RANGE"; then
+        print_success "Sign range completed without identity loss"
+        SIGNATURES_ALREADY_APPLIED="true"
+        return 0
+    fi
+
+    print_error "Could not recreate the signed history"
+    return 1
 
     # Capture original dates for commits in the specified range - CRITICAL for Phase 2
     # Store as COMMIT_SHA|AUTHOR_DATE|COMMITTER_DATE in a temp file for reference during signing

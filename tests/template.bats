@@ -1243,6 +1243,46 @@ PY
     assert_success
 }
 
+@test "history fixer pulls, preserves identities and restores short backup refs" {
+    for script in \
+        "$DC_DIR/scripts/fix-history.sh" \
+        "$DC_DIR/scripts/lib/git/sign.sh" \
+        "$DC_DIR/scripts/lib/git/restore.sh"; do
+        run grep -F 'git pull --ff-only origin "$branch"' "$script"
+        if [[ "$script" == "$DC_DIR/scripts/fix-history.sh" ]]; then
+            assert_success
+        else
+            assert_failure
+        fi
+    done
+
+    run grep -F 'GIT_COMMITTER_NAME="$committer_name"' "$DC_DIR/scripts/lib/git/sign.sh"
+    assert_success
+    run grep -F 'GIT_COMMITTER_EMAIL="$committer_email"' "$DC_DIR/scripts/lib/git/sign.sh"
+    assert_success
+    run grep -F 'git commit-tree -S -F "$message_file"' "$DC_DIR/scripts/lib/git/sign.sh"
+    assert_success
+    run grep -F 'resolve_backup_restore_ref "$RESTORE_ARG"' "$DC_DIR/scripts/fix-history.sh"
+    assert_success
+    run grep -F 'RESTORE_RESOLVED_TARGET' "$DC_DIR/scripts/lib/git/restore.sh"
+    assert_success
+}
+
+@test "CodeQL remediation commits and Copilot histories include clickable provenance" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml" \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml" \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -E 'Tracking issue|issue_numbers|Tracking issue:' "$workflow"
+        assert_success
+        run grep -E 'CodeQL alert|security/code-scanning|ALERT_NUMBERS' "$workflow"
+        assert_success
+    done
+}
+
 @test "automerge attempt guard is single-use per head SHA" {
     run node <<'NODE'
 const attempted = new Set();
