@@ -99,7 +99,7 @@ teardown() {
     assert_success
 }
 
-@test "sign preflight preserves bot committer as Co-authored-by under host verification" {
+@test "sign preflight defaults to omitting superseded bot committer from message" {
     local gnupg_home="$TEST_REPO/gpg"
     mkdir -p "$gnupg_home"
     chmod 700 "$gnupg_home"
@@ -136,6 +136,7 @@ teardown() {
         BOT_NAME='xaos-bot'
         BOT_EMAIL='262248812+xaos-bot@users.noreply.github.com'
         BOT_APP_LOGIN='xaostech[bot]'
+        PRESERVE_SUPERSEDED_COMMITTER=false
         normalize_sign_range
         preflight_signing_keys \"\$RANGE\"
         recreate_sign_range_commit_tree \"\$RANGE\"
@@ -151,12 +152,12 @@ teardown() {
         personal_fingerprint=\$(gpg --with-colons --list-secret-keys 69734795+xaoscience@users.noreply.github.com 2>/dev/null | awk -F: '/^fpr:/{print \$10; exit}')
         [[ \"\$(git show -s --format='%GF' \"\$bot_new\")\" == \"\$personal_fingerprint\" ]]
         [[ \"\$(git show -s --format='%GF' HEAD)\" == \"\$personal_fingerprint\" ]]
-        git show -s --format='%B' \"\$bot_new\" | grep -Fq 'Co-authored-by: xaostech[bot] <260314499+xaostech[bot]@users.noreply.github.com>'
+        ! git show -s --format='%B' \"\$bot_new\" | grep -Fq 'Co-authored-by: xaostech[bot] <260314499+xaostech[bot]@users.noreply.github.com>'
     "
     assert_success
 }
 
-@test "sign preflight preserves unavailable bot committer as Co-authored-by" {
+@test "sign preflight preserves superseded bot committer when explicitly enabled" {
     local gnupg_home="$TEST_REPO/gpg-no-bot"
     mkdir -p "$gnupg_home"
     chmod 700 "$gnupg_home"
@@ -184,6 +185,7 @@ teardown() {
         BOT_NAME='xaos-bot'
         BOT_EMAIL='262248812+xaos-bot@users.noreply.github.com'
         BOT_APP_LOGIN='xaostech[bot]'
+        PRESERVE_SUPERSEDED_COMMITTER=true
         normalize_sign_range
         preflight_signing_keys \"\$RANGE\"
         [[ \"\$(git rev-parse HEAD)\" == \"\$before\" ]]

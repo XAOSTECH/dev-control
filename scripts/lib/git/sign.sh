@@ -439,14 +439,20 @@ recreate_sign_range_commit_tree() {
                 committer_name=$(git config --get user.name 2>/dev/null || echo "$author_name")
                 committer_email=$(git config --get user.email 2>/dev/null || echo "$author_email")
                 if [[ "$original_committer_name" != "$committer_name" || "$original_committer_email" != "$committer_email" ]]; then
-                    append_preserved_coauthor "$message_file" "$original_committer_name" "$original_committer_email"
-                    print_info "Preserved original committer $original_committer_name <$original_committer_email> as Co-authored-by for commit ${c:0:7}"
+                    if [[ "${PRESERVE_SUPERSEDED_COMMITTER:-false}" == [Tt][Rr][Uu][Ee] ]]; then
+                        append_preserved_coauthor "$message_file" "$original_committer_name" "$original_committer_email"
+                        print_info "Preserved original committer $original_committer_name <$original_committer_email> as Co-authored-by for commit ${c:0:7}"
+                    else
+                        print_info "Superseded committer $original_committer_name <$original_committer_email> omitted from commit message"
+                    fi
                     print_info "Verification committer: $committer_name <$committer_email>"
                 fi
             fi
             if [[ "$author_name" != "$original_author_name" || "$author_email" != "$original_author_email" ]]; then
-                append_preserved_coauthor "$message_file" "$original_author_name" "$original_author_email"
-                print_info "Preserved original author $original_author_name <$original_author_email> as Co-authored-by for commit ${c:0:7}"
+                if [[ "${PRESERVE_SUPERSEDED_COMMITTER:-false}" == [Tt][Rr][Uu][Ee] ]]; then
+                    append_preserved_coauthor "$message_file" "$original_author_name" "$original_author_email"
+                    print_info "Preserved original author $original_author_name <$original_author_email> as Co-authored-by for commit ${c:0:7}"
+                fi
             fi
             new_sha=$(
                 GIT_AUTHOR_NAME="$author_name" \

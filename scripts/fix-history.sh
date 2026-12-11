@@ -104,6 +104,7 @@ ALLOW_OVERRIDE_SAME_BRANCH=${ALLOW_OVERRIDE_SAME_BRANCH:-false} # if true, auto-
 UPDATE_WORKTREES=${UPDATE_WORKTREES:-false}                     # if true, attempt to update checked-out worktrees for target branch after pushing
 # Atomic preserve mode: perform deterministic commit-tree recreation + sign + date set in a single pass
 ATOMIC_PRESERVE=${ATOMIC_PRESERVE:-false} # set via --atomic-preserve to enable atomic/deterministic preserve
+PRESERVE_SUPERSEDED_COMMITTER=${PRESERVE_SUPERSEDED_COMMITTER:-false} # add original committer as Co-authored-by when host verification changes the committer
 
 # Restore options
 RESTORE_MODE=false
@@ -233,20 +234,22 @@ Options:
   --sign                     Re-sign commits in the selected range (requires GPG)
                              Rewrites history to apply signatures and preserves dates
                              Automatically force-pushes to remote after signing (atomic)
-    --resign                   Force re-sign commits even if already signed (use with --sign)
-    --auto-sign                Detect unverified commits and auto-configure secure signing
-                               (Automatically sets: --sign, PRESERVE_TOPOLOGY, AUTO_RESOLVE=ours, NO_EDIT_MODE)
-                               Prompts for confirmation before proceeding
+    --co, --co-author        Add the superseded committer as Co-authored-by when a
+                              host-verified committer replaces it. Default: disabled.
+    --resign                 Force re-sign commits even if already signed (use with --sign)
+    --auto-sign              Detect unverified commits and auto-configure secure signing
+                              (Automatically sets: --sign, PRESERVE_TOPOLOGY, AUTO_RESOLVE=ours, NO_EDIT_MODE)
+                              Prompts for confirmation before proceeding
     --reauthor <commit|range>  Reset author to current git user for a commit or range
-                                                         If a single commit is provided, rewrites from that commit to HEAD
+                               If a single commit is provided, rewrites from that commit to HEAD
   --full-fix, -ff [N]        Dedup then GPG-sign the last N commits (default 20). Prompts for N
-                             unless supplied on the command line. Use -y to skip all prompts.
+                              unless supplied on the command line. Use -y to skip all prompts.
   --reconcile, --tidy        Reconcile a messy working tree back to a clean, pushable state:
-                             register embedded-repo clutter as submodules (dc-modules), refresh
-                             stale dc-init templates (workflows + actions), commit those stages
-                             atomically, push, then stash any unrelated leftovers. Honours
-                             --dry-run (preview the plan, including resolved submodule URLs) and
-                             -y (skip the confirmation prompt).
+                            register embedded-repo clutter as submodules (dc-modules), refresh
+                              stale dc-init templates (workflows + actions), commit those stages
+                              atomically, push, then stash any unrelated leftovers. Honours
+                              --dry-run (preview the plan, including resolved submodule URLs) and
+                              -y (skip the confirmation prompt).
   -y, --yes                  Auto-confirm all rewrite prompts (non-interactive / batch-safe).
   --force, --force-repair    Repair a corrupt git object database after confirmation
                              is bypassed; equivalent to -y for object-database recovery.
@@ -416,6 +419,10 @@ parse_args() {
                 ;;
             --sign)
                 SIGN_MODE=true
+                shift
+                ;;
+            --preserve-superseded-committer | --co | --co-author)
+                PRESERVE_SUPERSEDED_COMMITTER=true
                 shift
                 ;;
             --auto-sign)

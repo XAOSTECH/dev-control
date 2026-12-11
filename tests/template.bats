@@ -1308,6 +1308,14 @@ EOF
     assert_success
     run grep -F 'Co-authored-by: %s <%s>' "$DC_DIR/scripts/lib/git/sign.sh"
     assert_success
+    run grep -F 'PRESERVE_SUPERSEDED_COMMITTER=${PRESERVE_SUPERSEDED_COMMITTER:-false}' "$DC_DIR/scripts/fix-history.sh"
+    assert_success
+    run grep -F -- '--preserve-superseded-committer' "$DC_DIR/scripts/fix-history.sh"
+    assert_success
+    run grep -F 'PRESERVE_SUPERSEDED_COMMITTER=false' "$DC_DIR/tests/backup.bats"
+    assert_success
+    run grep -F 'PRESERVE_SUPERSEDED_COMMITTER=true' "$DC_DIR/tests/backup.bats"
+    assert_success
 }
 
 @test "CodeQL remediation commits and Copilot histories include clickable provenance" {
