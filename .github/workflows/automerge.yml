@@ -227,6 +227,16 @@ jobs:
           client-id: ${{ secrets.XB_CI }}
           private-key: ${{ secrets.XB_PK }}
 
+      - name: Setup bot identity
+        id: identity
+        uses: XAOSTECH/dev-control/.github/actions/identity@824a7cebefde5f038e811c92249ada1748382bd1 # v2.0.0
+        with:
+          gpg-private-key: ${{ secrets.XB_GK }}
+          gpg-passphrase: ${{ secrets.XB_GP }}
+          user-token: ${{ secrets.XB_UT }}
+          bot-name: ${{ vars.BOT_NAME || 'xaos-bot' }}
+          bot-email: ${{ vars.BOT_EMAIL || '262248812+xaos-bot@users.noreply.github.com' }}
+
       - name: Identify Copilot PR histories
         id: copilot_refs
         uses: actions/github-script@v9
@@ -374,6 +384,7 @@ jobs:
         env:
           COPILOT_REFS: ${{ steps.copilot_refs.outputs.copilot_refs }}
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          IDENTITY_OUTCOME: ${{ steps.identity.outputs.gpg-outcome }}
           BOT_NAME: ${{ vars.BOT_NAME || 'xaos-bot' }}
           BOT_EMAIL: ${{ vars.BOT_EMAIL || '262248812+xaos-bot@users.noreply.github.com' }}
         run: |
@@ -381,6 +392,44 @@ jobs:
           git config user.name "$BOT_NAME"
           git config user.email "$BOT_EMAIL"
           : >/tmp/copilot-rewrite-map.jsonl
+
+          commit_clean_copilot_patch() {
+            local commit_sha="$1"
+            local message_file="/tmp/copilot-message-${PR_NUMBER}-${commit_sha}.txt"
+
+            git show -s --format=%B "$commit_sha" |
+              awk '
+                {
+                  lower = tolower($0)
+                  if (lower ~ /^[[:space:]]*(co-authored-by|signed-off-by):/) next
+                  lines[++count] = $0
+                }
+                END {
+                  while (count > 0 && lines[count] ~ /^[[:space:]]*$/) count--
+                  for (i = 1; i <= count; i++) print lines[i]
+                }
+              ' > "$message_file"
+
+            local author_name author_email author_date committer_date
+            author_name=$(git show -s --format=%an "$commit_sha")
+            author_email=$(git show -s --format=%ae "$commit_sha")
+            author_date=$(git show -s --format=%aI "$commit_sha")
+            committer_date=$(git show -s --format=%cI "$commit_sha")
+
+            if [[ "$IDENTITY_OUTCOME" == "success" ]]; then
+              GIT_AUTHOR_NAME="$author_name" \
+              GIT_AUTHOR_EMAIL="$author_email" \
+              GIT_AUTHOR_DATE="$author_date" \
+              GIT_COMMITTER_DATE="$committer_date" \
+                git commit -S -F "$message_file"
+            else
+              GIT_AUTHOR_NAME="$author_name" \
+              GIT_AUTHOR_EMAIL="$author_email" \
+              GIT_AUTHOR_DATE="$author_date" \
+              GIT_COMMITTER_DATE="$committer_date" \
+                git commit -F "$message_file"
+            fi
+          }
 
           while IFS= read -r ref; do
             PR_NUMBER=$(jq -r '.number' <<<"$ref")
@@ -422,20 +471,34 @@ jobs:
                   continue
                 fi
               fi
-              if git cherry-pick "$commit_sha"; then
+              if git cherry-pick --no-commit "$commit_sha"; then
+                if git diff --cached --quiet; then
+                  git reset --mixed --quiet HEAD
+                  echo "Dropping empty commit $commit_sha from PR #$PR_NUMBER"
+                  continue
+                fi
+                commit_clean_copilot_patch "$commit_sha"
                 continue
               fi
 
               unmerged=$(git diff --name-only --diff-filter=U)
               if [[ "$subject" == chore\(dc-init\):* && -n "$unmerged" ]]; then
                 for conflicted_file in $unmerged; do
-                  if git checkout --ours -- "$conflicted_file" 2>/dev/null; then
+                  if git checkout --theirs -- "$conflicted_file" 2>/dev/null; then
                     git add -- "$conflicted_file"
                   else
                     git rm --quiet -- "$conflicted_file" 2>/dev/null || true
                   fi
                 done
-                if GIT_EDITOR=: git cherry-pick --continue >/dev/null 2>&1; then
+                git diff --cached --binary > "/tmp/dc-init-${PR_NUMBER}-${commit_sha}.patch"
+                git cherry-pick --abort >/dev/null 2>&1 || true
+                if [[ -s "/tmp/dc-init-${PR_NUMBER}-${commit_sha}.patch" ]]; then
+                  git apply --index "/tmp/dc-init-${PR_NUMBER}-${commit_sha}.patch"
+                  if git diff --cached --quiet; then
+                    echo "Dropping empty dc-init commit $commit_sha from PR #$PR_NUMBER"
+                    continue
+                  fi
+                  commit_clean_copilot_patch "$commit_sha"
                   echo "Resolved dc-init commit $commit_sha using latest base ($BASE_REF) versions"
                   continue
                 fi

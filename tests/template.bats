@@ -1004,7 +1004,11 @@ EOF
         assert_success
         run grep -F 'Initial plan' "$workflow"
         assert_success
-        run grep -F 'git cherry-pick "$commit_sha"' "$workflow"
+        run grep -F 'git cherry-pick --no-commit "$commit_sha"' "$workflow"
+        assert_success
+        run grep -F 'git commit -S -F "$message_file"' "$workflow"
+        assert_success
+        run grep -F 'co-authored-by|signed-off-by' "$workflow"
         assert_success
         run grep -F 'Dropping empty commit' "$workflow"
         assert_success
@@ -1013,6 +1017,14 @@ EOF
         run grep -F 'Resolved dc-init commit' "$workflow"
         assert_success
         run grep -F 'git config user.name "$BOT_NAME"' "$workflow"
+        assert_success
+        run grep -F 'Setup bot identity' "$workflow"
+        assert_success
+        run grep -F 'commit_clean_copilot_patch' "$workflow"
+        assert_success
+        run grep -F 'git commit -S -F "$message_file"' "$workflow"
+        assert_success
+        run grep -F 'co-authored-by|signed-off-by' "$workflow"
         assert_success
         run grep -F 'copilot_rewrite_map' "$workflow"
         assert_success
@@ -1091,7 +1103,48 @@ EOF
     assert_success
 }
 
-@test "dc-init conflict rewrites keep latest base file versions" {
+@test "Copilot commit rewriting removes coauthor and signoff trailers" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'xaos-bot'
+        git config user.email '262248812+xaos-bot@users.noreply.github.com'
+        GIT_AUTHOR_NAME='xaoscience' GIT_AUTHOR_EMAIL='69734795+xaoscience@users.noreply.github.com' \
+            git commit --allow-empty -q -m 'security: fix codeql alert' \
+            -m 'Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>' \
+            -m 'Signed-off-by: xaoscience <69734795+xaoscience@users.noreply.github.com>'
+        commit_sha=\$(git rev-parse HEAD)
+        message_file=\$(mktemp)
+        git show -s --format=%B \"\$commit_sha\" |
+          awk '
+            {
+              lower=tolower(\$0)
+              if (lower ~ /^[[:space:]]*(co-authored-by|signed-off-by):/) next
+              lines[++count]=\$0
+            }
+            END {
+              while (count>0 && lines[count] ~ /^[[:space:]]*$/) count--
+              for(i=1;i<=count;i++) print lines[i]
+            }
+          ' > \"\$message_file\"
+        author_name=\$(git show -s --format=%an \"\$commit_sha\")
+        author_email=\$(git show -s --format=%ae \"\$commit_sha\")
+        author_date=\$(git show -s --format=%aI \"\$commit_sha\")
+        committer_date=\$(git show -s --format=%cI \"\$commit_sha\")
+        GIT_AUTHOR_NAME=\"\$author_name\" GIT_AUTHOR_EMAIL=\"\$author_email\" GIT_AUTHOR_DATE=\"\$author_date\" \
+        GIT_COMMITTER_DATE=\"\$committer_date\" git commit --allow-empty -q -F \"\$message_file\"
+        cleaned=\$(git log -1 --format=%B)
+        [[ \"\$cleaned\" == 'security: fix codeql alert' ]]
+        ! grep -qiE 'co-authored-by|signed-off-by' <<<\"\$cleaned\"
+        [[ \"\$(git log -1 --format=%an)\" == 'xaoscience' ]]
+        [[ \"\$(git log -1 --format=%cn)\" == 'xaos-bot' ]]
+        rm -f -- \"\$message_file\"
+    "
+    assert_success
+}
+
+@test "dc-init conflict rewrites keep incoming file versions" {
     run bash -c "
         set -e
         cd '$WORK_DIR'
@@ -1121,13 +1174,13 @@ EOF
         subject=\$(git show -s --format=%s \"\$commit_sha\")
         [[ \"\$subject\" == chore\\(dc-init\\):* ]]
         for conflicted_file in \$unmerged; do
-            git checkout --ours -- \"\$conflicted_file\"
+            git checkout --theirs -- \"\$conflicted_file\"
             git add -- \"\$conflicted_file\"
         done
         if ! GIT_EDITOR=: git cherry-pick --continue >/dev/null 2>&1; then
             git cherry-pick --skip >/dev/null 2>&1 || true
         fi
-        grep -qxF 'main latest' .github/workflows/security-autofix.yml
+        grep -qxF 'branch older' .github/workflows/security-autofix.yml
     "
     assert_success
 }
