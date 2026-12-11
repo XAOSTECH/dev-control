@@ -954,6 +954,40 @@ EOF
     done
 }
 
+@test "Copilot WIP PRs qualify only when ready and rewrite Initial plan commits" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/validate-pr.yml" \
+        "$DC_DIR/workflows-templates/validate-pr.yml"; do
+        run grep -F 'ready_for_review' "$workflow"
+        assert_success
+        run grep -F 'isCopilotAutofix' "$workflow"
+        assert_success
+        run grep -F 'isDraft = context.payload.pull_request.draft' "$workflow"
+        assert_success
+        run grep -F '^copilot\/' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -F 'isCopilotAutofixPR' "$workflow"
+        assert_success
+        run grep -F 'Initial plan' "$workflow"
+        assert_success
+        run grep -F 'cherry-pick --no-verify' "$workflow"
+        assert_success
+        run grep -F 'git config user.name "$BOT_NAME"' "$workflow"
+        assert_success
+        run grep -F 'copilot_rewrite_map' "$workflow"
+        assert_success
+        run grep -F "merge_method: 'rebase'" "$workflow"
+        assert_success
+        run grep -F '^copilot\/' "$workflow"
+        assert_success
+    done
+}
+
 @test "automerge cleanup recognises Copilot remediation branch families" {
     for workflow in \
         "$DC_DIR/.github/workflows/automerge.yml" \

@@ -6,7 +6,7 @@ name: Validate PR for Automerge
 
 on:
   pull_request:
-    types: [opened, reopened, labeled, synchronize]
+    types: [opened, reopened, labeled, synchronize, edited, ready_for_review, converted_to_draft]
 
 permissions:
   pull-requests: read
@@ -31,9 +31,15 @@ jobs:
             const prNumber = context.payload.pull_request.number;
             const author = context.payload.pull_request.user.login;
             const labels = context.payload.pull_request.labels.map(l => l.name);
+            const headRef = context.payload.pull_request.head.ref || '';
+            const authorAssociation = context.payload.pull_request.author_association || '';
+            const isDraft = context.payload.pull_request.draft === true;
             
             // Validation logic (same as automerge guard)
             const isTrustedBotAuthor = (login) => /^(?:xaostech\[bot\]|xaos-tech|copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\]|github-actions\[bot\]|github-pages\[bot\]|github-pages-deploy-action\[bot\]|cloudflare-workers-and-pages\[bot\])$/i.test(login || '');
+            const isCopilotAutofix = !isDraft &&
+              /^copilot\//i.test(headRef) &&
+              /^(?:OWNER|MEMBER|COLLABORATOR)$/i.test(authorAssociation);
             const isDependabot = author === 'dependabot[bot]';
             const hasAutomergeLabel = labels.includes('automerge');
             const isTrustedAuthor = isDependabot;
@@ -44,6 +50,9 @@ jobs:
             if (isTrustedBotAuthor(author)) {
               shouldMerge = true;
               reason = `xaos bot author: ${author}`;
+            } else if (isCopilotAutofix) {
+              shouldMerge = true;
+              reason = `Copilot autofix PR: ${headRef} (${authorAssociation})`;
             } else if (hasAutomergeLabel && isTrustedAuthor) {
               shouldMerge = true;
               reason = `automerge label + trusted author: ${author}`;

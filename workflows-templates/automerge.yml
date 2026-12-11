@@ -156,9 +156,18 @@ jobs:
               ]);
               return knownBotAuthors.has(login);
             };
+            const isCopilotAutofixPR = (pr) => {
+              const headRef = pr.head && pr.head.ref;
+              const association = pr.author_association || '';
+              const author = pr.user && pr.user.login;
+              return pr.draft !== true &&
+                /^copilot\//i.test(headRef || '') &&
+                (/^(?:OWNER|MEMBER|COLLABORATOR)$/i.test(association) ||
+                  isBotAuthor(author));
+            };
 
             if (prNumbers.length === 0) {
-              core.info('No PR numbers found, scanning open PRs with automerge label or xaos[bot] author.');
+              core.info('No PR numbers found, scanning open PRs with automerge label, xaos[bot] author or Copilot autofix branch.');
               try {
                 const allOpen = await github.rest.pulls.list({
                   owner, repo, state: 'open', per_page: 100
@@ -169,7 +178,10 @@ jobs:
                 const xaosPRs = allOpen.data
                   .filter(pr => isBotAuthor(pr.user && pr.user.login))
                   .map(pr => pr.number);
-                prNumbers = [...new Set([...labeledPRs, ...xaosPRs])];
+                const copilotPRs = allOpen.data
+                  .filter(pr => isCopilotAutofixPR(pr))
+                  .map(pr => pr.number);
+                prNumbers = [...new Set([...labeledPRs, ...xaosPRs, ...copilotPRs])];
               } catch (error) {
                 core.info(`Failed to list PRs: ${error.message}`);
               }
@@ -201,6 +213,9 @@ jobs:
                 if (isBotAuthor(author)) {
                   validPRs.push(prNum);
                   core.info(`PR #${prNum} auto-approved (xaos bot author: ${author})`);
+                } else if (isCopilotAutofixPR(pr)) {
+                  validPRs.push(prNum);
+                  core.info(`PR #${prNum} valid (Copilot autofix branch=${pr.head.ref}, association=${pr.author_association})`);
                 } else if (isLabel && isTrustedAuthor) {
                   validPRs.push(prNum);
                   core.info(`PR #${prNum} valid (author=${author}, label=automerge)`);
@@ -231,6 +246,149 @@ jobs:
         with:
           client-id: ${{ secrets['{{BOT_CLIENT_ID_SECRET}}'] }}
           private-key: ${{ secrets['{{BOT_PRIVATE_KEY_SECRET}}'] }}
+
+      - name: Identify Copilot PR histories
+        id: copilot_refs
+        uses: actions/github-script@v9
+        env:
+          VERIFY_PR_NUMBER: ${{ needs.verify.outputs.pr_number }}
+          VERIFY_HEAD_SHA: ${{ needs.verify.outputs.head_sha }}
+          GUARD_PR_NUMBERS: ${{ needs.guard.outputs.pr_numbers }}
+        with:
+          github-token: ${{ steps.app_token.outputs.token }}
+          script: |
+            const { owner, repo } = context.repo;
+            const prNumbers = new Set();
+            const verifyNumber = parseInt(process.env.VERIFY_PR_NUMBER || '', 10);
+            if (Number.isInteger(verifyNumber)) prNumbers.add(verifyNumber);
+            try {
+              for (const raw of JSON.parse(process.env.GUARD_PR_NUMBERS || '[]')) {
+                const number = parseInt(String(raw), 10);
+                if (Number.isInteger(number)) prNumbers.add(number);
+              }
+            } catch (error) {
+              core.warning(`Could not parse guard PR numbers: ${error.message}`);
+            }
+
+            const refs = [];
+            for (const number of prNumbers) {
+              try {
+                const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
+                const headRef = pr.head && pr.head.ref;
+                const association = pr.author_association || '';
+                const author = pr.user && pr.user.login;
+                const copilot = pr.draft !== true &&
+                  /^copilot\//i.test(headRef || '') &&
+                  (/^(?:OWNER|MEMBER|COLLABORATOR)$/i.test(association) ||
+                    /^(?:copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\])$/i.test(author || ''));
+                if (!copilot) continue;
+                refs.push({
+                  number,
+                  head_ref: headRef,
+                  base_ref: pr.base.ref,
+                  expected_head_sha: number === verifyNumber ? (process.env.VERIFY_HEAD_SHA || '') : '',
+                });
+              } catch (error) {
+                core.warning(`Could not inspect PR #${number}: ${error.message}`);
+              }
+            }
+
+            core.setOutput('copilot_refs', JSON.stringify(refs));
+            core.info(`Copilot PR histories to prepare: ${refs.map(ref => `#${ref.number}`).join(', ') || 'none'}`);
+
+      - name: Checkout base for Copilot history rewrite
+        if: steps.copilot_refs.outputs.copilot_refs != '[]'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app_token.outputs.token }}
+          persist-credentials: true
+
+      - name: Remove Initial plan commits from Copilot PRs
+        id: rewrite_copilot
+        if: steps.copilot_refs.outputs.copilot_refs != '[]'
+        env:
+          COPILOT_REFS: ${{ steps.copilot_refs.outputs.copilot_refs }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          BOT_NAME: ${{ vars.BOT_NAME || '{{BOT_NAME}}' }}
+          BOT_EMAIL: ${{ vars.BOT_EMAIL || '{{BOT_EMAIL}}' }}
+        run: |
+          set -euo pipefail
+          git config user.name "$BOT_NAME"
+          git config user.email "$BOT_EMAIL"
+          : >/tmp/copilot-rewrite-map.jsonl
+
+          while IFS= read -r ref; do
+            PR_NUMBER=$(jq -r '.number' <<<"$ref")
+            HEAD_REF=$(jq -r '.head_ref' <<<"$ref")
+            BASE_REF=$(jq -r '.base_ref' <<<"$ref")
+            EXPECTED_HEAD_SHA=$(jq -r '.expected_head_sha // ""' <<<"$ref")
+
+            git fetch --no-tags origin \
+              "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" \
+              "+refs/heads/$HEAD_REF:refs/remotes/origin/$HEAD_REF"
+
+            BASE_REMOTE="refs/remotes/origin/$BASE_REF"
+            HEAD_REMOTE="refs/remotes/origin/$HEAD_REF"
+            OLD_HEAD_SHA=$(git rev-parse "$HEAD_REMOTE")
+            if [[ -n "$EXPECTED_HEAD_SHA" && "$OLD_HEAD_SHA" != "$EXPECTED_HEAD_SHA" ]]; then
+              echo "::error::Head SHA changed for Copilot PR #$PR_NUMBER; expected $EXPECTED_HEAD_SHA, got $OLD_HEAD_SHA"
+              exit 1
+            fi
+
+            mapfile -t COMMITS < <(git rev-list --reverse --first-parent --no-merges "$BASE_REMOTE..$HEAD_REMOTE")
+            INITIAL_PLAN_COUNT=0
+            for commit_sha in "${COMMITS[@]}"; do
+              subject=$(git show -s --format=%s "$commit_sha")
+              if [[ "${subject,,}" == "initial plan" ]]; then
+                INITIAL_PLAN_COUNT=$((INITIAL_PLAN_COUNT + 1))
+              fi
+            done
+
+            if [[ "$INITIAL_PLAN_COUNT" -eq 0 ]]; then
+              jq -n -c \
+                --argjson number "$PR_NUMBER" \
+                --arg old_head_sha "$OLD_HEAD_SHA" \
+                --arg new_head_sha "$OLD_HEAD_SHA" \
+                '{number:$number,old_head_sha:$old_head_sha,new_head_sha:$new_head_sha,empty:false}' \
+                >>/tmp/copilot-rewrite-map.jsonl
+              continue
+            fi
+
+            TMP_BRANCH="dc-copilot-history-$PR_NUMBER"
+            git switch -C "$TMP_BRANCH" "$BASE_REMOTE"
+            for commit_sha in "${COMMITS[@]}"; do
+              subject=$(git show -s --format=%s "$commit_sha")
+              if [[ "${subject,,}" == "initial plan" ]]; then
+                echo "Dropping Initial plan commit $commit_sha from PR #$PR_NUMBER"
+                continue
+              fi
+              if ! git cherry-pick --no-verify "$commit_sha"; then
+                git cherry-pick --abort 2>/dev/null || true
+                echo "::error::Could not rewrite Copilot PR #$PR_NUMBER because a commit conflicted"
+                exit 1
+              fi
+            done
+
+            NEW_HEAD_SHA=$(git rev-parse HEAD)
+            BASE_SHA=$(git rev-parse "$BASE_REMOTE")
+            EMPTY=false
+            if [[ "$NEW_HEAD_SHA" == "$BASE_SHA" ]]; then
+              EMPTY=true
+            fi
+
+            git push origin --force-with-lease="refs/heads/$HEAD_REF:$OLD_HEAD_SHA" "HEAD:refs/heads/$HEAD_REF"
+            jq -n -c \
+              --argjson number "$PR_NUMBER" \
+              --arg old_head_sha "$OLD_HEAD_SHA" \
+              --arg new_head_sha "$NEW_HEAD_SHA" \
+              --argjson empty "$EMPTY" \
+              '{number:$number,old_head_sha:$old_head_sha,new_head_sha:$new_head_sha,empty:$empty}' \
+              >>/tmp/copilot-rewrite-map.jsonl
+          done < <(jq -c '.[]' <<<"$COPILOT_REFS")
+
+          COPILOT_REWRITE_MAP=$(jq -sc '.' /tmp/copilot-rewrite-map.jsonl)
+          echo "copilot_rewrite_map=$COPILOT_REWRITE_MAP" >>"$GITHUB_OUTPUT"
       
       - name: Merge PR from workflow_run via API (safe privileged path)
         id: merge_workflow_run
@@ -239,23 +397,61 @@ jobs:
         env:
           PR_NUMBER_SINGLE: ${{ needs.verify.outputs.pr_number }}
           EXPECTED_HEAD_SHA: ${{ needs.verify.outputs.head_sha }}
+          COPILOT_REWRITE_MAP: ${{ steps.rewrite_copilot.outputs.copilot_rewrite_map || '[]' }}
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |
             const { owner, repo } = context.repo;
             const prNumber = parseInt(process.env.PR_NUMBER_SINGLE || '', 10);
             const expectedHead = process.env.EXPECTED_HEAD_SHA;
+            const rewriteMap = JSON.parse(process.env.COPILOT_REWRITE_MAP || '[]');
+            const rewriteEntry = rewriteMap.find(entry => entry.number === prNumber);
             if (!Number.isInteger(prNumber)) {
               core.setFailed('Invalid PR number from validation artifact');
               return;
             }
             const pr = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
-            if (expectedHead && pr.data.head.sha !== expectedHead) {
+            const author = pr.data.user && pr.data.user.login;
+            const isCopilot =
+              pr.data.draft !== true &&
+              /^copilot\//i.test(pr.data.head.ref || '') &&
+              (/^(?:OWNER|MEMBER|COLLABORATOR)$/i.test(pr.data.author_association || '') ||
+                /^(?:copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\])$/i.test(author || ''));
+
+            if (isCopilot) {
+              if (!rewriteEntry) {
+                core.setOutput('merged_pr_numbers', '[]');
+                core.setFailed(`Copilot PR #${prNumber} was not included in the history rewrite plan`);
+                return;
+              }
+              if (rewriteEntry.empty) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: prNumber,
+                  body: 'Copilot Initial plan commit was removed and no fix commits remained, so this WIP pull request was closed automatically.',
+                });
+                await github.rest.pulls.update({
+                  owner,
+                  repo,
+                  pull_number: prNumber,
+                  state: 'closed',
+                });
+                core.setOutput('merged_pr_numbers', '[]');
+                core.info(`Closed empty Copilot WIP PR #${prNumber}`);
+                return;
+              }
+              if (pr.data.head.sha !== rewriteEntry.new_head_sha) {
+                core.setFailed(`Head SHA changed after Copilot history rewrite for PR #${prNumber}; expected ${rewriteEntry.new_head_sha}, got ${pr.data.head.sha}`);
+                return;
+              }
+            } else if (expectedHead && pr.data.head.sha !== expectedHead) {
               core.setFailed(`Head SHA changed for PR #${prNumber}; expected ${expectedHead}, got ${pr.data.head.sha}`);
               return;
             }
-            const author = pr.data.user && pr.data.user.login;
+
             const automated =
+              isCopilot ||
               author === 'dependabot[bot]' ||
               author === '{{BOT_APP_LOGIN}}' ||
               author === '{{BOT_SYSTEM_LOGIN}}' ||
@@ -294,18 +490,53 @@ jobs:
         uses: actions/github-script@v9
         env:
           PR_NUMBERS_MULTI: ${{ needs.guard.outputs.pr_numbers }}
+          COPILOT_REWRITE_MAP: ${{ steps.rewrite_copilot.outputs.copilot_rewrite_map || '[]' }}
         with:
           github-token: ${{ steps.app_token.outputs.token }}
           script: |
             const { owner, repo } = context.repo;
             const prNumbers = JSON.parse(process.env.PR_NUMBERS_MULTI || '[]');
+            const rewriteMap = JSON.parse(process.env.COPILOT_REWRITE_MAP || '[]');
             const mergedPrNumbers = [];
             for (const raw of prNumbers) {
               const prNumber = parseInt(String(raw), 10);
               if (!Number.isInteger(prNumber)) continue;
               const pr = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
               const author = pr.data.user && pr.data.user.login;
+              const rewriteEntry = rewriteMap.find(entry => entry.number === prNumber);
+              const isCopilot =
+                pr.data.draft !== true &&
+                /^copilot\//i.test(pr.data.head.ref || '') &&
+                (/^(?:OWNER|MEMBER|COLLABORATOR)$/i.test(pr.data.author_association || '') ||
+                  /^(?:copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\])$/i.test(author || ''));
+              if (isCopilot) {
+                if (!rewriteEntry) {
+                  core.setFailed(`Copilot PR #${prNumber} was not included in the history rewrite plan`);
+                  continue;
+                }
+                if (rewriteEntry.empty) {
+                  await github.rest.issues.createComment({
+                    owner,
+                    repo,
+                    issue_number: prNumber,
+                    body: 'Copilot Initial plan commit was removed and no fix commits remained, so this WIP pull request was closed automatically.',
+                  });
+                  await github.rest.pulls.update({
+                    owner,
+                    repo,
+                    pull_number: prNumber,
+                    state: 'closed',
+                  });
+                  core.info(`Closed empty Copilot WIP PR #${prNumber}`);
+                  continue;
+                }
+                if (pr.data.head.sha !== rewriteEntry.new_head_sha) {
+                  core.setFailed(`Head SHA changed after Copilot history rewrite for PR #${prNumber}; expected ${rewriteEntry.new_head_sha}, got ${pr.data.head.sha}`);
+                  continue;
+                }
+              }
               const automated =
+                isCopilot ||
                 author === 'dependabot[bot]' ||
                 author === '{{BOT_APP_LOGIN}}' ||
                 author === '{{BOT_SYSTEM_LOGIN}}' ||
@@ -373,6 +604,7 @@ jobs:
               if (/^chore\/update-dependencies-/i.test(ref || '')) return 'update-dependencies';
               if (/^chore\/update-submodules-/i.test(ref || '')) return 'update-submodules';
               if (/^fix\/auto-remediate-/i.test(ref || '')) return 'auto-remediate';
+              if (/^copilot\//i.test(ref || '')) return 'copilot-autofix';
               if (/^fix\/copilot-autofix-/i.test(ref || '')) return 'copilot-autofix';
               if (/^fix\/security-unpinned-/i.test(ref || '')) return 'security-unpinned';
               if (/^fix\/security-unquoted-/i.test(ref || '')) return 'security-unquoted';
@@ -420,7 +652,8 @@ jobs:
               }
 
               const mergedAuthor = merged.user && merged.user.login;
-              if (!automatedAuthors.has(mergedAuthor)) continue;
+              if (!automatedAuthors.has(mergedAuthor) &&
+                  !/^copilot\//i.test(merged.head.ref || '')) continue;
 
               const openPrs = await github.rest.pulls.list({
                 owner,
@@ -437,7 +670,8 @@ jobs:
                 if (candidate.number === mergedNumber) continue;
 
                 const candidateAuthor = candidate.user && candidate.user.login;
-                if (!automatedAuthors.has(candidateAuthor)) continue;
+                if (!automatedAuthors.has(candidateAuthor) &&
+                    !/^copilot\//i.test(candidate.head.ref || '')) continue;
 
                 const sameHead = candidate.head.ref === merged.head.ref;
                 const sameTitle = mergedTitle && normalizeTitle(candidate.title) === mergedTitle;
