@@ -1016,6 +1016,14 @@ EOF
         assert_success
         run grep -F 'copilot_rewrite_map' "$workflow"
         assert_success
+        run grep -F 'rewrittenRef' "$workflow"
+        assert_success
+        run grep -F 'let mergeSha = pr.data.head.sha' "$workflow"
+        assert_success
+        run grep -F 'sha: mergeSha' "$workflow"
+        assert_success
+        run grep -F 'unexpected SHA' "$workflow"
+        assert_success
         run grep -F "merge_method: 'rebase'" "$workflow"
         assert_success
         run grep -F '^copilot\/' "$workflow"

@@ -515,6 +515,7 @@ jobs:
             }
             const pr = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
             const author = pr.data.user && pr.data.user.login;
+            let mergeSha = pr.data.head.sha;
             const isCopilot =
               pr.data.draft !== true &&
               /^copilot\//i.test(pr.data.head.ref || '') &&
@@ -544,10 +545,22 @@ jobs:
                 core.info(`Closed empty Copilot WIP PR #${prNumber}`);
                 return;
               }
-              if (pr.data.head.sha !== rewriteEntry.new_head_sha) {
-                core.setFailed(`Head SHA changed after Copilot history rewrite for PR #${prNumber}; expected ${rewriteEntry.new_head_sha}, got ${pr.data.head.sha}`);
+              const rewrittenRef = await github.rest.git.getRef({
+                owner,
+                repo,
+                ref: `heads/${pr.data.head.ref}`,
+              });
+              const rewrittenSha = rewrittenRef.data.object.sha;
+              if (rewrittenSha !== rewriteEntry.new_head_sha) {
+                core.setFailed(`Copilot branch ref changed after history rewrite for PR #${prNumber}; expected ${rewriteEntry.new_head_sha}, got ${rewrittenSha}`);
                 return;
               }
+              if (pr.data.head.sha !== rewriteEntry.old_head_sha &&
+                  pr.data.head.sha !== rewriteEntry.new_head_sha) {
+                core.setFailed(`Copilot PR #${prNumber} changed to unexpected SHA ${pr.data.head.sha}`);
+                return;
+              }
+              mergeSha = rewrittenSha;
             } else if (expectedHead && pr.data.head.sha !== expectedHead) {
               core.setFailed(`Head SHA changed for PR #${prNumber}; expected ${expectedHead}, got ${pr.data.head.sha}`);
               return;
@@ -569,7 +582,7 @@ jobs:
                 owner,
                 repo,
                 pull_number: prNumber,
-                sha: pr.data.head.sha,
+                sha: mergeSha,
                 merge_method: 'rebase',
               });
               core.setOutput('merged_pr_numbers', JSON.stringify([prNumber]));
@@ -606,6 +619,7 @@ jobs:
               if (!Number.isInteger(prNumber)) continue;
               const pr = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
               const author = pr.data.user && pr.data.user.login;
+              let mergeSha = pr.data.head.sha;
               const rewriteEntry = rewriteMap.find(entry => entry.number === prNumber);
               const isCopilot =
                 pr.data.draft !== true &&
@@ -633,10 +647,22 @@ jobs:
                   core.info(`Closed empty Copilot WIP PR #${prNumber}`);
                   continue;
                 }
-                if (pr.data.head.sha !== rewriteEntry.new_head_sha) {
-                  core.setFailed(`Head SHA changed after Copilot history rewrite for PR #${prNumber}; expected ${rewriteEntry.new_head_sha}, got ${pr.data.head.sha}`);
+                const rewrittenRef = await github.rest.git.getRef({
+                  owner,
+                  repo,
+                  ref: `heads/${pr.data.head.ref}`,
+                });
+                const rewrittenSha = rewrittenRef.data.object.sha;
+                if (rewrittenSha !== rewriteEntry.new_head_sha) {
+                  core.setFailed(`Copilot branch ref changed after history rewrite for PR #${prNumber}; expected ${rewriteEntry.new_head_sha}, got ${rewrittenSha}`);
                   continue;
                 }
+                if (pr.data.head.sha !== rewriteEntry.old_head_sha &&
+                    pr.data.head.sha !== rewriteEntry.new_head_sha) {
+                  core.setFailed(`Copilot PR #${prNumber} changed to unexpected SHA ${pr.data.head.sha}`);
+                  continue;
+                }
+                mergeSha = rewrittenSha;
               }
               const automated =
                 isCopilot ||
@@ -654,7 +680,7 @@ jobs:
                   owner,
                   repo,
                   pull_number: prNumber,
-                  sha: pr.data.head.sha,
+                  sha: mergeSha,
                   merge_method: 'rebase',
                 });
                 mergedPrNumbers.push(prNumber);
