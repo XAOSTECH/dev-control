@@ -388,7 +388,7 @@ jobs:
           token: ${{ steps.app_token.outputs.token }}
           persist-credentials: true
 
-      - name: Remove Initial plan commits from Copilot PRs
+      - name: Build clean Copilot PR histories
         id: rewrite_copilot
         if: steps.copilot_refs.outputs.copilot_refs != '[]'
         env:
@@ -421,30 +421,16 @@ jobs:
             fi
 
             mapfile -t COMMITS < <(git rev-list --reverse --first-parent --no-merges "$BASE_REMOTE..$HEAD_REMOTE")
-            INITIAL_PLAN_COUNT=0
-            for commit_sha in "${COMMITS[@]}"; do
-              subject=$(git show -s --format=%s "$commit_sha")
-              if [[ "${subject,,}" == "initial plan" ]]; then
-                INITIAL_PLAN_COUNT=$((INITIAL_PLAN_COUNT + 1))
-              fi
-            done
-
-            if [[ "$INITIAL_PLAN_COUNT" -eq 0 ]]; then
-              jq -n -c \
-                --argjson number "$PR_NUMBER" \
-                --arg old_head_sha "$OLD_HEAD_SHA" \
-                --arg new_head_sha "$OLD_HEAD_SHA" \
-                '{number:$number,old_head_sha:$old_head_sha,new_head_sha:$new_head_sha,empty:false}' \
-                >>/tmp/copilot-rewrite-map.jsonl
-              continue
-            fi
-
             TMP_BRANCH="dc-copilot-history-$PR_NUMBER"
             git switch -C "$TMP_BRANCH" "$BASE_REMOTE"
             for commit_sha in "${COMMITS[@]}"; do
               subject=$(git show -s --format=%s "$commit_sha")
               if [[ "${subject,,}" == "initial plan" ]]; then
                 echo "Dropping Initial plan commit $commit_sha from PR #$PR_NUMBER"
+                continue
+              fi
+              if [[ "$subject" == chore\(dc-init\):* ]] && git log "$BASE_REMOTE" --format='%s' | grep -Fxq "$subject"; then
+                echo "Dropping duplicate dc-init commit $commit_sha from PR #$PR_NUMBER"
                 continue
               fi
               if git cherry-pick "$commit_sha"; then

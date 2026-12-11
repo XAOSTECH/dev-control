@@ -983,7 +983,7 @@ EOF
     done
 }
 
-@test "Copilot WIP PRs qualify only when ready and rewrite Initial plan commits" {
+@test "Copilot WIP PRs qualify only when ready and build clean histories" {
     for workflow in \
         "$DC_DIR/.github/workflows/validate-pr.yml" \
         "$DC_DIR/workflows-templates/validate-pr.yml"; do
@@ -1007,6 +1007,8 @@ EOF
         run grep -F 'git cherry-pick "$commit_sha"' "$workflow"
         assert_success
         run grep -F 'Dropping empty commit' "$workflow"
+        assert_success
+        run grep -F 'Dropping duplicate dc-init commit' "$workflow"
         assert_success
         run grep -F 'git config user.name "$BOT_NAME"' "$workflow"
         assert_success
