@@ -706,6 +706,58 @@ EOF
     assert_success
 }
 
+@test "single-repo template commit starts clean and commits generated workflow changes" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git commit --allow-empty -q -m 'chore: initial repository'
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        prepare_template_load_commit
+        [[ \"\$DC_INIT_LOAD_STASHED\" == 'false' ]]
+        mkdir -p .github/workflows
+        printf 'name: Security Auto-Fix Bot\n' > .github/workflows/security-autofix.yml
+        finish_template_load_commit 'A' 'test-repo'
+        git diff --quiet
+        git diff --cached --quiet
+        git show --name-only --format='' HEAD | grep -qxF '.github/workflows/security-autofix.yml'
+        [[ -z \"\$(git stash list)\" ]]
+    "
+    assert_success
+}
+
+@test "single-repo template commit restores unrelated dirty changes after commit" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        printf 'before\n' > notes.txt
+        git add notes.txt
+        git commit -q -m 'chore: initial repository'
+        printf 'after\n' > notes.txt
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        prepare_template_load_commit
+        [[ \"\$DC_INIT_LOAD_STASHED\" == 'true' ]]
+        mkdir -p .github/workflows
+        printf 'name: Security Auto-Fix Bot\n' > .github/workflows/security-autofix.yml
+        finish_template_load_commit 'A' 'test-repo'
+        grep -qxF 'after' notes.txt
+        git show --name-only --format='' HEAD | grep -qxF '.github/workflows/security-autofix.yml'
+        files=\$(git show --name-only --format='' HEAD)
+        [[ ! \"\$files\" =~ notes.txt ]]
+        [[ -z \"\$(git stash list)\" ]]
+    "
+    assert_success
+}
+
 # ============================================================================
 # install_workflows_templates — skips init.yml and remote-init.yml
 # Tests inspect the template source directory directly rather than running

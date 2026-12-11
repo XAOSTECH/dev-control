@@ -1711,6 +1711,39 @@ restore_dc_init_stash() {
     return 1
 }
 
+prepare_template_load_commit() {
+    DC_INIT_LOAD_STASHED=false
+    if ! git rev-parse --git-dir >/dev/null 2>&1; then
+        return 0
+    fi
+    if [[ -n "$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none 2>/dev/null)" ]]; then
+        stash_dc_init_changes "dc-init: pre-template-load stash" "$(basename "$PWD")"
+        DC_INIT_LOAD_STASHED=$DC_INIT_STASH_CREATED
+    fi
+}
+
+finish_template_load_commit() {
+    local selection="$1"
+    local dir_label="${2:-$(basename "$PWD")}"
+
+    if ! git rev-parse --git-dir >/dev/null 2>&1; then
+        return 0
+    fi
+
+    stage_template_paths
+    if ! git diff --cached --quiet; then
+        local choice_desc
+        choice_desc=$(describe_template_choices "$selection")
+        dc_init_commit_and_push "load" "$choice_desc" "$dir_label"
+    else
+        print_info "No template changes to commit"
+    fi
+
+    if [[ "${DC_INIT_LOAD_STASHED:-false}" == "true" ]]; then
+        restore_dc_init_stash "true" "$dir_label"
+    fi
+}
+
 # ============================================================================
 # BATCH UPDATE (template-only refresh on existing repos)
 # ============================================================================
@@ -2489,6 +2522,7 @@ main() {
     local selection="${SELECTED_TEMPLATE_CHOICES:-}"
 
     echo ""
+    prepare_template_load_commit
     [[ "$CREATE_LABELS" == "true" ]] && ensure_repo_labels
     print_info "Installing templates..."
     install_templates "$selection"
@@ -2496,28 +2530,7 @@ main() {
     # Save metadata for dc-create to use
     save_project_metadata
 
-    # Commit and push installed templates when in a tracked git repo.
-    # Stash any dirty working-tree changes first so staging is clean, then pop after the commit.
-    if git rev-parse --git-dir >/dev/null 2>&1; then
-        local _stashed=false
-        if [[ -n "$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none 2>/dev/null)" ]]; then
-            stash_dc_init_changes "dc-init: pre-template-load stash" "$(basename "$PWD")"
-            _stashed=$DC_INIT_STASH_CREATED
-        fi
-
-        stage_template_paths
-        if ! git diff --cached --quiet; then
-            local choice_desc
-            choice_desc=$(describe_template_choices "$selection")
-            dc_init_commit_and_push "load" "$choice_desc" "$(basename "$PWD")"
-        else
-            print_info "No template changes to commit"
-        fi
-
-        if [[ "$_stashed" == "true" ]]; then
-            restore_dc_init_stash "true" "$(basename "$PWD")"
-        fi
-    fi
+    finish_template_load_commit "$selection" "$(basename "$PWD")"
 
     show_summary
 }
