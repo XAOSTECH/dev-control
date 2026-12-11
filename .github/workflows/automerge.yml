@@ -409,15 +409,38 @@ jobs:
                 echo "Dropping Initial plan commit $commit_sha from PR #$PR_NUMBER"
                 continue
               fi
-              if [[ "$subject" == chore\(dc-init\):* ]] && git log "$BASE_REMOTE" --format='%s' | grep -Fxq "$subject"; then
-                echo "Dropping duplicate dc-init commit $commit_sha from PR #$PR_NUMBER"
-                continue
+              if [[ "$subject" == chore\(dc-init\):* ]]; then
+                duplicate_subject=false
+                while IFS= read -r base_subject; do
+                  if [[ "$base_subject" == "$subject" ]]; then
+                    duplicate_subject=true
+                    break
+                  fi
+                done < <(git log "$BASE_REMOTE" --format='%s')
+                if [[ "$duplicate_subject" == "true" ]]; then
+                  echo "Dropping duplicate dc-init commit $commit_sha from PR #$PR_NUMBER"
+                  continue
+                fi
               fi
               if git cherry-pick "$commit_sha"; then
                 continue
               fi
 
               unmerged=$(git diff --name-only --diff-filter=U)
+              if [[ "$subject" == chore\(dc-init\):* && -n "$unmerged" ]]; then
+                for conflicted_file in $unmerged; do
+                  if git checkout --ours -- "$conflicted_file" 2>/dev/null; then
+                    git add -- "$conflicted_file"
+                  else
+                    git rm --quiet -- "$conflicted_file" 2>/dev/null || true
+                  fi
+                done
+                if GIT_EDITOR=: git cherry-pick --continue >/dev/null 2>&1; then
+                  echo "Resolved dc-init commit $commit_sha using latest base ($BASE_REF) versions"
+                  continue
+                fi
+              fi
+
               if [[ -z "$unmerged" ]]; then
                 git cherry-pick --skip 2>/dev/null || true
                 echo "Dropping empty commit $commit_sha from PR #$PR_NUMBER"

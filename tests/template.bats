@@ -1010,6 +1010,8 @@ EOF
         assert_success
         run grep -F 'Dropping duplicate dc-init commit' "$workflow"
         assert_success
+        run grep -F 'Resolved dc-init commit' "$workflow"
+        assert_success
         run grep -F 'git config user.name "$BOT_NAME"' "$workflow"
         assert_success
         run grep -F 'copilot_rewrite_map' "$workflow"
@@ -1029,6 +1031,97 @@ EOF
         run grep -F 'Security Alerts Require Manual Review' "$workflow"
         assert_success
     done
+}
+
+@test "Copilot rewrite drops duplicate dc-init and Initial plan commits" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        mkdir -p .github/workflows
+        printf 'main latest\n' > .github/workflows/security-autofix.yml
+        git add .github/workflows/security-autofix.yml
+        git commit -q -m 'chore(dc-init): load workflows,actions,docs'
+        base=\$(git rev-parse HEAD)
+        git switch -q -c copilot/security-test
+        printf 'old dc-init\n' > .github/workflows/security-autofix.yml
+        git add .github/workflows/security-autofix.yml
+        git commit -q -m 'chore(dc-init): load workflows,actions,docs'
+        git commit --allow-empty -q -m 'Initial plan'
+        printf 'fix\n' > codeql-analysis.yml
+        git add codeql-analysis.yml
+        git commit -q -m 'security: fix codeql alert'
+        head=\$(git rev-parse HEAD)
+        git switch -q main
+        git switch -q -C rewrite-test \"\$base\"
+        mapfile -t commits < <(git rev-list --reverse --first-parent --no-merges \"\$base..origin/copilot/security-test\" 2>/dev/null || git rev-list --reverse --first-parent --no-merges \"\$base..\$head\")
+        for commit_sha in \"\${commits[@]}\"; do
+            subject=\$(git show -s --format=%s \"\$commit_sha\")
+            if [[ \"\${subject,,}\" == 'initial plan' ]]; then
+                continue
+            fi
+            if [[ \"\$subject\" == chore\\(dc-init\\):* ]]; then
+                duplicate_subject=false
+                while IFS= read -r base_subject; do
+                    if [[ \"\$base_subject\" == \"\$subject\" ]]; then
+                        duplicate_subject=true
+                        break
+                    fi
+                done < <(git log \"\$base\" --format='%s')
+                [[ \"\$duplicate_subject\" == 'true' ]] && continue
+            fi
+            git cherry-pick \"\$commit_sha\"
+        done
+        grep -qxF 'main latest' .github/workflows/security-autofix.yml
+        grep -qxF 'fix' codeql-analysis.yml
+        git log --format='%s' \"\$base..HEAD\" | grep -q '^security: fix codeql alert$'
+        ! git log --format='%s' \"\$base..HEAD\" | grep -q '^chore(dc-init):'
+        [[ -z \"\$(git log --format='%s' \"\$base..HEAD\" | grep -F 'Initial plan' || true)\" ]]
+    "
+    assert_success
+}
+
+@test "dc-init conflict rewrites keep latest base file versions" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        mkdir -p .github/workflows
+        printf 'seed\n' > .github/workflows/security-autofix.yml
+        git add .github/workflows/security-autofix.yml
+        git commit -q -m 'chore: seed state'
+        git switch -q -c copilot/dc-init-test
+        printf 'branch older\n' > .github/workflows/security-autofix.yml
+        git add .github/workflows/security-autofix.yml
+        git commit -q -m 'chore(dc-init): branch state'
+        commit_sha=\$(git rev-parse HEAD)
+        git switch -q main
+        printf 'main latest\n' > .github/workflows/security-autofix.yml
+        git add .github/workflows/security-autofix.yml
+        git commit -q -m 'chore(dc-init): main state'
+        base=\$(git rev-parse HEAD)
+        git switch -q -C rewrite-test \"\$base\"
+        if git cherry-pick \"\$commit_sha\"; then
+            exit 1
+        fi
+        unmerged=\$(git diff --name-only --diff-filter=U)
+        [[ -n \"\$unmerged\" ]]
+        subject=\$(git show -s --format=%s \"\$commit_sha\")
+        [[ \"\$subject\" == chore\\(dc-init\\):* ]]
+        for conflicted_file in \$unmerged; do
+            git checkout --ours -- \"\$conflicted_file\"
+            git add -- \"\$conflicted_file\"
+        done
+        if ! GIT_EDITOR=: git cherry-pick --continue >/dev/null 2>&1; then
+            git cherry-pick --skip >/dev/null 2>&1 || true
+        fi
+        grep -qxF 'main latest' .github/workflows/security-autofix.yml
+    "
+    assert_success
 }
 
 @test "automerge cleanup recognises Copilot remediation branch families" {
