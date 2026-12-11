@@ -245,14 +245,30 @@ resolve_signing_key_for_commit() {
     local committer_name committer_email resolved
     committer_name=$(git show -s --format='%cn' "$commit_sha")
     committer_email=$(git show -s --format='%ce' "$commit_sha")
+    local author_name author_email
+    author_name=$(git show -s --format='%an' "$commit_sha")
+    author_email=$(git show -s --format='%ae' "$commit_sha")
 
     if is_bot_committer "$committer_name" "$committer_email"; then
         resolved=$(resolve_secret_key_for_bot "$committer_name" "$committer_email") || true
-        if [[ -z "$resolved" ]]; then
-            print_error "No bot GPG secret key matches committer $committer_name <$committer_email>"
-            print_error "Import and configure the xaos-bot key before signing commit ${commit_sha:0:7}"
-            return 1
+        if [[ -n "$resolved" ]]; then
+            printf '%s|bot\n' "$resolved"
+            return 0
         fi
+
+        resolved=$(resolve_secret_key_for_email "$author_email") || true
+        if [[ -z "$resolved" ]]; then
+            resolved=$(resolve_secret_key_for_email "$(git config --get user.email 2>/dev/null || true)") || true
+        fi
+        if [[ -n "$resolved" ]]; then
+            print_warning "No bot GPG key is available for commit ${commit_sha:0:7}; preserving bot committer and signing with the matching host key" >&2
+            printf '%s|personal-fallback\n' "$resolved"
+            return 0
+        fi
+
+        print_error "No bot GPG secret key or matching host GPG key is available"
+        print_error "Configure a matching key before signing commit ${commit_sha:0:7}"
+        return 1
     else
         resolved=$(resolve_secret_key_for_email "$committer_email") || true
         if [[ -z "$resolved" ]]; then
@@ -260,9 +276,9 @@ resolve_signing_key_for_commit() {
             print_error "Configure the matching key before signing commit ${commit_sha:0:7}"
             return 1
         fi
+        printf '%s|committer\n' "$resolved"
+        return 0
     fi
-
-    printf '%s' "$resolved"
 }
 
 import_available_gpg_secret_if_needed() {
@@ -354,13 +370,14 @@ preflight_signing_keys() {
     fi
 
     declare -gA SIGNING_KEY_BY_COMMIT=()
-    local commit_sha resolved key_id fingerprint
+    local commit_sha resolved key_id fingerprint kind
     for commit_sha in "${commits[@]}"; do
         resolved=$(resolve_signing_key_for_commit "$commit_sha") || return 1
-        key_id="${resolved%%|*}"
-        fingerprint="${resolved#*|}"
+        key_id=$(printf '%s' "$resolved" | cut -d'|' -f1)
+        fingerprint=$(printf '%s' "$resolved" | cut -d'|' -f2)
+        kind=$(printf '%s' "$resolved" | cut -d'|' -f3)
         [[ -n "$key_id" ]] || return 1
-        SIGNING_KEY_BY_COMMIT["$commit_sha"]="$key_id|$fingerprint"
+        SIGNING_KEY_BY_COMMIT["$commit_sha"]="$key_id|$fingerprint|$kind"
     done
 
     print_success "GPG preflight found a matching secret key for every commit"
@@ -397,8 +414,8 @@ normalize_sign_range() {
 }
 
 verify_github_commit_signatures() {
-    local -a shas=("$@")
-    [[ ${#shas[@]} -gt 0 ]] || return 0
+    local -a entries=("$@")
+    [[ ${#entries[@]} -gt 0 ]] || return 0
 
     if ! command -v gh >/dev/null 2>&1 || ! gh auth status >/dev/null 2>&1; then
         print_warning "GitHub verification could not be checked because gh is not authenticated"
@@ -417,8 +434,10 @@ verify_github_commit_signatures() {
         return 0
     }
 
-    local sha response verified reason attempt
-    for sha in "${shas[@]}"; do
+    local entry sha kind response verified reason attempt
+    for entry in "${entries[@]}"; do
+        sha="${entry%%|*}"
+        kind="${entry#*|}"
         verified=""
         reason=""
         for attempt in $(seq 1 12); do
@@ -436,6 +455,11 @@ verify_github_commit_signatures() {
         done
 
         if [[ "$verified" != "true" ]]; then
+            if [[ "$kind" == "personal-fallback" ]]; then
+                print_warning "GitHub did not verify fallback-signed commit ${sha:0:7}: $reason"
+                print_warning "Bot committer identity was preserved; host-key signature is retained"
+                continue
+            fi
             print_error "GitHub could not verify rewritten commit ${sha:0:7}: $reason"
             if [[ "$reason" == "unknown_key" ]]; then
                 print_error "The signing key is not registered to the matching GitHub identity"
@@ -446,7 +470,7 @@ verify_github_commit_signatures() {
         fi
     done
 
-    print_success "GitHub verified every recreated signed commit"
+    print_success "GitHub signature verification completed"
     return 0
 }
 
@@ -512,6 +536,8 @@ recreate_sign_range_commit_tree() {
         print_info "Recreating and signing commit ${c:0:7}"
         if [[ "${SIGN_MODE:-false}" == "true" ]]; then
             local signing_key="${SIGNING_KEY_BY_COMMIT[$c]%%|*}"
+            local signing_kind
+            signing_kind=$(printf '%s' "${SIGNING_KEY_BY_COMMIT[$c]}" | cut -d'|' -f3)
             [[ -n "$signing_key" ]] || {
                 rm -f "$message_file"
                 print_error "No preflight signing key for commit ${c:0:7}"
@@ -603,11 +629,15 @@ recreate_sign_range_commit_tree() {
 
     print_info "Auto-pushing recreated signed commits to origin/$branch"
     if git push --force-with-lease origin "$branch"; then
-        local -a github_shas=()
+        local -a github_entries=()
         for c in "${commits[@]}"; do
-            github_shas+=("${sha_map[$c]}")
+            local signing_kind=""
+            if [[ "${SIGN_MODE:-false}" == "true" ]]; then
+                signing_kind=$(printf '%s' "${SIGNING_KEY_BY_COMMIT[$c]}" | cut -d'|' -f3)
+            fi
+            github_entries+=("${sha_map[$c]}|${signing_kind:-committer}")
         done
-        if verify_github_commit_signatures "${github_shas[@]}"; then
+        if verify_github_commit_signatures "${github_entries[@]}"; then
             print_success "Successfully pushed signed commits to origin/$branch"
             SIGNATURES_ALREADY_APPLIED="true"
             return 0

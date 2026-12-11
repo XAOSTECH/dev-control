@@ -156,7 +156,7 @@ teardown() {
     assert_success
 }
 
-@test "sign preflight refuses an unavailable bot key before rewriting" {
+@test "sign preflight falls back to host key for bot committer without bot key" {
     local gnupg_home="$TEST_REPO/gpg-no-bot"
     mkdir -p "$gnupg_home"
     chmod 700 "$gnupg_home"
@@ -183,10 +183,13 @@ teardown() {
         BOT_EMAIL='262248812+xaos-bot@users.noreply.github.com'
         BOT_APP_LOGIN='xaostech[bot]'
         normalize_sign_range
-        if preflight_signing_keys \"\$RANGE\"; then
-            exit 1
-        fi
+        preflight_signing_keys \"\$RANGE\"
         [[ \"\$(git rev-parse HEAD)\" == \"\$before\" ]]
+        recreate_sign_range_commit_tree \"\$RANGE\"
+        [[ \"\$(git show -s --format='%cn' HEAD)\" == 'xaostech[bot]' ]]
+        [[ \"\$(git show -s --format='%ce' HEAD)\" == '260314499+xaostech[bot]@users.noreply.github.com' ]]
+        [[ \"\$(git show -s --format='%G?' HEAD)\" == 'G' ]]
+        [[ \"\$(git show -s --format='%GF' HEAD)\" == \"\$(gpg --with-colons --list-secret-keys 69734795+xaoscience@users.noreply.github.com 2>/dev/null | awk -F: '/^fpr:/{print \$10; exit}')\" ]]
     "
     assert_success
 }
