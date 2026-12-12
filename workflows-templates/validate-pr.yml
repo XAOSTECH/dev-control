@@ -3,12 +3,11 @@
 
 name: Validate PR for Automerge
 
-# UNPRIVILEGED workflow - runs in untrusted PR context
-# This workflow validates PR author/labels WITHOUT checkout or secrets
-# Follows GitHub Security Lab recommendation for pull_request_target security
+# BASE-CONTEXT workflow - runs in the trusted base branch without checkout or secrets
+# This workflow validates PR author/labels from event payload data only
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, reopened, labeled, synchronize, ready_for_review]
 
 concurrency:
