@@ -31,7 +31,7 @@ permissions:
   issues: write
   checks: write
   statuses: read
-  actions: read
+  actions: write
 
 jobs:
   # Download and verify validation artifact
@@ -214,6 +214,57 @@ jobs:
                 const isLabel = labels.includes('automerge');
                 const isTrustedAuthor =
                   isDependabot || isRepoOwner || isCloudflare || isPages || isGitHubActions;
+
+                const { data: checkData } = await github.rest.checks.listForRef({
+                  owner,
+                  repo,
+                  ref: pr.head.sha,
+                  per_page: 100,
+                });
+                const failedChecks = checkData.check_runs.filter(run =>
+                  run.status === 'completed' &&
+                  run.name !== 'Validate PR eligibility' &&
+                  run.app?.slug !== 'cloudflare-workers-and-pages' &&
+                  !['success', 'neutral', 'skipped'].includes(run.conclusion)
+                );
+                if (failedChecks.length > 0) {
+                  let revalidationPending = false;
+                  try {
+                    const { data: revalidationRuns } = await github.rest.actions.listWorkflowRuns({
+                      owner,
+                      repo,
+                      workflow_id: 'validate-pr.yml',
+                      head_sha: pr.head.sha,
+                      per_page: 50,
+                    });
+                    revalidationPending = revalidationRuns.workflow_runs.some(run =>
+                      run.status === 'queued' ||
+                      run.status === 'in_progress' ||
+                      run.status === 'waiting' ||
+                      run.status === 'requested' ||
+                      run.status === 'pending'
+                    );
+                  } catch (error) {
+                    core.warning(`Could not inspect existing validation runs for PR #${prNum}: ${error.message}`);
+                  }
+                  if (!revalidationPending) {
+                    try {
+                      await github.rest.actions.createWorkflowDispatch({
+                        owner,
+                        repo,
+                        workflow_id: 'validate-pr.yml',
+                        ref: pr.base.ref,
+                        inputs: { pull_number: String(prNum) },
+                      });
+                      core.info(`PR #${prNum} failed checks; dispatched Validate PR revalidation`);
+                    } catch (error) {
+                      core.warning(`Could not dispatch Validate PR revalidation for PR #${prNum}: ${error.message}`);
+                    }
+                  } else {
+                    core.info(`PR #${prNum} already has a Validate PR revalidation pending`);
+                  }
+                  continue;
+                }
 
                 if (isBotAuthor(author)) {
                   validPRs.push(prNum);

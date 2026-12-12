@@ -824,6 +824,40 @@ EOF
     assert_success
 }
 
+@test "manual PR validation re-enters failed checks and automerge dispatches revalidation" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/validate-pr.yml" \
+        "$DC_DIR/workflows-templates/validate-pr.yml"; do
+        run grep -F 'workflow_dispatch:' "$workflow"
+        assert_success
+        run grep -F 'pull_number:' "$workflow"
+        assert_success
+        run grep -F 'PULL_NUMBER:' "$workflow"
+        assert_success
+        run grep -F 'github.rest.pulls.get({ owner, repo, pull_number: prNumber })' "$workflow"
+        assert_success
+        run grep -F 'core.setOutput('"'head_sha'"', headSha)' "$workflow"
+        assert_success
+        run grep -F 'const sha = process.env.HEAD_SHA' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -F 'actions: write' "$workflow"
+        assert_success
+        run grep -F 'failedChecks' "$workflow"
+        assert_success
+        run grep -F 'workflow_id: '"'"'validate-pr.yml'"'"'' "$workflow"
+        assert_success
+        run grep -F 'createWorkflowDispatch' "$workflow"
+        assert_success
+        run grep -F 'already has a Validate PR revalidation pending' "$workflow"
+        assert_success
+    done
+}
+
 @test "validate-pr template excludes Cloudflare build checks from automerge gating" {
     run grep -F "const nonBlockingAppSlugs = new Set(['cloudflare-workers-and-pages']);" "$DC_DIR/workflows-templates/validate-pr.yml"
     assert_success
@@ -1082,11 +1116,15 @@ PY
         assert_success
         run grep -F 'isCopilotAutofix' "$workflow"
         assert_success
-        run grep -F 'isDraft = context.payload.pull_request.draft' "$workflow"
+        run grep -F 'isDraft = pr.draft === true' "$workflow"
         assert_success
         run grep -F '^copilot\/' "$workflow"
         assert_success
-        run grep -F 'validate-pr-${{ github.repository }}-${{ github.event.pull_request.number }}' "$workflow"
+        run grep -F 'workflow_dispatch:' "$workflow"
+        assert_success
+        run grep -F 'pull_number:' "$workflow"
+        assert_success
+        run grep -F 'validate-pr-${{ github.repository }}-' "$workflow"
         assert_success
         run grep -F 'cancel-in-progress: true' "$workflow"
         assert_success
