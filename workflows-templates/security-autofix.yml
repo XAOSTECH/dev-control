@@ -174,7 +174,7 @@ jobs:
             ALL_BUNDLE_PRS=$(gh pr list --repo "$REPO" --state all --base "$BASE_REF" --limit 100 \
               --json number,state,mergedAt,headRefName 2>/dev/null || echo '[]')
             CLOSED_BUNDLE_PR=$(jq -r '
-              [.[] | select(.state=="CLOSED" and (.mergedAt == null) and ((.headRefName // "") | startswith("fix/security-autofix-"))]
+              [.[] | select(.state=="CLOSED") | select(.mergedAt == null) | select(.headRefName | startswith("fix/security-autofix-"))]
               | sort_by(.number) | .[-1].number // empty
             ' <<<"$ALL_BUNDLE_PRS")
             if [[ -n "$CLOSED_BUNDLE_PR" ]]; then
@@ -728,7 +728,7 @@ jobs:
           sort -u -o "$HANDLED_ALERT_NUMBERS" "$HANDLED_ALERT_NUMBERS"
 
           CLOSED_BUNDLE_PRS=$(jq '
-            [.[]? | select(.state=="CLOSED" and (.mergedAt == null) and ((.headRefName // "") | startswith("fix/security-autofix-")))]
+            [.[]? | select(.state=="CLOSED") | select(.mergedAt == null) | select(.headRefName | startswith("fix/security-autofix-"))]
           ' <<<"$ALL_PRS")
           while IFS=$'\t' read -r closed_bundle_number closed_bundle_branch; do
             [[ -n "$closed_bundle_number" && -n "$closed_bundle_branch" ]] || continue
