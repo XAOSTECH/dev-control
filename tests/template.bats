@@ -1332,7 +1332,7 @@ EOF
     assert_success
 }
 
-@test "deterministic source fixes cover C, C++ and Python CodeQL alerts" {
+@test "deterministic source fixes cover C#, C, C++ and Python CodeQL alerts" {
     for workflow in \
         "$DC_DIR/.github/workflows/security-autofix.yml" \
         "$DC_DIR/workflows-templates/security-autofix.yml" \
@@ -1351,6 +1351,17 @@ EOF
         run grep -F 'cpp/guarded-free' "$workflow"
         assert_success
         run grep -F 'apply_deterministic_source_fix' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml"; do
+        run grep -F 'cs/useless-assignment-to-local' "$workflow"
+        assert_success
+        run grep -F '.rule.severity == "note"' "$workflow"
+        assert_success
+        run grep -F 'startswith("cs/")' "$workflow"
         assert_success
     done
 
@@ -1377,10 +1388,30 @@ if (db->games[i].signatures) {
 }
 FILE* json = fopen(\"output/highlights.json\", \"w\");
 C
+        cat > test.cs <<'CS'
+var pollTask = Task.Run(async () => PollAsync());
+Task<string> result = AwaitSomething();
+CS
         sed -i 's/size_t tensor_size = 3 \\* dst_width \\* dst_height;/size_t tensor_size = (size_t)3 * (size_t)dst_width * (size_t)dst_height;/g' test.c
         sed -i 's/size_t input_size = 3 \\* model_height \\* model_width;/size_t input_size = (size_t)3 * (size_t)model_height * (size_t)model_width;/g' test.c
         sed -i '/^if (db->games\\[i\\].signatures) {$/,+2d' test.c
         sed -i 's/FILE\\* json = fopen(\"output\\/highlights.json\", \"w\");/int json_fd = open(\"output\\/highlights.json\", O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);\\nFILE* json = json_fd >= 0 ? fdopen(json_fd, \"w\") : NULL;/g' test.c
+        LINE_NO=1 perl -i -ne '
+            \$n++;
+            if (\$n == \$ENV{LINE_NO}) {
+                s/^([ \t]*)var[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*//;
+                s/^([ \t]*)(?:[A-Za-z_][A-Za-z0-9_.<>?,\[\]*@]*)[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*/\$1/;
+            }
+            print;
+        ' test.cs
+        LINE_NO=2 perl -i -ne '
+            \$n++;
+            if (\$n == \$ENV{LINE_NO}) {
+                s/^([ \t]*)var[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*//;
+                s/^([ \t]*)(?:[A-Za-z_][A-Za-z0-9_.<>?,\[\]*@]*)[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*/\$1/;
+            }
+            print;
+        ' test.cs
         ! grep -q '^import sys$' test.py
         ! grep -q 'last_timestamp' test.py
         grep -q '^else:$' test.py
@@ -1388,6 +1419,8 @@ C
         grep -q '(size_t)3 \\* (size_t)model_height \\* (size_t)model_width' test.c
         ! grep -q 'if (db->games\\[i\\].signatures)' test.c
         grep -q 'S_IRUSR | S_IWUSR' test.c
+        grep -q '^Task.Run(async () => PollAsync());$' test.cs
+        grep -q '^AwaitSomething();$' test.cs
         rm -rf -- \"\$work\"
     "
     assert_success

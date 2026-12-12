@@ -48,6 +48,8 @@ jobs:
           gh api "repos/${{ github.repository }}/code-scanning/alerts?state=open&per_page=100" --paginate \
             --jq '[.[] | select(
               .rule.severity == "error" or .rule.severity == "warning" or
+              .rule.severity == "note" or
+              (.rule.id | startswith("cs/")) or
               .rule.id == "py/unused-import" or
               .rule.id == "py/multiple-definition" or
               .rule.id == "py/redundant-comparison" or
@@ -147,6 +149,8 @@ jobs:
           gh api "repos/${{ github.repository }}/code-scanning/alerts?state=open&per_page=100" --paginate \
             --jq '[.[] | select(
               .rule.severity == "error" or .rule.severity == "warning" or
+              .rule.severity == "note" or
+              (.rule.id | startswith("cs/")) or
               .rule.id == "py/unused-import" or
               .rule.id == "py/multiple-definition" or
               .rule.id == "py/redundant-comparison" or
@@ -305,6 +309,16 @@ jobs:
                 grep -qF '#include <sys/stat.h>' "$file" || sed -i '1i#include <sys/stat.h>' "$file"
                 grep -qF '#include <unistd.h>' "$file" || sed -i '1i#include <unistd.h>' "$file"
                 perl -0pi -e 's/FILE\*\s*f\s*=\s*fopen\(db->path,\s*"wb"\);/int db_fd = open(db->path, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);\nFILE* f = db_fd >= 0 ? fdopen(db_fd, "wb") : NULL;\nif (f == NULL && db_fd >= 0) close(db_fd);/g; s/FILE\*\s*f\s*=\s*fopen\(output_path,\s*"wb"\);/int output_fd = open(output_path, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);\nFILE* f = output_fd >= 0 ? fdopen(output_fd, "wb") : NULL;\nif (f == NULL && output_fd >= 0) close(output_fd);/g; s/FILE\*\s*json\s*=\s*fopen\("output\/highlights\.json",\s*"w"\);/int json_fd = open("output\/highlights.json", O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);\nFILE* json = json_fd >= 0 ? fdopen(json_fd, "w") : NULL;\nif (json == NULL && json_fd >= 0) close(json_fd);/g' "$file"
+                ;;
+              cs/useless-assignment-to-local)
+                LINE_NO="$line" perl -i -ne '
+                  $n++;
+                  if ($n == $ENV{LINE_NO}) {
+                    s/^([ \t]*)var[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*//;
+                    s/^([ \t]*)(?:[A-Za-z_][A-Za-z0-9_.<>?,\[\]*@]*)[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*/$1/;
+                  }
+                  print;
+                ' "$file"
                 ;;
             esac
           }
@@ -480,13 +494,14 @@ jobs:
               fi
             fi
 
-            # Deterministic source fixes for C/C++ and Python CodeQL rules.
+            # Deterministic source fixes for C#, C/C++ and Python CodeQL rules.
             if [[ "$RULE" == "py/unused-import" ||
                   "$RULE" == "py/multiple-definition" ||
                   "$RULE" == "py/redundant-comparison" ||
                   "$RULE" == "cpp/integer-multiplication-cast-to-long" ||
                   "$RULE" == "cpp/world-writable-file-creation" ||
-                  "$RULE" == "cpp/guarded-free" ]] && [[ -f "$FILE" ]]; then
+                  "$RULE" == "cpp/guarded-free" ||
+                  "$RULE" == "cs/useless-assignment-to-local" ]] && [[ -f "$FILE" ]]; then
               BEFORE=$(sha256sum "$FILE" | cut -d' ' -f1)
               apply_deterministic_source_fix "$FILE" "$RULE" "$LINE"
               AFTER=$(sha256sum "$FILE" | cut -d' ' -f1)
