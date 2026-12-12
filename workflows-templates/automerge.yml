@@ -151,6 +151,7 @@ jobs:
               const knownBotAuthors = new Set([
                 '{{BOT_APP_LOGIN}}',
                 '{{BOT_SYSTEM_LOGIN}}',
+                'xaostech-security[bot]',
                 'copilot-swe-agent[bot]',
                 'github-agentic-autofix[bot]',
                 'github-actions[bot]',
@@ -800,6 +801,7 @@ jobs:
               author === 'dependabot[bot]' ||
               author === '{{BOT_APP_LOGIN}}' ||
               author === '{{BOT_SYSTEM_LOGIN}}' ||
+              author === 'xaostech-security[bot]' ||
               author === 'copilot-swe-agent[bot]' ||
               author === 'github-agentic-autofix[bot]' ||
               author === 'github-actions[bot]' ||
@@ -983,6 +985,7 @@ jobs:
                 author === 'dependabot[bot]' ||
                 author === '{{BOT_APP_LOGIN}}' ||
                 author === '{{BOT_SYSTEM_LOGIN}}' ||
+                author === 'xaostech-security[bot]' ||
                 author === 'copilot-swe-agent[bot]' ||
                 author === 'github-agentic-autofix[bot]' ||
                 author === 'github-actions[bot]' ||
@@ -1038,6 +1041,7 @@ jobs:
               'dependabot[bot]',
               '{{BOT_APP_LOGIN}}',
               '{{BOT_SYSTEM_LOGIN}}',
+              'xaostech-security[bot]',
               'copilot-swe-agent[bot]',
               'github-agentic-autofix[bot]',
               'github-actions[bot]',

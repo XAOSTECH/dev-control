@@ -47,6 +47,7 @@ jobs:
               const knownBotAuthors = new Set([
                 '{{BOT_APP_LOGIN}}',
                 '{{BOT_SYSTEM_LOGIN}}',
+                'xaostech-security[bot]',
                 'copilot-swe-agent[bot]',
                 'github-agentic-autofix[bot]',
                 'github-actions[bot]',

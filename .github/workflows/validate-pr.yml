@@ -40,7 +40,7 @@ jobs:
             const isDraft = context.payload.pull_request.draft === true;
             
             // Validation logic (same as automerge guard)
-            const isTrustedBotAuthor = (login) => /^(?:xaostech\[bot\]|xaos-tech|copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\]|github-actions\[bot\]|github-pages\[bot\]|github-pages-deploy-action\[bot\]|cloudflare-workers-and-pages\[bot\])$/i.test(login || '');
+            const isTrustedBotAuthor = (login) => /^(?:xaostech\[bot\]|xaostech-security\[bot\]|xaos-tech|copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\]|github-actions\[bot\]|github-pages\[bot\]|github-pages-deploy-action\[bot\]|cloudflare-workers-and-pages\[bot\])$/i.test(login || '');
             const isCopilotAutofix = !isDraft &&
               /^copilot\//i.test(headRef) &&
               /^(?:OWNER|MEMBER|COLLABORATOR)$/i.test(authorAssociation);
