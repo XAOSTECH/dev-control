@@ -1480,7 +1480,7 @@ PY
     done
 }
 
-@test "security fixes use a bundled PR with atomic commits and an automerge wait" {
+@test "security fixes use a bundled PR with atomic commits and normal PR validation" {
     for workflow in \
         "$DC_DIR/.github/workflows/security-autofix.yml" \
         "$DC_DIR/workflows-templates/security-autofix.yml"; do
@@ -1491,8 +1491,8 @@ PY
         run grep -F 'one atomic commit per fixed CodeQL alert' "$workflow"
         assert_success
         run grep -F 'gh workflow run automerge.yml' "$workflow"
-        assert_success
-        run grep -F 'for _ in $(seq 1 30)' "$workflow"
+        assert_failure
+        run grep -F 'remains under normal PR validation' "$workflow"
         assert_success
         run grep -F 'HANDLED_ALERT_NUMBERS="/tmp/security-handled-alert-numbers.txt"' "$workflow"
         assert_success
@@ -1604,7 +1604,7 @@ PY
     for workflow in \
         "$DC_DIR/.github/workflows/security-autofix.yml" \
         "$DC_DIR/workflows-templates/security-autofix.yml"; do
-        run grep -F 'permission-actions: write' "$workflow"
+        run grep -F 'permission-actions: read' "$workflow"
         assert_success
         run grep -F 'LAST_FIXED_NUMBER=$(sort -u /tmp/security-fixed-alert-numbers.txt' "$workflow"
         assert_failure

@@ -83,7 +83,7 @@ jobs:
         with:
           client-id: ${{ secrets['{{SECURITY_APP_ID_SECRET}}'] }}
           private-key: ${{ secrets['{{SECURITY_PRIVATE_KEY_SECRET}}'] }}
-          permission-actions: write
+          permission-actions: read
           permission-security-events: write
           permission-workflows: write
           permission-contents: write
@@ -641,35 +641,8 @@ jobs:
               esac
             done < <(jq -r '.[] | [.number,.headRefName] | @tsv' <<<"$LEGACY_PRS")
 
-            if gh workflow run automerge.yml --ref "$BASE_REF" -f "pull_numbers=$BUNDLE_PR_NUMBER" 2>/tmp/automerge-dispatch-error; then
-              echo "Requested Automerge for bundle PR #$BUNDLE_PR_NUMBER"
-              for _ in $(seq 1 30); do
-                PR_STATE=$(gh pr view "$BUNDLE_PR_NUMBER" --repo "$REPO" --json state,mergedAt,closedAt 2>/dev/null || echo '{}')
-                PR_OPEN=$(jq -r '.state == "OPEN"' <<<"$PR_STATE")
-                if [[ "$PR_OPEN" != "true" ]]; then
-                  echo "Automerge completed for bundle PR #$BUNDLE_PR_NUMBER"
-                  break
-                fi
-                sleep 30
-              done
-            else
-              echo "::warning::Could not dispatch Automerge for bundle PR #$BUNDLE_PR_NUMBER: $(cat /tmp/automerge-dispatch-error)"
-            fi
           elif [[ -n "$EXISTING_BUNDLE_PR" ]]; then
-            if gh workflow run automerge.yml --ref "$BASE_REF" -f "pull_numbers=$EXISTING_BUNDLE_PR" 2>/tmp/automerge-dispatch-error; then
-              echo "Requested Automerge for existing bundle PR #$EXISTING_BUNDLE_PR"
-              for _ in $(seq 1 30); do
-                PR_STATE=$(gh pr view "$EXISTING_BUNDLE_PR" --repo "$REPO" --json state,mergedAt,closedAt 2>/dev/null || echo '{}')
-                PR_OPEN=$(jq -r '.state == "OPEN"' <<<"$PR_STATE")
-                if [[ "$PR_OPEN" != "true" ]]; then
-                  echo "Automerge completed for existing bundle PR #$EXISTING_BUNDLE_PR"
-                  break
-                fi
-                sleep 30
-              done
-            else
-              echo "::warning::Could not dispatch Automerge for existing bundle PR #$EXISTING_BUNDLE_PR: $(cat /tmp/automerge-dispatch-error)"
-            fi
+            echo "Existing bundle PR #$EXISTING_BUNDLE_PR remains under normal PR validation"
           elif [[ -n "$BUNDLE_PR_NUMBER" ]]; then
             gh pr close "$BUNDLE_PR_NUMBER" --repo "$REPO" \
               --comment "Closed because this run found no new fix commits. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
