@@ -1387,7 +1387,12 @@ EOF
         assert_success
         run grep -F 'cpp/guarded-free' "$workflow"
         assert_success
-        run grep -F 'apply_deterministic_source_fix' "$workflow"
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml"; do
+        run grep -F '/tmp/dev-control-deterministic-source-fix.sh' "$workflow"
         assert_success
     done
 
