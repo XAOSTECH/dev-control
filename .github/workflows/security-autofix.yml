@@ -606,7 +606,8 @@ jobs:
               message:.most_recent_instance.message.text,
               html_url:.html_url
             }]' > /tmp/open-alerts-all.json 2>/dev/null || echo '[]' > /tmp/open-alerts-all.json
-
+          jq 'if type=="array" then . elif type=="object" then [. ] else [] end' /tmp/open-alerts-all.json > /tmp/open-alerts-normalized.json
+          mv /tmp/open-alerts-normalized.json /tmp/open-alerts-all.json
           jq -e 'type == "array"' /tmp/open-alerts-all.json >/dev/null 2>&1 || {
             echo "::error::CodeQL alert reconciliation returned invalid JSON"
             exit 1
@@ -616,26 +617,28 @@ jobs:
           AGGREGATES_RAW=$(gh issue list --repo "$REPO" --state all --limit 100 \
             --search '"Security Alerts Require Manual Review" in:title' \
             --json number,title,state)
+          AGGREGATES_RAW=$(jq -c 'if type=="array" then . elif type=="object" then [. ] else [] end' <<<"$AGGREGATES_RAW")
           jq -e 'type == "array"' <<<"$AGGREGATES_RAW" >/dev/null 2>&1 || {
             echo "::error::Aggregate issue query returned invalid JSON"
             exit 1
           }
-          AGGREGATES=$(jq '[.[] | select(.title=="Security Alerts Require Manual Review")]' <<<"$AGGREGATES_RAW")
+          AGGREGATES=$(jq 'if type=="array" then [.[] | select((.title // "")=="Security Alerts Require Manual Review" and (.number|type=="number"))] else [] end' <<<"$AGGREGATES_RAW")
           jq -e 'type == "array"' <<<"$AGGREGATES" >/dev/null 2>&1 || {
-            echo "::error::Aggregate issue query returned invalid JSON"
+            echo "::error::Aggregate issue filter returned invalid JSON"
             exit 1
           }
-          CANONICAL_AGGREGATE=$(jq -r '[.[] | select(.state=="OPEN")][0].number // ([.] | sort_by(.number) | .[0].number // empty)' <<<"$AGGREGATES")
+          CANONICAL_AGGREGATE=$(jq -r 'if type=="array" then ([.[] | select(.state=="OPEN" and (.number|type=="number"))][0].number // (sort_by(.number) | .[0].number // empty)) else "" end' <<<"$AGGREGATES")
 
           if [[ "$OPEN_ALERT_COUNT" -eq 0 ]]; then
             while IFS= read -r resolved_issue; do
               [[ -n "$resolved_issue" ]] || continue
+              [[ "$resolved_issue" =~ ^[0-9]+$ ]] || continue
               gh issue edit "$resolved_issue" --repo "$REPO" --remove-label "stale" 2>/dev/null || true
               gh issue comment "$resolved_issue" --repo "$REPO" \
                 --body "Resolved: no open CodeQL alerts remain. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
               gh api --method PATCH "repos/$REPO/issues/$resolved_issue" \
                 -f state='closed' -f state_reason='completed' >/dev/null 2>&1 || true
-            done < <(jq -r '.[].number' <<<"$AGGREGATES")
+            done < <(jq -r 'if type=="array" then [.[] | select((.number|type=="number")) | .number] [] else empty end' <<<"$AGGREGATES")
           elif [[ -n "$CANONICAL_AGGREGATE" ]]; then
             ALERT_LINES=$(jq -r --arg repo "$REPO" '
               [.[] | "- [\(.severity | ascii_upcase)] \(.rule) – \(.file):\(.line) – https://github.com/\($repo)/security/code-scanning/\(.number)"] | join("\n")
@@ -646,16 +649,13 @@ jobs:
             REPLACEMENTS_RAW=$(gh issue list --repo "$REPO" --state all --limit 100 \
               --search '"Security Alerts Require Manual Review – Remaining Open Alerts" in:title' \
               --json number,title,state,body)
+            REPLACEMENTS_RAW=$(jq -c 'if type=="array" then . elif type=="object" then [. ] else [] end' <<<"$REPLACEMENTS_RAW")
             jq -e 'type == "array"' <<<"$REPLACEMENTS_RAW" >/dev/null 2>&1 || {
               echo "::error::Replacement issue query returned invalid JSON"
               exit 1
             }
-            REPLACEMENTS=$REPLACEMENTS_RAW
-            jq -e 'type == "array"' <<<"$REPLACEMENTS" >/dev/null 2>&1 || {
-              echo "::error::Replacement issue query returned invalid JSON"
-              exit 1
-            }
-            REPLACEMENT=$(jq -r '[.[] | select(.title=="Security Alerts Require Manual Review – Remaining Open Alerts")][0].number // empty' <<<"$REPLACEMENTS")
+            REPLACEMENTS=$(jq 'if type=="array" then [.[] | select((.title // "")=="Security Alerts Require Manual Review – Remaining Open Alerts" and (.number|type=="number"))] else [] end' <<<"$REPLACEMENTS_RAW")
+            REPLACEMENT=$(jq -r 'if type=="array" then ([.[] | select(.number != null)][0].number // "") else "" end' <<<"$REPLACEMENTS")
 
             if [[ -z "$REPLACEMENT" ]]; then
               printf -v REPLACEMENT_BODY '## Security alerts require manual review\n\n<!-- dev-control:security-tracking type="replacement" -->\n\n%s\n' "$ALERT_SNAPSHOT"
@@ -686,6 +686,10 @@ jobs:
               echo "::error::Aggregate issue history returned invalid JSON"
               exit 1
             }
+            jq -e '(.comments | type) == "array"' /tmp/aggregate-history.json >/dev/null 2>&1 || {
+              echo "::error::Aggregate issue comments returned invalid JSON"
+              exit 1
+            }
             jq -r --arg run "$WORKFLOW_URL" --arg replacement "$REPLACEMENT" --arg repo "$REPO" '
               "## Consolidated tracking archive\n\n" +
               "<!-- dev-control:security-consolidation -->\n\n" +
@@ -694,11 +698,11 @@ jobs:
               "### Original title\n\n" + (.title // "") + "\n\n" +
               "### Original description\n\n" + ((.body // "") | tostring) + "\n\n" +
               "### Original comments\n\n" +
-              ([.comments[]? |
+              ((.comments // []) | if type=="array" then ([.[]? |
                 "#### Comment by @" + ((.author.login // "unknown") | tostring) +
                 " at " + ((.createdAt // "") | tostring) + "\n\n" +
                 ((.body // "") | tostring)
-              ] | join("\n\n")) +
+              ] | join("\n\n")) else "" end) +
               "\n\nWorkflow run: " + $run
             ' /tmp/aggregate-history.json > /tmp/aggregate-archive.md
 
@@ -709,13 +713,14 @@ jobs:
 
             while IFS= read -r duplicate; do
               [[ -n "$duplicate" ]] || continue
+              [[ "$duplicate" =~ ^[0-9]+$ ]] || continue
               [[ "$duplicate" == "$CANONICAL_AGGREGATE" ]] && continue
               gh issue edit "$duplicate" --repo "$REPO" --add-label "stale" 2>/dev/null || true
               gh issue comment "$duplicate" --repo "$REPO" \
                 --body "Marked stale and superseded by replacement issue #$REPLACEMENT. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
               gh api --method PATCH "repos/$REPO/issues/$duplicate" \
                 -f state='closed' -f state_reason='duplicate' >/dev/null 2>&1 || true
-            done < <(jq -r '.[].number' <<<"$AGGREGATES")
+            done < <(jq -r 'if type=="array" then [.[] | select(.number != null) | .number] [] else empty end' <<<"$AGGREGATES")
           fi
 
           {

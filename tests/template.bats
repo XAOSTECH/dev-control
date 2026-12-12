@@ -1389,9 +1389,9 @@ C
         "$DC_DIR/workflows-templates/security-autofix.yml"; do
         run grep -F 'jq -e '"'"'type == "array"'"'"' /tmp/open-alerts-all.json' "$workflow"
         assert_success
-        run grep -F 'jq -e '"'"'type == "array"'"'"' <<<"$AGGREGATES"' "$workflow"
+        run grep -F 'jq -e '"'"'type == "array"'"'"' <<<"$AGGREGATES_RAW"' "$workflow"
         assert_success
-        run grep -F 'jq -e '"'"'type == "array"'"'"' <<<"$REPLACEMENTS"' "$workflow"
+        run grep -F 'jq -e '"'"'type == "array"'"'"' <<<"$REPLACEMENTS_RAW"' "$workflow"
         assert_success
         run grep -F 'ALERT_LINES=$(jq -r --arg repo "$REPO"' "$workflow"
         assert_success
@@ -1458,6 +1458,18 @@ PY
         run grep -F 'REPLACEMENTS_RAW=' "$workflow"
         assert_success
         run grep -F 'jq -r --arg repo "$REPO"' "$workflow"
+        assert_success
+        run grep -F 'elif type=="object" then [. ] else [] end' "$workflow"
+        assert_success
+        run grep -F 'jq -e '"'"'(.comments | type) == "array"'"'"' /tmp/aggregate-history.json' "$workflow"
+        assert_success
+        run grep -F 'sort_by(.number) | .[0].number // empty' "$workflow"
+        assert_success
+        run grep -F '([.] | sort_by(.number)' "$workflow"
+        assert_failure
+        run bash -c "set -e
+            canonical=\$(printf '%s' '[{\"number\":10,\"state\":\"CLOSED\"},{\"number\":9,\"state\":\"CLOSED\"},{\"number\":8,\"state\":\"CLOSED\"}]' | jq -r 'if type==\"array\" then ([.[] | select(.state==\"OPEN\" and (.number|type==\"number\"))][0].number // (sort_by(.number) | .[0].number // empty)) else \"\" end')
+            [[ \$canonical == \"8\" ]]"
         assert_success
     done
 }
