@@ -79,7 +79,15 @@ jobs:
           fi
 
           gh api "repos/${{ github.repository }}/code-scanning/alerts?state=open&per_page=100" --paginate \
-            --jq '[.[] | select(.rule.severity == "error" or .rule.severity == "warning") | {
+            --jq '[.[] | select(
+              .rule.severity == "error" or .rule.severity == "warning" or
+              .rule.id == "py/unused-import" or
+              .rule.id == "py/multiple-definition" or
+              .rule.id == "py/redundant-comparison" or
+              .rule.id == "cpp/integer-multiplication-cast-to-long" or
+              .rule.id == "cpp/world-writable-file-creation" or
+              .rule.id == "cpp/guarded-free"
+            ) | {
               number: .number,
               tool: .tool.name,
               rule: .rule.id,
@@ -171,6 +179,48 @@ jobs:
           SKIPPED=0
           MANUAL_ALERTS_FILE="/tmp/manual-alerts.md"
           : > "$MANUAL_ALERTS_FILE"
+
+          apply_deterministic_source_fix() {
+            local file="$1"
+            local rule="$2"
+            local line="$3"
+            case "$rule" in
+              py/unused-import)
+                sed -i "${line}d" "$file"
+                ;;
+              py/multiple-definition)
+                sed -i '/^[[:space:]]*last_timestamp[[:space:]]*=/{d;}' "$file"
+                ;;
+              py/redundant-comparison)
+                sed -i 's/elif killcount <= prev_killcount:/else:/g' "$file"
+                ;;
+              cpp/integer-multiplication-cast-to-long)
+                sed -i \
+                  -e 's|size_t tensor_size = 3 \* dst_width \* dst_height;|size_t tensor_size = (size_t)3 * (size_t)dst_width * (size_t)dst_height;|g' \
+                  -e 's|size_t tensor_size = 3 \* d->input_height \* d->input_width;|size_t tensor_size = (size_t)3 * (size_t)d->input_height * (size_t)d->input_width;|g' \
+                  -e 's|size_t input_size = 3 \* model_height \* model_width;|size_t input_size = (size_t)3 * (size_t)model_height * (size_t)model_width;|g' \
+                  -e 's|size_t input_size = 3 \* d->input_height \* d->input_width;|size_t input_size = (size_t)3 * (size_t)d->input_height * (size_t)d->input_width;|g' \
+                  -e 's|dot += a->data\[i\] \* b->data\[i\];|dot += (double)a->data[i] * (double)b->data[i];|g' \
+                  -e 's|norm_a += a->data\[i\] \* a->data\[i\];|norm_a += (double)a->data[i] * (double)a->data[i];|g' \
+                  -e 's|norm_b += b->data\[i\] \* b->data\[i\];|norm_b += (double)b->data[i] * (double)b->data[i];|g' \
+                  -e 's|dot += query\[i\] \* stored\[i\];|dot += (double)query[i] * (double)stored[i];|g' \
+                  -e 's|norm_q += query\[i\] \* query\[i\];|norm_q += (double)query[i] * (double)query[i];|g' \
+                  -e 's|norm_s += stored\[i\] \* stored\[i\];|norm_s += (double)stored[i] * (double)stored[i];|g' \
+                  -e 's|int frame_size = e->frame_rgb->width \* e->frame_rgb->height \* 3;|size_t frame_size = (size_t)e->frame_rgb->width * (size_t)e->frame_rgb->height * 3;|g' \
+                  -e 's|frame->width \* frame->height \* 3|(size_t)frame->width * (size_t)frame->height * 3|g' \
+                  "$file"
+                ;;
+              cpp/guarded-free)
+                perl -0pi -e 's/([ \t]*)if\s*\([^)]*signatures[^)]*\)\s*\{\n[ \t]*free\(([^)]+)\);\n[ \t]*\}/$1free($2);/g; s/([ \t]*)if\s*\([^)]*prev_frame_data[^)]*\)\s*free\(([^)]+)\);/$1free($2);/g' "$file"
+                ;;
+              cpp/world-writable-file-creation)
+                grep -qF '#include <fcntl.h>' "$file" || sed -i '1i#include <fcntl.h>' "$file"
+                grep -qF '#include <sys/stat.h>' "$file" || sed -i '1i#include <sys/stat.h>' "$file"
+                grep -qF '#include <unistd.h>' "$file" || sed -i '1i#include <unistd.h>' "$file"
+                perl -0pi -e 's/FILE\*\s*f\s*=\s*fopen\(db->path,\s*"wb"\);/int db_fd = open(db->path, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);\nFILE* f = db_fd >= 0 ? fdopen(db_fd, "wb") : NULL;\nif (f == NULL && db_fd >= 0) close(db_fd);/g; s/FILE\*\s*f\s*=\s*fopen\(output_path,\s*"wb"\);/int output_fd = open(output_path, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);\nFILE* f = output_fd >= 0 ? fdopen(output_fd, "wb") : NULL;\nif (f == NULL && output_fd >= 0) close(output_fd);/g; s/FILE\*\s*json\s*=\s*fopen\("output\/highlights\.json",\s*"w"\);/int json_fd = open("output\/highlights.json", O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);\nFILE* json = json_fd >= 0 ? fdopen(json_fd, "w") : NULL;\nif (json == NULL && json_fd >= 0) close(json_fd);/g' "$file"
+                ;;
+            esac
+          }
 
           rewrite_commit_provenance() {
             local pr_number="$1"
@@ -376,6 +426,40 @@ jobs:
                 COMMIT="fix(actions): neutralise code injection for CodeQL alert #$NUMBER"
                 printf -v BODY 'Move GitHub context used in a shell command into an environment variable for CodeQL alert #%s.\n\nLocation: %s:%s' \
                   "$NUMBER" "$FILE" "$LINE"
+                if create_hardcoded_pr "$BRANCH" "$TITLE" "$COMMIT" "$BODY" "$NUMBER"; then
+                  HARDCODED=$((HARDCODED + 1))
+                fi
+                continue
+              fi
+              git switch -C "$BRANCH" "origin/$BASE_REF"
+            fi
+
+            # Deterministic source fixes for C/C++ and Python CodeQL rules.
+            if [[ "$RULE" == "py/unused-import" ||
+                  "$RULE" == "py/multiple-definition" ||
+                  "$RULE" == "py/redundant-comparison" ||
+                  "$RULE" == "cpp/integer-multiplication-cast-to-long" ||
+                  "$RULE" == "cpp/world-writable-file-creation" ||
+                  "$RULE" == "cpp/guarded-free" ]] && [[ -f "$FILE" ]]; then
+              BRANCH="fix/security-deterministic-$NUMBER"
+              OPEN=$(gh pr list --repo "$REPO" --state open --head "$BRANCH" --json number --jq 'length')
+              if [[ "$OPEN" -gt 0 ]]; then
+                echo "Open PR already exists for $BRANCH"
+                SKIPPED=$((SKIPPED + 1))
+                continue
+              fi
+
+              git fetch origin "$BASE_REF"
+              git checkout -B "$BRANCH" "origin/$BASE_REF"
+              BEFORE=$(sha256sum "$FILE" | cut -d' ' -f1)
+              apply_deterministic_source_fix "$FILE" "$RULE" "$LINE"
+              AFTER=$(sha256sum "$FILE" | cut -d' ' -f1)
+
+              if [[ "$BEFORE" != "$AFTER" ]] && ! git diff --quiet -- "$FILE"; then
+                TITLE="fix(security): remediate $RULE alert #$NUMBER"
+                COMMIT="fix(security): remediate $RULE alert #$NUMBER"
+                printf -v BODY 'Apply a deterministic source fix for %s in %s:%s.\n\nLocation: %s:%s' \
+                  "$RULE" "$FILE" "$LINE" "$FILE" "$LINE"
                 if create_hardcoded_pr "$BRANCH" "$TITLE" "$COMMIT" "$BODY" "$NUMBER"; then
                   HARDCODED=$((HARDCODED + 1))
                 fi

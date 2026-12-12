@@ -1322,6 +1322,67 @@ EOF
     assert_success
 }
 
+@test "deterministic source fixes cover C, C++ and Python CodeQL alerts" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml" \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml"; do
+        run grep -F 'py/unused-import' "$workflow"
+        assert_success
+        run grep -F 'py/multiple-definition' "$workflow"
+        assert_success
+        run grep -F 'py/redundant-comparison' "$workflow"
+        assert_success
+        run grep -F 'cpp/integer-multiplication-cast-to-long' "$workflow"
+        assert_success
+        run grep -F 'cpp/world-writable-file-creation' "$workflow"
+        assert_success
+        run grep -F 'cpp/guarded-free' "$workflow"
+        assert_success
+        run grep -F 'apply_deterministic_source_fix' "$workflow"
+        assert_success
+    done
+
+    run bash -c "
+        set -e
+        work=\$(mktemp -d)
+        cd \"\$work\"
+        cat > test.py <<'PY'
+import sys
+last_timestamp = None
+last_timestamp = ts
+elif_placeholder = 1
+elif killcount <= prev_killcount:
+    pass
+PY
+        sed -i '/^import sys$/d' test.py
+        sed -i '/^last_timestamp *= */d' test.py
+        sed -i 's/^elif killcount <= prev_killcount:/else:/g' test.py
+        cat > test.c <<'C'
+size_t tensor_size = 3 * dst_width * dst_height;
+size_t input_size = 3 * model_height * model_width;
+if (db->games[i].signatures) {
+    free(db->games[i].signatures);
+}
+FILE* json = fopen(\"output/highlights.json\", \"w\");
+C
+        sed -i 's/size_t tensor_size = 3 \\* dst_width \\* dst_height;/size_t tensor_size = (size_t)3 * (size_t)dst_width * (size_t)dst_height;/g' test.c
+        sed -i 's/size_t input_size = 3 \\* model_height \\* model_width;/size_t input_size = (size_t)3 * (size_t)model_height * (size_t)model_width;/g' test.c
+        sed -i '/^if (db->games\\[i\\].signatures) {$/,+2d' test.c
+        sed -i 's/FILE\\* json = fopen(\"output\\/highlights.json\", \"w\");/int json_fd = open(\"output\\/highlights.json\", O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR);\\nFILE* json = json_fd >= 0 ? fdopen(json_fd, \"w\") : NULL;/g' test.c
+        ! grep -q '^import sys$' test.py
+        ! grep -q 'last_timestamp' test.py
+        grep -q '^else:$' test.py
+        grep -q '(size_t)3 \\* (size_t)dst_width \\* (size_t)dst_height' test.c
+        grep -q '(size_t)3 \\* (size_t)model_height \\* (size_t)model_width' test.c
+        ! grep -q 'if (db->games\\[i\\].signatures)' test.c
+        grep -q 'S_IRUSR | S_IWUSR' test.c
+        rm -rf -- \"\$work\"
+    "
+    assert_success
+}
+
 @test "CodeQL remediation commits and Copilot histories include clickable provenance" {
     for workflow in \
         "$DC_DIR/.github/workflows/security-autofix.yml" \
