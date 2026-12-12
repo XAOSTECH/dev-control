@@ -14,7 +14,12 @@ on:
         description: 'Maximum open alerts to process'
         required: false
         type: string
-        default: '25'
+        default: '30'
+      rule_threshold:
+        description: 'Group alerts by exact rule at or above this threshold'
+        required: false
+        type: string
+        default: '30'
       dry_run:
         description: 'Analyse and report without creating branches, PRs or Copilot tasks'
         required: false
@@ -58,8 +63,23 @@ jobs:
               .rule.id == "cpp/guarded-free"
             )]' > /tmp/security-work-alerts.json
           ALERT_COUNT=$(jq 'length' /tmp/security-work-alerts.json)
+          RULE_THRESHOLD="${{ github.event.inputs.rule_threshold || '30' }}"
+          MAX_ALERTS="${{ github.event.inputs.max_alerts || '30' }}"
+          if [[ ! "$RULE_THRESHOLD" =~ ^[0-9]+$ ]] || [[ "$RULE_THRESHOLD" -lt 1 ]]; then
+            echo "::error::rule_threshold must be a positive integer"
+            exit 1
+          fi
+          if [[ ! "$MAX_ALERTS" =~ ^[0-9]+$ ]] || [[ "$MAX_ALERTS" -lt 1 ]]; then
+            echo "::error::max_alerts must be a positive integer"
+            exit 1
+          fi
+          RULE_GROUP=""
+          if [[ "$ALERT_COUNT" -ge "$RULE_THRESHOLD" ]]; then
+            RULE_GROUP=$(jq -r 'group_by(.rule.id) | sort_by(. | length) | reverse | .[0][0].rule.id // ""' /tmp/security-work-alerts.json)
+          fi
+
           OPEN_BUNDLE_PRS=$(gh pr list --repo "${{ github.repository }}" --state open --limit 100 \
-            --json number,headRefName,title 2>/dev/null || echo '[]')
+            --json number,headRefName,title,body 2>/dev/null || echo '[]')
           OPEN_BUNDLE_PRS=$(jq 'if type=="array" then . elif type=="object" then [. ] else [] end' <<<"$OPEN_BUNDLE_PRS")
           OPEN_BUNDLE_PRS=$(jq '
             [.[] | select(
@@ -91,9 +111,27 @@ jobs:
             fi
           done < <(jq -r '.[] | [.number,.headRefName] | @tsv' <<<"$OPEN_BUNDLE_PRS")
 
-          if [[ "$ALERT_COUNT" -gt 0 && ("$OPEN_BUNDLE_COUNT" -eq 0 || "$STALE_BUNDLE_COUNT" -gt 0) ]]; then
+          UNHANDLED_ALERTS=false
+          if [[ "$ALERT_COUNT" -gt 0 && "$OPEN_BUNDLE_COUNT" -gt 0 && "$STALE_BUNDLE_COUNT" -eq 0 ]]; then
+            BUNDLE_BODY=$(jq -r '[.[] | select(
+              ((.headRefName // "") | startswith("fix/security-autofix-")) or
+              (.title == "fix(security): remediate open CodeQL alerts")
+            )][0].body // ""' <<<"$OPEN_BUNDLE_PRS")
+            while IFS= read -r alert_number; do
+              if ! grep -Eq "(#${alert_number}([^0-9]|$)|/${alert_number}([^0-9]|$))" <<<"$BUNDLE_BODY"; then
+                UNHANDLED_ALERTS=true
+                break
+              fi
+            done < <(jq -r '.[].number' /tmp/security-work-alerts.json)
+          fi
+
+          if [[ "$ALERT_COUNT" -gt 0 && ("$OPEN_BUNDLE_COUNT" -eq 0 || "$STALE_BUNDLE_COUNT" -gt 0 || "$UNHANDLED_ALERTS" == "true") ]]; then
             echo "should_run=true" >> "$GITHUB_OUTPUT"
             echo "Found $ALERT_COUNT relevant open CodeQL alert(s); stale_bundles=$STALE_BUNDLE_COUNT"
+            echo "rule_group=$RULE_GROUP" >> "$GITHUB_OUTPUT"
+            if [[ -n "$RULE_GROUP" ]]; then
+              echo "Grouping remediation by rule: $RULE_GROUP"
+            fi
           elif [[ "$ALERT_COUNT" -eq 0 && "$OPEN_BUNDLE_COUNT" -gt 0 ]]; then
             echo "should_run=true" >> "$GITHUB_OUTPUT"
             echo "No open alerts remain; reconcile $OPEN_BUNDLE_COUNT existing bundle PR(s)"
@@ -138,9 +176,10 @@ jobs:
         if: steps.work.outputs.should_run == 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          RULE_GROUP: ${{ steps.work.outputs.rule_group }}
         run: |
           set -euo pipefail
-          MAX_ALERTS="${{ github.event.inputs.max_alerts || '25' }}"
+          MAX_ALERTS="${{ github.event.inputs.max_alerts || '30' }}"
           if [[ ! "$MAX_ALERTS" =~ ^[0-9]+$ ]] || [[ "$MAX_ALERTS" -lt 1 ]]; then
             echo "::error::max_alerts must be a positive integer"
             exit 1
@@ -170,6 +209,12 @@ jobs:
               html_url: .html_url
             }]' > /tmp/all-alerts.json
 
+          if [[ -n "$RULE_GROUP" ]]; then
+            jq --arg rule "$RULE_GROUP" '[.[] | select(.rule==$rule)]' /tmp/all-alerts.json > /tmp/grouped-alerts.json
+            mv /tmp/grouped-alerts.json /tmp/all-alerts.json
+            echo "Processing rule family: $RULE_GROUP"
+          fi
+
           jq --argjson max "$MAX_ALERTS" '.[0:$max]' /tmp/all-alerts.json > /tmp/alerts.json
           COUNT=$(jq 'length' /tmp/alerts.json)
           echo "count=$COUNT" >> "$GITHUB_OUTPUT"
@@ -186,6 +231,7 @@ jobs:
           DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
           IDENTITY_OUTCOME: ${{ steps.identity.outputs.gpg-outcome }}
           WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RULE_GROUP: ${{ steps.work.outputs.rule_group }}
         run: |
           set -euo pipefail
 
@@ -229,6 +275,7 @@ jobs:
           BUNDLE_BRANCH="fix/security-autofix-$(date -u +%Y%m%d-%H%M%S)"
           BUNDLE_PR_NUMBER=""
           EXISTING_BUNDLE_PR=""
+          BUNDLE_BODY=""
 
           OPEN_BUNDLE_PRS=$(gh pr list --repo "$REPO" --state open --base "$BASE_REF" --limit 100 \
             --json number,title,headRefName,body 2>/dev/null || echo '[]')
@@ -239,6 +286,8 @@ jobs:
             BUNDLE_PR_NUMBER="$EXISTING_BUNDLE_PR"
             BUNDLE_BRANCH=$(jq -r --argjson number "$EXISTING_BUNDLE_PR" \
               '[.[] | select(.number==$number)][0].headRefName // ""' <<<"$OPEN_BUNDLE_PRS")
+            BUNDLE_BODY=$(jq -r --argjson number "$EXISTING_BUNDLE_PR" \
+              '[.[] | select(.number==$number)][0].body // ""' <<<"$OPEN_BUNDLE_PRS")
             PR_DETAILS=$(gh pr view "$EXISTING_BUNDLE_PR" --repo "$REPO" \
               --json mergeable,mergeStateStatus,headRefOid 2>/dev/null || echo '{}')
             MERGEABLE=$(jq -r '.mergeable // "UNKNOWN"' <<<"$PR_DETAILS")
@@ -265,7 +314,10 @@ jobs:
               echo "Open security bundle PR already exists: #$BUNDLE_PR_NUMBER ($BUNDLE_BRANCH)"
             fi
           fi
-          if [[ -z "$EXISTING_BUNDLE_PR" ]]; then
+          if [[ -n "$EXISTING_BUNDLE_PR" ]]; then
+            git fetch origin "$BUNDLE_BRANCH"
+            git switch -C "$BUNDLE_BRANCH" "origin/$BUNDLE_BRANCH"
+          else
             git fetch origin "$BASE_REF"
             git checkout -B "$BUNDLE_BRANCH" "origin/$BASE_REF"
             git push origin "$BUNDLE_BRANCH" --force-with-lease
@@ -415,12 +467,17 @@ jobs:
           while IFS= read -r alert_number; do
             NUMBER="$alert_number"
 
-            # Refetch each alert before processing it. Earlier hardcoded or
-            # Copilot commits can change the file, line or alert state.
             REFRESHED_ALERT=$(gh api "repos/$REPO/code-scanning/alerts/$NUMBER" 2>/tmp/alert-refresh-error || echo '{}')
             REFRESHED_STATE=$(jq -r '.state // "unknown"' <<<"$REFRESHED_ALERT")
             if [[ "$REFRESHED_STATE" != "open" ]]; then
               echo "Alert #$NUMBER is no longer open (state=$REFRESHED_STATE); skipping stale snapshot"
+              SKIPPED=$((SKIPPED + 1))
+              continue
+            fi
+
+            if [[ -n "$BUNDLE_BODY" ]] &&
+               grep -Eq "(#${NUMBER}([^0-9]|$)|/${NUMBER}([^0-9]|$))" <<<"$BUNDLE_BODY"; then
+              echo "Alert #$NUMBER is already covered by open bundle PR #$EXISTING_BUNDLE_PR"
               SKIPPED=$((SKIPPED + 1))
               continue
             fi
@@ -439,11 +496,6 @@ jobs:
 
             if [[ "$DRY_RUN" == "true" ]]; then
               echo "DRY RUN: alert #$NUMBER is not being modified"
-              SKIPPED=$((SKIPPED + 1))
-              continue
-            fi
-            if [[ -n "$EXISTING_BUNDLE_PR" ]]; then
-              echo "Alert #$NUMBER is already covered by open bundle PR #$EXISTING_BUNDLE_PR"
               SKIPPED=$((SKIPPED + 1))
               continue
             fi
@@ -527,7 +579,6 @@ jobs:
               fi
             fi
 
-            # Copilot Autofix REST for remaining CodeQL alerts.
             if [[ "$TOOL" == "CodeQL" ]]; then
               COPILOT_COMMIT_SUCCEEDED=false
               COPILOT_LAST_ERROR=""
@@ -546,6 +597,8 @@ jobs:
                   fi
                 fi
 
+                git fetch origin "$BUNDLE_BRANCH"
+                git switch -C "$BUNDLE_BRANCH" "origin/$BUNDLE_BRANCH"
                 CREATE_RESPONSE=""
                 if ! CREATE_RESPONSE=$(gh api --method POST "repos/$REPO/code-scanning/alerts/$NUMBER/autofix" 2>/tmp/autofix-create-error); then
                   COPILOT_LAST_ERROR=$(cat /tmp/autofix-create-error)
@@ -648,6 +701,7 @@ jobs:
           REPO: ${{ github.repository }}
           WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           IDENTITY_OUTCOME: ${{ steps.identity.outputs.gpg-outcome }}
+          RULE_GROUP: ${{ steps.work.outputs.rule_group }}
         run: |
           set -euo pipefail
           source /tmp/remediation-summary.env
@@ -676,6 +730,10 @@ jobs:
               echo "This pull request contains one atomic commit per fixed CodeQL alert."
               echo
               echo "### Fixed alerts"
+              if [[ -n "$RULE_GROUP" ]]; then
+                echo
+                echo "Rule family: \`$RULE_GROUP\`"
+              fi
               while IFS= read -r fixed_number; do
                 [[ -n "$fixed_number" ]] || continue
                 fixed_url="https://github.com/$REPO/security/code-scanning/$fixed_number"

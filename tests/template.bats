@@ -1555,6 +1555,18 @@ PY
         assert_success
         run grep -F 'security-remediation-${{ github.repository }}-${{ github.ref }}' "$workflow"
         assert_success
+        run grep -F 'rule_threshold' "$workflow"
+        assert_success
+        run grep -F 'RULE_GROUP' "$workflow"
+        assert_success
+        run grep -F 'group_by(.rule.id)' "$workflow"
+        assert_success
+        run grep -F 'UNHANDLED_ALERTS=false' "$workflow"
+        assert_success
+        run grep -F 'git switch -C "$BUNDLE_BRANCH" "origin/$BUNDLE_BRANCH"' "$workflow"
+        assert_success
+        run grep -F 'Rule family:' "$workflow"
+        assert_success
         run bash -c "set -e
             alerts='[{\"number\":27},{\"number\":26},{\"number\":25}]'
             handled=\$'27\n26\n25'
@@ -1592,6 +1604,24 @@ PY
         run grep -F "mergedFamily === 'security-deterministic'" "$workflow"
         assert_success
     done
+}
+
+@test "security rule-family grouping selects the largest exact rule at 30 alerts" {
+    run bash -c "
+        set -e
+        alerts='[
+          {\"number\":1,\"rule\":{\"id\":\"cs/catch-of-all-exceptions\"}},
+          {\"number\":2,\"rule\":{\"id\":\"cs/catch-of-all-exceptions\"}},
+          {\"number\":3,\"rule\":{\"id\":\"cs/catch-of-all-exceptions\"}},
+          {\"number\":4,\"rule\":{\"id\":\"cs/linq/missed-where\"}},
+          {\"number\":5,\"rule\":{\"id\":\"cs/linq/missed-where\"}}
+        ]'
+        rule=\$(jq -r 'group_by(.rule.id) | sort_by(. | length) | reverse | .[0][0].rule.id // \"\"' <<<\"\$alerts\")
+        [[ \$rule == 'cs/catch-of-all-exceptions' ]]
+        count=\$(jq --arg rule \"\$rule\" '[.[] | select(.rule.id==\$rule)] | length' <<<\"\$alerts\")
+        [[ \$count -eq 3 ]]
+    "
+    assert_success
 }
 
 @test "CodeQL propagation skips inactive remediation and mutation fan-out" {
