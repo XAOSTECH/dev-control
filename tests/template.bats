@@ -962,8 +962,10 @@ PY
         assert_success
         run grep -F 'printf -v REPLACEMENT_BODY' "$workflow"
         assert_success
-        run grep -F 'fix/copilot-autofix-$NUMBER' "$workflow"
+        run grep -F 'fix/security-autofix-' "$workflow"
         assert_success
+        run grep -F 'fix/copilot-autofix-$NUMBER' "$workflow"
+        assert_failure 1
         run grep -F 'COPILOT_AGENT_TOKEN' "$workflow"
         assert_failure 1
         run grep -F 'copilot-swe-agent[bot]' "$workflow"
@@ -1470,6 +1472,69 @@ PY
         run bash -c "set -e
             canonical=\$(printf '%s' '[{\"number\":10,\"state\":\"CLOSED\"},{\"number\":9,\"state\":\"CLOSED\"},{\"number\":8,\"state\":\"CLOSED\"}]' | jq -r 'if type==\"array\" then ([.[] | select(.state==\"OPEN\" and (.number|type==\"number\"))][0].number // (sort_by(.number) | .[0].number // empty)) else \"\" end')
             [[ \$canonical == \"8\" ]]"
+        assert_success
+    done
+}
+
+@test "security fixes use a bundled PR with atomic commits and an automerge wait" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml"; do
+        run grep -F 'fix/security-autofix-' "$workflow"
+        assert_success
+        run grep -F 'create_hardcoded_commit()' "$workflow"
+        assert_success
+        run grep -F 'one atomic commit per fixed CodeQL alert' "$workflow"
+        assert_success
+        run grep -F 'gh workflow run automerge.yml' "$workflow"
+        assert_success
+        run grep -F 'for _ in $(seq 1 30)' "$workflow"
+        assert_success
+        run grep -F 'HANDLED_ALERT_NUMBERS="/tmp/security-handled-alert-numbers.txt"' "$workflow"
+        assert_success
+        run grep -F 'MANUAL_COUNT=$(jq' "$workflow"
+        assert_success
+        run grep -F 'CLOSED_BUNDLE_PRS=$(jq' "$workflow"
+        assert_success
+        run grep -F 'branches: [main, master]' "$workflow"
+        assert_success
+        run grep -F 'security-remediation-${{ github.repository }}-${{ github.ref }}' "$workflow"
+        assert_success
+        run bash -c "set -e
+            alerts='[{\"number\":27},{\"number\":26},{\"number\":25}]'
+            handled=\$'27\n26\n25'
+            manual=''
+            while IFS= read -r number; do
+                if ! grep -Fxq \"\$number\" <<<\"\$handled\"; then
+                    manual=\"\$manual\$number\n\"
+                fi
+            done < <(printf '%s' \"\$alerts\" | jq -r '.[].number')
+            [[ -z \"\$manual\" ]]
+        "
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml"; do
+        run grep -F 'A security bundle PR is already open – skipping duplicate remediation' "$workflow"
+        assert_success
+        run grep -F 'fix(lint): apply ShellCheck and shfmt remediation' "$workflow"
+        assert_success
+        run grep -F 'if: false' "$workflow"
+        assert_success
+        run grep -F 'security-remediation-${{ github.repository }}-${{ github.ref }}' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -F 'security-autofix-' "$workflow"
+        assert_success
+        run grep -F 'security-deterministic-' "$workflow"
+        assert_success
+        run grep -F "mergedFamily === 'security-deterministic'" "$workflow"
         assert_success
     done
 }

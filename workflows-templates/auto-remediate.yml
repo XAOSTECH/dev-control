@@ -9,8 +9,8 @@ name: Auto-Remediate
 # 2. 90s sleep: CodeQL results take ~90s to reach the alerts API after the
 #    workflow marks complete; without this delay, 0 alerts are returned.
 # 3. shfmt + ShellCheck diff-patches: deterministic safe fixes.
-# 4. CodeQL alert data is summarised deterministically; no model is used
-#    to generate or apply ShellCheck patches.
+# 4. CodeQL fixes are owned by the security bundle workflow; this workflow
+#    does not create competing CodeQL remediation PRs.
 
 on:
   workflow_run:
@@ -36,7 +36,7 @@ permissions:
   security-events: read
 
 concurrency:
-  group: auto-remediate-${{ github.ref }}
+  group: security-remediation-${{ github.repository }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -51,6 +51,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          OPEN_SECURITY_PRS=$(gh pr list --repo "${{ github.repository }}" --state open --limit 100 \
+            --json number,title,headRefName 2>/dev/null || echo '[]')
+          if jq -e '
+            [.[]? | select(
+              ((.headRefName // "") | startswith("fix/security-autofix-")) or
+              (.title == "fix(security): remediate open CodeQL alerts")
+            )] | length > 0
+          ' <<<"$OPEN_SECURITY_PRS" >/dev/null; then
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            echo "A security bundle PR is already open – skipping duplicate remediation"
+            exit 0
+          fi
+
           if [[ "${{ github.event_name }}" != "workflow_run" ]]; then
             echo "proceed=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -221,6 +234,7 @@ jobs:
 
       - name: Apply pattern-based CodeQL fixes
         id: codeql_fixes
+        if: false
         run: |
           FIXED=0
           apply_deterministic_source_fix() {
@@ -334,23 +348,6 @@ jobs:
             TRACKING_ISSUE_NUMBER=$(jq -r --arg title "Security Alerts Require Manual Review" \
               '[.[] | select(.title==$title)][0].number // empty' <<<"$AGGREGATE_ISSUES")
           fi
-          if [[ $(jq 'length' /tmp/alerts.json 2>/dev/null || echo 0) -gt 0 ]] \
-            && ! jq -e --arg title "Security Alerts Require Manual Review – Remaining Open Alerts" \
-              '.[]? | select(.title==$title)' <<<"$TRACKING_ISSUES" >/dev/null 2>&1; then
-            PREFLIGHT_BODY=$(jq -r '
-              "## Security alerts require manual review\n\n" +
-              "<!-- dev-control:security-tracking type=\"replacement\" -->\n\n" +
-              ([.[] | "- [\(.severity | ascii_upcase)] [\(.rule)](\(.html_url)) – \(.file):\(.line)"] | join("\n"))
-            ' /tmp/alerts.json)
-            if ISSUE_URL=$(gh issue create \
-              --repo "$REPO" \
-              --title "Security Alerts Require Manual Review – Remaining Open Alerts" \
-              --label "security-review,help-wanted,automerge" \
-              --body "$PREFLIGHT_BODY"); then
-              TRACKING_ISSUE_NUMBER="${ISSUE_URL##*/}"
-              echo "Created tracking issue #$TRACKING_ISSUE_NUMBER before remediation"
-            fi
-          fi
           if [[ -n "$TRACKING_ISSUE_NUMBER" ]]; then
             TRACKING_ISSUE_URL="https://github.com/$REPO/issues/$TRACKING_ISSUE_NUMBER"
           fi
@@ -387,7 +384,7 @@ jobs:
           git checkout -b "$BRANCH"
           git add -A
           git commit -S \
-            -m "fix(security): apply ShellCheck, shfmt and CodeQL remediation"
+            -m "fix(lint): apply ShellCheck and shfmt remediation"
           git push origin "$BRANCH"
           # Prune stale fix/auto-remediate-* remote branches; keep the 5 most recent.
           gh api "repos/${{ github.repository }}/branches" --paginate --jq '.[].name' \
@@ -404,11 +401,10 @@ jobs:
             git push origin --delete "$BRANCH" 2>/dev/null || true
             exit 0
           fi
-          printf 'Automated fixes applied\n\nShellCheck patches: %s file(s) (%s issues)\nshfmt style: %s file(s)\nCodeQL patterns: %s\nOpen alerts: %s\n\nTracking issue: %s\n\n%s\n' \
+          printf 'Automated fixes applied\n\nShellCheck patches: %s file(s) (%s issues)\nshfmt style: %s file(s)\nCodeQL patterns: 0\nOpen alerts: %s\n\nTracking issue: %s\n\n%s\n' \
             "${{ steps.shellcheck.outputs.patched }}" \
             "${{ steps.shellcheck.outputs.total }}" \
             "${{ steps.shfmt.outputs.formatted }}" \
-            "${{ steps.codeql_fixes.outputs.fixed }}" \
             "${{ steps.alerts.outputs.count }}" \
             "${TRACKING_ISSUE_URL:-none}" \
             "$ALERT_LIST" > /tmp/pr_body.md
@@ -437,25 +433,9 @@ jobs:
             gh pr close "$duplicate_pr" --repo "$REPO" --comment "Closed as duplicate of PR #$PR_NUMBER. Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" 2>/dev/null || true
           done < <(jq -r '.[].number' <<<"$DUPLICATE_PRS")
 
-          REPLACEMENT_TITLE="Security Alerts Require Manual Review – Remaining Open Alerts"
-          REPLACEMENTS=$(gh issue list --repo "$REPO" --state all --limit 100 \
-            --search "\"$REPLACEMENT_TITLE\" in:title" \
-            --json number,title,state)
-          REPLACEMENT=$(jq -r --arg title "$REPLACEMENT_TITLE" '[.[] | select(.title==$title)][0].number // empty' <<<"$REPLACEMENTS")
-          if [[ -n "$REPLACEMENT" ]]; then
-            REPLACEMENT_STATE=$(jq -r --arg title "$REPLACEMENT_TITLE" '[.[] | select(.title==$title)][0].state // "OPEN"' <<<"$REPLACEMENTS")
-            if [[ "$REPLACEMENT_STATE" == "CLOSED" ]]; then
-              gh issue reopen "$REPLACEMENT" --repo "$REPO" 2>/dev/null || true
-            fi
-            gh issue edit "$REPLACEMENT" --repo "$REPO" \
-              --remove-label "stale" \
-              --add-label "security-review,help-wanted,automerge" 2>/dev/null || true
-            gh issue comment "$REPLACEMENT" --repo "$REPO" \
-              --body "Auto-remediation PR #$PR_NUMBER is handling the remaining alert set. Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" 2>/dev/null || true
-          fi
 
       - name: Open tracking issue when nothing could be patched
-        if: steps.changes.outputs.has_changes == 'false' && steps.alerts.outputs.count > 0
+        if: false
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           ALERT_LIST: ${{ steps.ai_hints.outputs.alert_list }}

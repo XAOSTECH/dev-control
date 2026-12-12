@@ -1037,6 +1037,8 @@ jobs:
               if (/^fix\/auto-remediate-/i.test(ref || '')) return 'auto-remediate';
               if (/^copilot\//i.test(ref || '')) return 'copilot-autofix';
               if (/^fix\/copilot-autofix-/i.test(ref || '')) return 'copilot-autofix';
+              if (/^fix\/security-autofix-/i.test(ref || '')) return 'security-autofix';
+              if (/^fix\/security-deterministic-/i.test(ref || '')) return 'security-deterministic';
               if (/^fix\/security-unpinned-/i.test(ref || '')) return 'security-unpinned';
               if (/^fix\/security-unquoted-/i.test(ref || '')) return 'security-unquoted';
               if (/^fix\/security-code-injection-/i.test(ref || '')) return 'security-code-injection';
@@ -1160,6 +1162,7 @@ jobs:
                 mergedFamily === 'security-unquoted' ||
                 mergedFamily === 'security-code-injection' ||
                 mergedFamily === 'security-autofix' ||
+                mergedFamily === 'security-deterministic' ||
                 [...mergedIdentity].some(identity =>
                   identity.startsWith('codeql-alert-') || identity.startsWith('issue-'));
 
