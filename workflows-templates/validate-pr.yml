@@ -153,8 +153,14 @@ jobs:
                 break;
               }
 
+              const isCheckFinished = (run) =>
+                run.status === 'completed' ||
+                !!run.conclusion ||
+                !!run.completed_at;
+
               const failed = relevant.filter(r =>
-                r.status === 'completed' &&
+                isCheckFinished(r) &&
+                r.conclusion != null &&
                 !['success', 'neutral', 'skipped'].includes(r.conclusion)
               );
               if (failed.length > 0) {
@@ -162,7 +168,7 @@ jobs:
                 throw new Error(`Required checks did not pass: ${names}`);
               }
 
-              const pending = relevant.filter(r => r.status !== 'completed');
+              const pending = relevant.filter(r => !isCheckFinished(r));
               if (pending.length === 0) {
                 core.info(`All ${relevant.length} required check(s) passed ✓`);
                 break;

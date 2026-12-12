@@ -835,6 +835,41 @@ EOF
     assert_success
 }
 
+@test "validate-pr treats inconsistent successful check status as finished" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/validate-pr.yml" \
+        "$DC_DIR/workflows-templates/validate-pr.yml"; do
+        run grep -F 'run.status === '"'"'completed'"'"' ||' "$workflow"
+        assert_success
+        run grep -F 'r.conclusion != null' "$workflow"
+        assert_success
+        run grep -F 'const pending = relevant.filter(r => !isCheckFinished(r));' "$workflow"
+        assert_success
+    done
+
+    run node <<'NODE'
+const isCheckFinished = (run) =>
+  run.status === 'completed' ||
+  !!run.conclusion ||
+  !!run.completed_at;
+
+const preflight = {
+  name: 'Preflight workflow mutations',
+  status: 'in_progress',
+  conclusion: 'success',
+  completed_at: '2026-12-12T18:22:57Z',
+};
+if (!isCheckFinished(preflight)) throw new Error('successful Preflight was treated as pending');
+
+const pending = { name: 'Tests', status: 'in_progress', conclusion: null, completed_at: null };
+if (isCheckFinished(pending)) throw new Error('unfinished check was treated as completed');
+
+const failed = { name: 'CodeQL', status: 'in_progress', conclusion: 'failure', completed_at: null };
+if (!isCheckFinished(failed)) throw new Error('failed check was not terminal');
+NODE
+    assert_success
+}
+
 @test "Bash lint workflows keep findings advisory" {
     run grep -nE 'Fail if there are errors|please fix|failed linting|Errors found - please fix' \
         "$DC_DIR/.github/workflows/bash-lint.yml" \
