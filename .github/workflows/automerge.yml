@@ -144,7 +144,7 @@ jobs:
               prNumbers = [context.payload.pull_request.number];
             }
             
-            const isTrustedBotAuthor = (login) => /^(?:xaostech\[bot\]|xaos-tech|copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\]|github-actions\[bot\]|github-pages\[bot\]|github-pages-deploy-action\[bot\]|cloudflare-workers-and-pages\[bot\])$/i.test(login || '');
+            const isTrustedBotAuthor = (login) => /^(?:xaostech\[bot\]|xaostech-security\[bot\]|xaos-tech|copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\]|github-actions\[bot\]|github-pages\[bot\]|github-pages-deploy-action\[bot\]|cloudflare-workers-and-pages\[bot\])$/i.test(login || '');
             const isCopilotAutofixPR = (pr) => {
               const headRef = pr.head && pr.head.ref;
               const association = pr.author_association || '';
@@ -779,6 +779,7 @@ jobs:
               isCopilot ||
               author === 'dependabot[bot]' ||
               author === 'xaostech[bot]' ||
+              author === 'xaostech-security[bot]' ||
               author === 'xaos-tech' ||
               author === 'copilot-swe-agent[bot]' ||
               author === 'github-agentic-autofix[bot]' ||
@@ -962,6 +963,7 @@ jobs:
                 isCopilot ||
                 author === 'dependabot[bot]' ||
                 author === 'xaostech[bot]' ||
+                author === 'xaostech-security[bot]' ||
                 author === 'xaos-tech' ||
                 author === 'copilot-swe-agent[bot]' ||
                 author === 'github-agentic-autofix[bot]' ||
@@ -1017,6 +1019,7 @@ jobs:
             const automatedAuthors = new Set([
               'dependabot[bot]',
               'xaostech[bot]',
+              'xaostech-security[bot]',
               'xaos-tech',
               'copilot-swe-agent[bot]',
               'github-agentic-autofix[bot]',

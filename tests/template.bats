@@ -1028,6 +1028,10 @@ PY
         assert_success
         run grep -F 'github-agentic-autofix' "$workflow"
         assert_success
+        run grep -F 'github-actions' "$workflow"
+        assert_success
+        run grep -F 'xaostech-security' "$workflow"
+        assert_success
     done
 }
 
