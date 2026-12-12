@@ -53,18 +53,48 @@ jobs:
               .rule.id == "cpp/guarded-free"
             )]' > /tmp/security-work-alerts.json
           ALERT_COUNT=$(jq 'length' /tmp/security-work-alerts.json)
-          OPEN_BUNDLE_COUNT=$(gh pr list --repo "${{ github.repository }}" --state open --limit 100 \
-            --json number,headRefName,title \
-            --jq '[.[] | select(
+          OPEN_BUNDLE_PRS=$(gh pr list --repo "${{ github.repository }}" --state open --limit 100 \
+            --json number,headRefName,title 2>/dev/null || echo '[]')
+          OPEN_BUNDLE_PRS=$(jq 'if type=="array" then . elif type=="object" then [. ] else [] end' <<<"$OPEN_BUNDLE_PRS")
+          OPEN_BUNDLE_PRS=$(jq '
+            [.[] | select(
               ((.headRefName // "") | startswith("fix/security-autofix-")) or
               (.title == "fix(security): remediate open CodeQL alerts")
-            )] | length' 2>/dev/null || echo 0)
-          if [[ "$ALERT_COUNT" -gt 0 && "$OPEN_BUNDLE_COUNT" -eq 0 ]]; then
+            )]' <<<"$OPEN_BUNDLE_PRS")
+          OPEN_BUNDLE_COUNT=$(jq 'length' <<<"$OPEN_BUNDLE_PRS")
+          STALE_BUNDLE_COUNT=0
+          BASE_REF=$(gh api "repos/${{ github.repository }}" --jq '.default_branch')
+          BASE_HEAD=$(gh api "repos/${{ github.repository }}/git/ref/heads/$BASE_REF" --jq '.object.sha')
+          while IFS=$'\t' read -r bundle_number bundle_branch; do
+            [[ -n "$bundle_number" && -n "$bundle_branch" ]] || continue
+            PR_DETAILS=$(gh pr view "$bundle_number" --repo "${{ github.repository }}" \
+              --json mergeable,mergeStateStatus,headRefOid 2>/dev/null || echo '{}')
+            MERGEABLE=$(jq -r '.mergeable // "UNKNOWN"' <<<"$PR_DETAILS")
+            MERGE_STATE=$(jq -r '.mergeStateStatus // "UNKNOWN"' <<<"$PR_DETAILS")
+            HEAD_SHA=$(jq -r '.headRefOid // ""' <<<"$PR_DETAILS")
+            BEHIND_BY=0
+            if [[ -n "$HEAD_SHA" ]]; then
+              COMPARE=$(gh api "repos/${{ github.repository }}/compare/$BASE_HEAD...$HEAD_SHA" 2>/dev/null || echo '{}')
+              BEHIND_BY=$(jq -r '.behind_by // 0' <<<"$COMPARE")
+            fi
+            if [[ "$MERGEABLE" == "CONFLICTING" ||
+                  "$MERGE_STATE" == "DIRTY" ||
+                  "$MERGE_STATE" == "BEHIND" ||
+                  "$BEHIND_BY" =~ ^[0-9]+$ && "$BEHIND_BY" -gt 0 ]]; then
+              STALE_BUNDLE_COUNT=$((STALE_BUNDLE_COUNT + 1))
+              echo "Stale security bundle PR #$bundle_number: mergeable=$MERGEABLE state=$MERGE_STATE behind=$BEHIND_BY"
+            fi
+          done < <(jq -r '.[] | [.number,.headRefName] | @tsv' <<<"$OPEN_BUNDLE_PRS")
+
+          if [[ "$ALERT_COUNT" -gt 0 && ("$OPEN_BUNDLE_COUNT" -eq 0 || "$STALE_BUNDLE_COUNT" -gt 0) ]]; then
             echo "should_run=true" >> "$GITHUB_OUTPUT"
-            echo "Found $ALERT_COUNT relevant open CodeQL alert(s)"
+            echo "Found $ALERT_COUNT relevant open CodeQL alert(s); stale_bundles=$STALE_BUNDLE_COUNT"
+          elif [[ "$ALERT_COUNT" -eq 0 && "$OPEN_BUNDLE_COUNT" -gt 0 ]]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "No open alerts remain; reconcile $OPEN_BUNDLE_COUNT existing bundle PR(s)"
           else
             echo "should_run=false" >> "$GITHUB_OUTPUT"
-            echo "No new security bundle work: alerts=$ALERT_COUNT open_bundles=$OPEN_BUNDLE_COUNT"
+            echo "No new security bundle work: alerts=$ALERT_COUNT open_bundles=$OPEN_BUNDLE_COUNT stale_bundles=$STALE_BUNDLE_COUNT"
           fi
 
       - name: Checkout code
@@ -202,8 +232,33 @@ jobs:
             BUNDLE_PR_NUMBER="$EXISTING_BUNDLE_PR"
             BUNDLE_BRANCH=$(jq -r --argjson number "$EXISTING_BUNDLE_PR" \
               '[.[] | select(.number==$number)][0].headRefName // ""' <<<"$OPEN_BUNDLE_PRS")
-            echo "Open security bundle PR already exists: #$BUNDLE_PR_NUMBER ($BUNDLE_BRANCH)"
-          else
+            PR_DETAILS=$(gh pr view "$EXISTING_BUNDLE_PR" --repo "$REPO" \
+              --json mergeable,mergeStateStatus,headRefOid 2>/dev/null || echo '{}')
+            MERGEABLE=$(jq -r '.mergeable // "UNKNOWN"' <<<"$PR_DETAILS")
+            MERGE_STATE=$(jq -r '.mergeStateStatus // "UNKNOWN"' <<<"$PR_DETAILS")
+            HEAD_SHA=$(jq -r '.headRefOid // ""' <<<"$PR_DETAILS")
+            BEHIND_BY=0
+            if [[ -n "$HEAD_SHA" ]]; then
+              BASE_HEAD=$(gh api "repos/$REPO/git/ref/heads/$BASE_REF" --jq '.object.sha')
+              COMPARE=$(gh api "repos/$REPO/compare/$BASE_HEAD...$HEAD_SHA" 2>/dev/null || echo '{}')
+              BEHIND_BY=$(jq -r '.behind_by // 0' <<<"$COMPARE")
+            fi
+            if [[ "$MERGEABLE" == "CONFLICTING" ||
+                  "$MERGE_STATE" == "DIRTY" ||
+                  "$MERGE_STATE" == "BEHIND" ||
+                  "$BEHIND_BY" =~ ^[0-9]+$ && "$BEHIND_BY" -gt 0 ]]; then
+              gh pr close "$EXISTING_BUNDLE_PR" --repo "$REPO" \
+                --comment "Closed stale or conflicting bundle; rebuilding it from the latest $BASE_REF. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+              git push origin --delete "$BUNDLE_BRANCH" 2>/dev/null || true
+              echo "Closed stale/conflicting security bundle PR #$EXISTING_BUNDLE_PR ($MERGEABLE/$MERGE_STATE/behind=$BEHIND_BY)"
+              EXISTING_BUNDLE_PR=""
+              BUNDLE_PR_NUMBER=""
+              BUNDLE_BRANCH="fix/security-autofix-$(date -u +%Y%m%d-%H%M%S)"
+            else
+              echo "Open security bundle PR already exists: #$BUNDLE_PR_NUMBER ($BUNDLE_BRANCH)"
+            fi
+          fi
+          if [[ -z "$EXISTING_BUNDLE_PR" ]]; then
             git fetch origin "$BASE_REF"
             git checkout -B "$BUNDLE_BRANCH" "origin/$BASE_REF"
             git push origin "$BUNDLE_BRANCH" --force-with-lease
@@ -618,7 +673,10 @@ jobs:
             done < <(jq -r '.[] | [.number,.headRefName] | @tsv' <<<"$LEGACY_PRS")
 
           elif [[ -n "$EXISTING_BUNDLE_PR" ]]; then
-            echo "Existing bundle PR #$EXISTING_BUNDLE_PR remains under normal PR validation"
+            gh pr close "$EXISTING_BUNDLE_PR" --repo "$REPO" \
+              --comment "Closed because no open CodeQL alerts remain. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+            git push origin --delete "$BUNDLE_BRANCH" 2>/dev/null || true
+            echo "Closed resolved security bundle PR #$EXISTING_BUNDLE_PR"
           elif [[ -n "$BUNDLE_PR_NUMBER" ]]; then
             gh pr close "$BUNDLE_PR_NUMBER" --repo "$REPO" \
               --comment "Closed because this run found no new fix commits. Workflow run: $WORKFLOW_URL" 2>/dev/null || true

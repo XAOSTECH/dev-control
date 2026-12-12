@@ -655,9 +655,8 @@ jobs:
               core.setOutput('merged_pr_numbers', '[]');
               return;
             }
-            if (pr.data.mergeable === false ||
-                ['DIRTY', 'DRAFT', 'BEHIND', 'BLOCKED', 'UNKNOWN'].includes(pr.data.merge_state_status)) {
-              core.warning(`Skipping PR #${prNumber}: merge state ${pr.data.merge_state_status || 'unknown'}`);
+            if (['DIRTY', 'DRAFT'].includes(pr.data.merge_state_status)) {
+              core.warning(`Skipping PR #${prNumber}: merge state ${pr.data.merge_state_status}`);
               core.setOutput('merged_pr_numbers', '[]');
               return;
             }
@@ -719,11 +718,12 @@ jobs:
               while (true) {
                 const fresh = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
                 if (fresh.data.state !== 'open' || fresh.data.draft) return false;
-                if (fresh.data.mergeable === false) {
-                  core.warning(`PR #${prNumber} is not mergeable (${fresh.data.merge_state_status || 'unknown'})`);
+                if (['DIRTY', 'DRAFT'].includes(fresh.data.merge_state_status) ||
+                    (fresh.data.mergeable === false && fresh.data.merge_state_status === 'DIRTY')) {
+                  core.warning(`PR #${prNumber} is not mergeable (${fresh.data.merge_state_status})`);
                   return false;
                 }
-                const blockedStates = new Set(['DIRTY', 'DRAFT', 'BEHIND', 'BLOCKED', 'UNKNOWN']);
+                const blockedStates = new Set(['BEHIND', 'BLOCKED', 'UNKNOWN']);
                 if (blockedStates.has(fresh.data.merge_state_status)) {
                   core.info(`PR #${prNumber} merge state: ${fresh.data.merge_state_status}; waiting before merge`);
                 }
@@ -865,9 +865,8 @@ jobs:
                 core.info(`Skipping PR #${prNumber}: draft or not open`);
                 continue;
               }
-              if (pr.data.mergeable === false ||
-                  ['DIRTY', 'DRAFT', 'BEHIND', 'BLOCKED', 'UNKNOWN'].includes(pr.data.merge_state_status)) {
-                core.warning(`Skipping PR #${prNumber}: merge state ${pr.data.merge_state_status || 'unknown'}`);
+              if (['DIRTY', 'DRAFT'].includes(pr.data.merge_state_status)) {
+                core.warning(`Skipping PR #${prNumber}: merge state ${pr.data.merge_state_status}`);
                 continue;
               }
               const rewriteEntry = rewriteMap.find(entry => entry.number === prNumber);
@@ -921,9 +920,12 @@ jobs:
                 while (true) {
                   const fresh = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
                   if (fresh.data.state !== 'open' || fresh.data.draft) return false;
-                  if (fresh.data.mergeable === false) return false;
-                  const blockedStates = new Set(['DIRTY', 'DRAFT', 'BEHIND', 'BLOCKED', 'UNKNOWN']);
-                  if (blockedStates.has(fresh.data.merge_state_status)) return false;
+                  if (['DIRTY', 'DRAFT'].includes(fresh.data.merge_state_status) ||
+                      (fresh.data.mergeable === false && fresh.data.merge_state_status === 'DIRTY')) return false;
+                  const blockedStates = new Set(['BEHIND', 'BLOCKED', 'UNKNOWN']);
+                  if (blockedStates.has(fresh.data.merge_state_status)) {
+                    core.info(`PR #${prNumber} merge state: ${fresh.data.merge_state_status}; waiting before merge`);
+                  }
                   const { data: checkData } = await github.rest.checks.listForRef({
                     owner,
                     repo,
@@ -940,7 +942,9 @@ jobs:
                   );
                   if (failed.length > 0) return false;
                   const pending = relevant.filter(run => run.status !== 'completed');
-                  if (pending.length === 0) return fresh.data.mergeable === true;
+                  if (pending.length === 0 &&
+                      !blockedStates.has(fresh.data.merge_state_status) &&
+                      fresh.data.mergeable === true) return true;
                   if (Date.now() + pollMs > deadline) {
                     core.warning(`Timed out waiting for PR #${prNumber} merge gate`);
                     return false;

@@ -1496,7 +1496,7 @@ PY
         assert_success
         run grep -F 'gh workflow run automerge.yml' "$workflow"
         assert_failure
-        run grep -F 'remains under normal PR validation' "$workflow"
+        run grep -F 'Closed resolved security bundle PR #' "$workflow"
         assert_success
         run grep -F 'HANDLED_ALERT_NUMBERS="/tmp/security-handled-alert-numbers.txt"' "$workflow"
         assert_success
@@ -1609,6 +1609,34 @@ PY
         assert_success
         run grep -F 'C|C++) [[ "$has_c_cpp_sources" == true ]] && add_lang c-cpp' "$workflow"
         assert_success
+    done
+}
+
+@test "stale security bundles are replaced and unknown merge states are polled" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml"; do
+        run grep -F 'STALE_BUNDLE_COUNT=0' "$workflow"
+        assert_success
+        run grep -F 'mergeStateStatus' "$workflow"
+        assert_success
+        run grep -F 'behind_by' "$workflow"
+        assert_success
+        run grep -F 'Closed stale/conflicting security bundle PR #' "$workflow"
+        assert_success
+        run grep -F 'BUNDLE_BRANCH="fix/security-autofix-$(date -u +%Y%m%d-%H%M%S)"' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -F "const blockedStates = new Set(['BEHIND', 'BLOCKED', 'UNKNOWN']);" "$workflow"
+        assert_success
+        run grep -F "['DIRTY', 'DRAFT'].includes" "$workflow"
+        assert_success
+        run grep -F "['DIRTY', 'DRAFT', 'BEHIND', 'BLOCKED', 'UNKNOWN'].includes" "$workflow"
+        assert_failure
     done
 }
 
