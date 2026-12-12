@@ -412,16 +412,27 @@ jobs:
             MANUAL=$((MANUAL + 1))
           }
 
-          while IFS= read -r alert; do
-            NUMBER=$(jq -r '.number' <<<"$alert")
-            TOOL=$(jq -r '.tool // "unknown"' <<<"$alert")
-            RULE=$(jq -r '.rule // "unknown"' <<<"$alert")
-            NAME=$(jq -r '.name // ""' <<<"$alert")
-            SEVERITY=$(jq -r '.severity // "warning"' <<<"$alert")
-            FILE=$(jq -r '.file // ""' <<<"$alert")
-            LINE=$(jq -r '.line // 1' <<<"$alert")
-            MESSAGE=$(jq -r '.message // ""' <<<"$alert")
-            HTML_URL=$(jq -r '.html_url // ""' <<<"$alert")
+          while IFS= read -r alert_number; do
+            NUMBER="$alert_number"
+
+            # Refetch each alert before processing it. Earlier hardcoded or
+            # Copilot commits can change the file, line or alert state.
+            REFRESHED_ALERT=$(gh api "repos/$REPO/code-scanning/alerts/$NUMBER" 2>/tmp/alert-refresh-error || echo '{}')
+            REFRESHED_STATE=$(jq -r '.state // "unknown"' <<<"$REFRESHED_ALERT")
+            if [[ "$REFRESHED_STATE" != "open" ]]; then
+              echo "Alert #$NUMBER is no longer open (state=$REFRESHED_STATE); skipping stale snapshot"
+              SKIPPED=$((SKIPPED + 1))
+              continue
+            fi
+
+            TOOL=$(jq -r '.tool.name // "unknown"' <<<"$REFRESHED_ALERT")
+            RULE=$(jq -r '.rule.id // "unknown"' <<<"$REFRESHED_ALERT")
+            NAME=$(jq -r '.rule.name // ""' <<<"$REFRESHED_ALERT")
+            SEVERITY=$(jq -r '.rule.severity // "warning"' <<<"$REFRESHED_ALERT")
+            FILE=$(jq -r '.most_recent_instance.location.path // ""' <<<"$REFRESHED_ALERT")
+            LINE=$(jq -r '.most_recent_instance.location.start_line // 1' <<<"$REFRESHED_ALERT")
+            MESSAGE=$(jq -r '.most_recent_instance.message.text // ""' <<<"$REFRESHED_ALERT")
+            HTML_URL=$(jq -r '.html_url // ""' <<<"$REFRESHED_ALERT")
 
             echo ""
             echo "Processing alert #$NUMBER: $RULE at $FILE:$LINE"
@@ -518,53 +529,85 @@ jobs:
 
             # Copilot Autofix REST for remaining CodeQL alerts.
             if [[ "$TOOL" == "CodeQL" ]]; then
-              CREATE_RESPONSE=""
-              if ! CREATE_RESPONSE=$(gh api --method POST "repos/$REPO/code-scanning/alerts/$NUMBER/autofix" 2>/tmp/autofix-create-error); then
-                echo "::warning::Copilot Autofix create failed for alert #$NUMBER: $(cat /tmp/autofix-create-error)"
-                record_manual_alert "$NUMBER" "$RULE" "$FILE" "$LINE" "$HTML_URL" "$TOOL"
-                continue
-              fi
+              COPILOT_COMMIT_SUCCEEDED=false
+              COPILOT_LAST_ERROR=""
 
-              STATUS=$(jq -r '.status // "error"' <<<"$CREATE_RESPONSE")
-              for _ in $(seq 1 24); do
-                if [[ "$STATUS" == "success" || "$STATUS" == "error" || "$STATUS" == "outdated" ]]; then
-                  break
+              for copilot_attempt in $(seq 1 3); do
+                if [[ "$copilot_attempt" -gt 1 ]]; then
+                  echo "Retrying Copilot Autofix for alert #$NUMBER (attempt $copilot_attempt/3)"
+                  sleep 5
+
+                  REFRESHED_ALERT=$(gh api "repos/$REPO/code-scanning/alerts/$NUMBER" 2>/tmp/alert-refresh-error || echo '{}')
+                  REFRESHED_STATE=$(jq -r '.state // "unknown"' <<<"$REFRESHED_ALERT")
+                  if [[ "$REFRESHED_STATE" != "open" ]]; then
+                    echo "Alert #$NUMBER is no longer open while refreshing retry (state=$REFRESHED_STATE)"
+                    COPILOT_LAST_ERROR="alert became fixed or closed"
+                    break
+                  fi
                 fi
-                sleep 10
-                if ! CREATE_RESPONSE=$(gh api "repos/$REPO/code-scanning/alerts/$NUMBER/autofix" 2>/tmp/autofix-get-error); then
-                  echo "::warning::Copilot Autofix status failed for alert #$NUMBER: $(cat /tmp/autofix-get-error)"
-                  STATUS="error"
-                  break
+
+                CREATE_RESPONSE=""
+                if ! CREATE_RESPONSE=$(gh api --method POST "repos/$REPO/code-scanning/alerts/$NUMBER/autofix" 2>/tmp/autofix-create-error); then
+                  COPILOT_LAST_ERROR=$(cat /tmp/autofix-create-error)
+                  echo "::warning::Copilot Autofix create failed for alert #$NUMBER (attempt $copilot_attempt/3): $COPILOT_LAST_ERROR"
+                  continue
                 fi
+
                 STATUS=$(jq -r '.status // "error"' <<<"$CREATE_RESPONSE")
+                for _ in $(seq 1 24); do
+                  if [[ "$STATUS" == "success" || "$STATUS" == "error" || "$STATUS" == "outdated" ]]; then
+                    break
+                  fi
+                  sleep 10
+                  if ! CREATE_RESPONSE=$(gh api "repos/$REPO/code-scanning/alerts/$NUMBER/autofix" 2>/tmp/autofix-get-error); then
+                    COPILOT_LAST_ERROR=$(cat /tmp/autofix-get-error)
+                    echo "::warning::Copilot Autofix status failed for alert #$NUMBER (attempt $copilot_attempt/3): $COPILOT_LAST_ERROR"
+                    STATUS="error"
+                    break
+                  fi
+                  STATUS=$(jq -r '.status // "error"' <<<"$CREATE_RESPONSE")
+                done
+
+                if [[ "$STATUS" != "success" ]]; then
+                  COPILOT_LAST_ERROR="status=$STATUS"
+                  echo "::warning::Copilot Autofix did not succeed for alert #$NUMBER (attempt $copilot_attempt/3): $COPILOT_LAST_ERROR"
+                  continue
+                fi
+
+                DESCRIPTION=$(jq -r '.description // "Automated Copilot Autofix"' <<<"$CREATE_RESPONSE")
+                jq -n \
+                  --arg target_ref "refs/heads/$BUNDLE_BRANCH" \
+                  --arg message "fix(security): resolve CodeQL alert #$NUMBER" \
+                  '{target_ref:$target_ref,message:$message}' > /tmp/autofix-commit.json
+
+                COMMIT_RESPONSE=""
+                if ! COMMIT_RESPONSE=$(gh api --method POST \
+                  --input /tmp/autofix-commit.json \
+                  "repos/$REPO/code-scanning/alerts/$NUMBER/autofix/commits" 2>/tmp/autofix-commit-error); then
+                  COPILOT_LAST_ERROR=$(cat /tmp/autofix-commit-error)
+                  echo "::warning::Copilot Autofix commit failed for alert #$NUMBER (attempt $copilot_attempt/3): $COPILOT_LAST_ERROR"
+                  continue
+                fi
+
+                COMMIT_SHA=$(jq -r '.sha // empty' <<<"$COMMIT_RESPONSE")
+                if [[ -z "$COMMIT_SHA" ]]; then
+                  COPILOT_LAST_ERROR="commit response returned no SHA"
+                  echo "::warning::Copilot Autofix commit returned no SHA for alert #$NUMBER (attempt $copilot_attempt/3)"
+                  continue
+                fi
+
+                COPILOT_COMMIT_SUCCEEDED=true
+                break
               done
 
-              if [[ "$STATUS" != "success" ]]; then
-                DESCRIPTION=$(jq -r '.description // "No description returned"' <<<"$CREATE_RESPONSE")
-                echo "::warning::Copilot Autofix did not succeed for alert #$NUMBER (status=$STATUS): $DESCRIPTION"
-                record_manual_alert "$NUMBER" "$RULE" "$FILE" "$LINE" "$HTML_URL" "$TOOL"
-                continue
-              fi
-
-              DESCRIPTION=$(jq -r '.description // "Automated Copilot Autofix"' <<<"$CREATE_RESPONSE")
-              jq -n \
-                --arg target_ref "refs/heads/$BUNDLE_BRANCH" \
-                --arg message "fix(security): resolve CodeQL alert #$NUMBER" \
-                '{target_ref:$target_ref,message:$message}' > /tmp/autofix-commit.json
-
-              COMMIT_RESPONSE=""
-              if ! COMMIT_RESPONSE=$(gh api --method POST \
-                --input /tmp/autofix-commit.json \
-                "repos/$REPO/code-scanning/alerts/$NUMBER/autofix/commits" 2>/tmp/autofix-commit-error); then
-                echo "::warning::Copilot Autofix commit failed for alert #$NUMBER: $(cat /tmp/autofix-commit-error)"
-                record_manual_alert "$NUMBER" "$RULE" "$FILE" "$LINE" "$HTML_URL" "$TOOL"
-                continue
-              fi
-
-              COMMIT_SHA=$(jq -r '.sha // empty' <<<"$COMMIT_RESPONSE")
-              if [[ -z "$COMMIT_SHA" ]]; then
-                echo "::warning::Copilot Autofix commit returned no SHA for alert #$NUMBER"
-                record_manual_alert "$NUMBER" "$RULE" "$FILE" "$LINE" "$HTML_URL" "$TOOL"
+              if [[ "$COPILOT_COMMIT_SUCCEEDED" != "true" ]]; then
+                if [[ "$COPILOT_LAST_ERROR" == "alert became fixed or closed" ]]; then
+                  echo "Alert #$NUMBER was fixed during Copilot retry; no manual review needed"
+                  SKIPPED=$((SKIPPED + 1))
+                else
+                  echo "::warning::Copilot Autofix exhausted retries for alert #$NUMBER: ${COPILOT_LAST_ERROR:-unknown error}"
+                  record_manual_alert "$NUMBER" "$RULE" "$FILE" "$LINE" "$HTML_URL" "$TOOL"
+                fi
                 continue
               fi
 
@@ -582,7 +625,7 @@ jobs:
             else
               record_manual_alert "$NUMBER" "$RULE" "$FILE" "$LINE" "$HTML_URL" "$TOOL"
             fi
-          done < <(jq -c '.[]' /tmp/alerts.json)
+          done < <(jq -r '.[].number' /tmp/alerts.json)
 
           printf 'HARDCODED=%s\nAUTOFIXED=%s\nMANUAL=%s\nSKIPPED=%s\n' \
             "$HARDCODED" "$AUTOFIXED" "$MANUAL" "$SKIPPED" \

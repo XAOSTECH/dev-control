@@ -1455,7 +1455,17 @@ CS
         "$DC_DIR/workflows-templates/security-autofix.yml"; do
         run grep -F 'Reconcile remaining security alerts' "$workflow"
         assert_success
-        run grep -F 'done < <(jq -c '"'"'.[]'"'"' /tmp/alerts.json)' "$workflow"
+        run grep -F 'done < <(jq -r '"'"'.[].number'"'"' /tmp/alerts.json)' "$workflow"
+        assert_success
+        run grep -F 'REFRESHED_ALERT=$(gh api "repos/$REPO/code-scanning/alerts/$NUMBER"' "$workflow"
+        assert_success
+        run grep -F 'for copilot_attempt in $(seq 1 3); do' "$workflow"
+        assert_success
+        run grep -F 'Retrying Copilot Autofix for alert #' "$workflow"
+        assert_success
+        run grep -F 'COPILOT_COMMIT_SUCCEEDED=false' "$workflow"
+        assert_success
+        run grep -F 'skipping stale snapshot' "$workflow"
         assert_success
         run bash -c "
             set -e
@@ -1480,7 +1490,7 @@ for block in blocks:
 PY
         "
         assert_success
-        count=$(grep -F 'done < <(jq -c '"'"'.[]'"'"' /tmp/alerts.json)' "$workflow" | wc -l | tr -d ' ')
+        count=$(grep -F 'done < <(jq -r '"'"'.[].number'"'"' /tmp/alerts.json)' "$workflow" | wc -l | tr -d ' ')
         assert_equal "$count" "1"
     done
 
