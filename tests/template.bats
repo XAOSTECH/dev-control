@@ -1496,6 +1496,8 @@ PY
         assert_success
         run grep -F 'CLOSED_BUNDLE_PRS=$(jq' "$workflow"
         assert_success
+        run grep -F 'select(.state=="CLOSED") | select(.mergedAt == null) | select(.headRefName | startswith("fix/security-autofix-"))' "$workflow"
+        assert_success
         run grep -F 'branches: [main, master]' "$workflow"
         assert_success
         run grep -F 'security-remediation-${{ github.repository }}-${{ github.ref }}' "$workflow"
