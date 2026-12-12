@@ -1,5 +1,82 @@
 # Changelog
 
+## [0.5.23] - 2026-12-12
+
+### Added
+- revalidate failed open PR checks
+- add deterministic source remediations
+- gate superseded committer provenance
+- deduplicate security issues and PRs
+- document and test Copilot remediation
+- route unresolved findings to Copilot
+- trust Copilot remediation pull requests
+- add per-alert Copilot remediation
+- add SC2144 remediation
+
+### Fixed
+- split oversized remediation block
+- normalize retried PR metadata
+- retry transient GitHub API failures
+- handle terminal conclusions as completed
+- bundle rule-family remediations
+- retry stale Copilot autofixes
+- retry failed merges and use merge fallback
+- account for C# CodeQL notes
+- reconcile stale bundles and merge gates
+- scan only changed languages
+- restore pull request validation trigger
+- run bot validation in base context
+- never reopen closed bundles
+- use normal PR automerge path
+- fix codeql security regressions
+- reduce inactive security fan-out
+- trust security app bot
+- chain closed bundle jq filters
+- bundle fixes and wait for automerge
+- fix reconciliation JSON fallbacks
+- validate reconciliation JSON arrays
+- split oversized remediation run block
+- distinguish identity override logs
+- apply ShellCheck, shfmt and CodeQL remediation
+- preserve superseded committers as coauthors
+- reattribute bot commits for host signing
+- canonicalise commit provenance trailers
+- allow host key fallback for bot commits
+- sign commits with matching identities
+- preserve identity and restore backup refs
+- add alert and issue provenance
+- stop repeated merge attempts
+- replace aggregate issues with remaining issue
+- reconcile append-only alert issues
+- sign cleaned Copilot commits
+- merge rewritten Copilot branch SHA
+- resolve dc-init conflicts with latest base
+- drop duplicate dc-init commits before rewrite
+- drop empty Copilot commits and label early
+- dispatch ready Copilot PRs with clean history
+- retain selected template targets before stash
+- prepare before installing templates
+- use app write and aggregate fallbacks
+- restore discovery and unavailable remote guards
+- prioritise live owners in batch flows
+- classify and stream remote label guards
+- guard batch only-tags repos
+- use live remote in only-tags
+- guard only-tags by live owner
+- avoid recursive submodule checkout
+- verify dc-init stash creation
+- prevent dc-init empty commits
+- assign code alerts to Copilot
+- consolidate deterministic remediation
+- delegate repairs to auto-remediate
+- unify hardcoded and Copilot remediation
+- install latest shfmt release
+- keep findings advisory
+
+### Changed
+- chore: humanise hard-wrapped comments and prose chore: humanise hard-wrapped comments and prose
+- refactor(template-loading): extract and apply ownerguard
+
 ## [0.5.22] - 2026-12-09
 
 ### Changed
