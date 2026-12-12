@@ -574,6 +574,27 @@ jobs:
             fi
           done < <(jq -c '.[]' /tmp/alerts.json)
 
+          cat > /tmp/remediation-summary.env <<EOF
+          HARDCODED=$HARDCODED
+          AUTOFIXED=$AUTOFIXED
+          MANUAL=$MANUAL
+          SKIPPED=$SKIPPED
+          EOF
+
+          echo "hardcoded=$HARDCODED" >> "$GITHUB_OUTPUT"
+          echo "autofixed=$AUTOFIXED" >> "$GITHUB_OUTPUT"
+          echo "manual=$MANUAL" >> "$GITHUB_OUTPUT"
+          echo "skipped=$SKIPPED" >> "$GITHUB_OUTPUT"
+
+      - name: Reconcile remaining security alerts
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          REPO: ${{ github.repository }}
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          source /tmp/remediation-summary.env
+
           gh api "repos/$REPO/code-scanning/alerts?state=open&per_page=100" --paginate \
             --jq '[.[] | {
               number:.number,
@@ -667,11 +688,6 @@ jobs:
                 -f state='closed' -f state_reason='duplicate' >/dev/null 2>&1 || true
             done < <(jq -r '.[].number' <<<"$AGGREGATES")
           fi
-
-          echo "hardcoded=$HARDCODED" >> "$GITHUB_OUTPUT"
-          echo "autofixed=$AUTOFIXED" >> "$GITHUB_OUTPUT"
-          echo "manual=$MANUAL" >> "$GITHUB_OUTPUT"
-          echo "skipped=$SKIPPED" >> "$GITHUB_OUTPUT"
 
           {
             echo "## Security remediation summary"

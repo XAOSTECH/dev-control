@@ -1383,6 +1383,49 @@ C
     assert_success
 }
 
+@test "security remediation run blocks stay under expression limit and have no duplicate loop terminator" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml"; do
+        run grep -F 'Reconcile remaining security alerts' "$workflow"
+        assert_success
+        run grep -F 'done < <(jq -c '"'"'.[]'"'"' /tmp/alerts.json)' "$workflow"
+        assert_success
+        run bash -c "
+            set -e
+            python3 - '$workflow' <<'PY'
+import yaml, sys
+path=sys.argv[1]
+d=yaml.safe_load(open(path, encoding='utf-8'))
+blocks=[]
+def walk(v):
+    if isinstance(v,dict):
+        if isinstance(v.get('run'),str):
+            blocks.append(v['run'])
+        for x in v.values():
+            walk(x)
+    elif isinstance(v,list):
+        for x in v:
+            walk(x)
+walk(d.get('jobs',{}))
+for block in blocks:
+    if len(block) > 21000:
+        raise SystemExit(1)
+PY
+        "
+        assert_success
+        count=$(grep -F 'done < <(jq -c '"'"'.[]'"'"' /tmp/alerts.json)' "$workflow" | wc -l | tr -d ' ')
+        assert_equal "$count" "1"
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml"; do
+        run grep -F 'apply_deterministic_source_fix()' "$workflow"
+        assert_success
+    done
+}
+
 @test "CodeQL remediation commits and Copilot histories include clickable provenance" {
     for workflow in \
         "$DC_DIR/.github/workflows/security-autofix.yml" \
