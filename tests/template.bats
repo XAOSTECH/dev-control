@@ -1593,6 +1593,25 @@ PY
     done
 }
 
+@test "CodeQL push and PR scans are limited to changed languages" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/codeql.yml" \
+        "$DC_DIR/workflows-templates/codeql.yml"; do
+        run grep -F 'git diff --name-only "$PUSH_BEFORE" "$PUSH_HEAD"' "$workflow"
+        assert_success
+        run grep -F 'git diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA"' "$workflow"
+        assert_success
+        run grep -F 'schedule|workflow_dispatch|merge_group' "$workflow"
+        assert_success
+        run grep -F 'Push and PR scans run only languages represented by changed files.' "$workflow"
+        assert_success
+        run grep -F "grep -qiE '\\.(c|cc|cpp|cxx|m|mm)" "$workflow"
+        assert_success
+        run grep -F 'C|C++) [[ "$has_c_cpp_sources" == true ]] && add_lang c-cpp' "$workflow"
+        assert_success
+    done
+}
+
 @test "security regressions avoid head rewrites, dispatch denials and notification cancellation" {
     for workflow in \
         "$DC_DIR/.github/workflows/codeql.yml" \
