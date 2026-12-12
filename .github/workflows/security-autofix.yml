@@ -36,13 +36,46 @@ jobs:
     if: ${{ github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch' }}
 
     steps:
+      - name: Detect remediation work
+        id: work
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${{ github.repository }}/code-scanning/alerts?state=open&per_page=100" --paginate \
+            --jq '[.[] | select(
+              .rule.severity == "error" or .rule.severity == "warning" or
+              .rule.id == "py/unused-import" or
+              .rule.id == "py/multiple-definition" or
+              .rule.id == "py/redundant-comparison" or
+              .rule.id == "cpp/integer-multiplication-cast-to-long" or
+              .rule.id == "cpp/world-writable-file-creation" or
+              .rule.id == "cpp/guarded-free"
+            )]' > /tmp/security-work-alerts.json
+          ALERT_COUNT=$(jq 'length' /tmp/security-work-alerts.json)
+          OPEN_BUNDLE_COUNT=$(gh pr list --repo "${{ github.repository }}" --state open --limit 100 \
+            --json number,headRefName,title \
+            --jq '[.[] | select(
+              ((.headRefName // "") | startswith("fix/security-autofix-")) or
+              (.title == "fix(security): remediate open CodeQL alerts")
+            )] | length' 2>/dev/null || echo 0)
+          if [[ "$ALERT_COUNT" -gt 0 && "$OPEN_BUNDLE_COUNT" -eq 0 ]]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "Found $ALERT_COUNT relevant open CodeQL alert(s)"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "No new security bundle work: alerts=$ALERT_COUNT open_bundles=$OPEN_BUNDLE_COUNT"
+          fi
+
       - name: Checkout code
+        if: steps.work.outputs.should_run == 'true'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Generate security app token
         id: app_token
+        if: steps.work.outputs.should_run == 'true'
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ secrets.XSS_CI }}
@@ -56,6 +89,7 @@ jobs:
 
       - name: Setup bot identity
         id: identity
+        if: steps.work.outputs.should_run == 'true'
         uses: XAOSTECH/dev-control/.github/actions/identity@824a7cebefde5f038e811c92249ada1748382bd1 # v2.0.0
         with:
           gpg-private-key: ${{ secrets.XB_GK }}
@@ -66,6 +100,7 @@ jobs:
 
       - name: Fetch open CodeQL alerts
         id: alerts
+        if: steps.work.outputs.should_run == 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
         run: |
@@ -106,6 +141,7 @@ jobs:
 
       - name: Apply per-alert hardcoded and Copilot remediations
         id: remediation
+        if: steps.work.outputs.should_run == 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           REPO: ${{ github.repository }}
@@ -511,6 +547,7 @@ jobs:
           echo "skipped=$SKIPPED" >> "$GITHUB_OUTPUT"
 
       - name: Create and merge security bundle PR
+        if: steps.work.outputs.should_run == 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           REPO: ${{ github.repository }}
@@ -666,17 +703,21 @@ jobs:
           fi
 
       - name: Reconcile remaining security alerts
+        if: always()
         env:
-          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          [[ -f /tmp/remediation-summary.env ]] || {
-            echo "::error::Remediation summary file missing after split step"
-            exit 1
-          }
-          source /tmp/remediation-summary.env
+          if [[ -f /tmp/remediation-summary.env ]]; then
+            source /tmp/remediation-summary.env
+          else
+            HARDCODED=0
+            AUTOFIXED=0
+            MANUAL=0
+            SKIPPED=0
+          fi
 
           gh api "repos/$REPO/code-scanning/alerts?state=open&per_page=100" --paginate \
             --jq '[.[] | {

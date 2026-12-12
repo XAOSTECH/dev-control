@@ -4,17 +4,14 @@
 name: Auto-Remediate
 
 # Gate + remediate design:
-# 1. gate job: Bash-Lint completion proceeds immediately; CodeQL completion
-#    waits for Bash-Lint on the same commit so CodeQL data is complete.
-# 2. 90s sleep: CodeQL results take ~90s to reach the alerts API after the
-#    workflow marks complete; without this delay, 0 alerts are returned.
-# 3. shfmt + ShellCheck diff-patches: deterministic safe fixes.
-# 4. CodeQL fixes are owned by the security bundle workflow; this workflow
+# 1. Gate job: only Bash-Lint completion proceeds.
+# 2. shfmt + ShellCheck diff-patches: deterministic safe fixes.
+# 3. CodeQL fixes are owned by the security bundle workflow; this workflow
 #    does not create competing CodeQL remediation PRs.
 
 on:
   workflow_run:
-    workflows: ["CodeQL", "Bash Linting with ShellCheck"]
+    workflows: ["Bash Linting with ShellCheck"]
     types: [completed]
     branches: [main, master]
   schedule:
@@ -73,30 +70,14 @@ jobs:
             echo "Workflow run did not complete successfully – skipping"
             exit 0
           fi
-          SHA="${{ github.event.workflow_run.head_sha }}"
           THIS="${{ github.event.workflow.name }}"
           if [[ "$THIS" == "Bash Linting with ShellCheck" ]]; then
             echo "proceed=true" >> "$GITHUB_OUTPUT"
-            echo "Bash-Lint completed successfully on $SHA"
+            echo "Bash-Lint completed successfully"
             exit 0
           fi
-          if [[ "$THIS" != "CodeQL" ]]; then
-            echo "proceed=false" >> "$GITHUB_OUTPUT"
-            echo "Unexpected workflow trigger: $THIS"
-            exit 0
-          fi
-          PEER="Bash Linting with ShellCheck"
-          DONE=$(gh run list \
-            --workflow "$PEER" --status success --limit 10 \
-            --json headSha \
-            --jq "[.[] | select(.headSha==\"$SHA\")] | length" 2>/dev/null || echo 0)
-          if [[ "$DONE" -gt 0 ]]; then
-            echo "proceed=true" >> "$GITHUB_OUTPUT"
-            echo "Both scans complete on $SHA"
-          else
-            echo "proceed=false" >> "$GITHUB_OUTPUT"
-            echo "Peer ($PEER) not yet complete on $SHA – skipping"
-          fi
+          echo "proceed=false" >> "$GITHUB_OUTPUT"
+          echo "Unexpected workflow trigger: $THIS"
 
   remediate:
     name: Collect findings and apply fixes
@@ -373,10 +354,6 @@ jobs:
             if [[ -n "$issue_number" ]]; then
               printf 'Tracking issue: #%s\n' "$issue_number" >> "$message_file"
             fi
-            while IFS= read -r alert_url; do
-              [[ -n "$alert_url" && "$alert_url" != "null" ]] || continue
-              printf 'CodeQL alert: %s\n' "$alert_url" >> "$message_file"
-            done < <(jq -r '[.[].html_url // empty] | unique[]' /tmp/alerts.json)
             printf 'Workflow run: %s\n' "$workflow_url" >> "$message_file"
             git commit --amend -S -F "$message_file"
             rm -f "$message_file"
@@ -401,12 +378,10 @@ jobs:
             git push origin --delete "$BRANCH" 2>/dev/null || true
             exit 0
           fi
-          printf 'Automated fixes applied\n\nShellCheck patches: %s file(s) (%s issues)\nshfmt style: %s file(s)\nCodeQL patterns: 0\nOpen alerts: %s\n\nTracking issue: %s\n\n%s\n' \
+          printf 'Automated lint fixes applied\n\nShellCheck patches: %s file(s) (%s issues)\nshfmt style: %s file(s)\n\n%s\n' \
             "${{ steps.shellcheck.outputs.patched }}" \
             "${{ steps.shellcheck.outputs.total }}" \
             "${{ steps.shfmt.outputs.formatted }}" \
-            "${{ steps.alerts.outputs.count }}" \
-            "${TRACKING_ISSUE_URL:-none}" \
             "$ALERT_LIST" > /tmp/pr_body.md
           PR_URL=$(gh pr create \
             --repo "${{ github.repository }}" \
