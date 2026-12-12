@@ -1112,9 +1112,11 @@ PY
         assert_success
         run grep -F 'dev-control/automerge-attempt' "$workflow"
         assert_success
-        run grep -F 'merge was already attempted for head SHA' "$workflow"
+        run grep -F 'Rebase merge skipped PR #' "$workflow"
         assert_success
-        run grep -F 'Merge API skipped PR #' "$workflow"
+        run grep -F 'Merge fallback skipped PR #' "$workflow"
+        assert_success
+        run grep -F 'Merged automated PR #' "$workflow"
         assert_success
         run grep -F 'cancel-in-progress: false' "$workflow"
         assert_success
@@ -1797,26 +1799,43 @@ PY
     done
 }
 
-@test "automerge attempt guard is single-use per head SHA" {
+@test "automerge retries failed head SHAs and falls back to merge commits" {
     run node <<'NODE'
-const attempted = new Set();
+const successful = new Set();
 
-function shouldAttempt(headSha, checkRuns) {
-  if (checkRuns.some(run => run.name === 'dev-control/automerge-attempt')) return false;
-  if (attempted.has(headSha)) return false;
-  attempted.add(headSha);
+function shouldAttempt(headSha, existingMarkers) {
+  if (successful.has(headSha)) return false;
+  if (existingMarkers.some(marker => marker.conclusion === 'success')) return false;
   return true;
 }
 
-const pr69Sha = '80b83a8ec998e89ebb21ba0f4870a80a74d96c02';
-if (!shouldAttempt(pr69Sha, [])) throw new Error('first PR69 attempt was suppressed');
-if (shouldAttempt(pr69Sha, [])) throw new Error('same PR69 SHA attempted twice');
-if (!shouldAttempt('a'.repeat(40), [])) throw new Error('new head SHA was suppressed');
+const pr10Sha = '146ae2760092dbadad8737b48519434adb046831';
+const oldNeutralMarker = [{ name: 'dev-control/automerge-attempt', conclusion: 'neutral' }];
+if (!shouldAttempt(pr10Sha, oldNeutralMarker)) throw new Error('failed PR10 attempt was permanently blocked');
+if (!shouldAttempt(pr10Sha, [])) throw new Error('retry for PR10 was suppressed');
 
-const existingMarker = [{ name: 'dev-control/automerge-attempt', conclusion: 'neutral' }];
-if (shouldAttempt('b'.repeat(40), existingMarker)) throw new Error('existing attempt marker was ignored');
+successful.add(pr10Sha);
+if (shouldAttempt(pr10Sha, [])) throw new Error('successful PR10 SHA was retried');
+if (!shouldAttempt('a'.repeat(40), [])) throw new Error('new head SHA was suppressed');
 NODE
     assert_success
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -F "merge_method: 'merge'" "$workflow"
+        assert_success
+        run grep -F 'Rebase merge skipped PR #' "$workflow"
+        assert_success
+        run grep -F 'Merge fallback skipped PR #' "$workflow"
+        assert_success
+        run grep -F 'Automerge merge completed' "$workflow"
+        assert_success
+        run grep -F 'attemptChecks.check_runs.some' "$workflow"
+        assert_failure
+        run grep -F 'suppressed from repeated merge attempts' "$workflow"
+        assert_failure
+    done
 }
 
 @test "automerge cleanup recognises Copilot remediation branch families" {
