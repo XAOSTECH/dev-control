@@ -694,22 +694,22 @@ jobs:
               () => github.rest.pulls.get({ owner, repo, pull_number: prNumber }),
               `PR #${prNumber} metadata`
             )).data;
-            const author = pr.data.user && pr.data.user.login;
-            let mergeSha = pr.data.head.sha;
-            if (pr.data.draft || pr.data.state !== 'open') {
+            const author = pr.user && pr.user.login;
+            let mergeSha = pr.head.sha;
+            if (pr.draft || pr.state !== 'open') {
               core.info(`Skipping PR #${prNumber}: draft or not open`);
               core.setOutput('merged_pr_numbers', '[]');
               return;
             }
-            if (['DIRTY', 'DRAFT'].includes(pr.data.merge_state_status)) {
-              core.warning(`Skipping PR #${prNumber}: merge state ${pr.data.merge_state_status}`);
+            if (['DIRTY', 'DRAFT'].includes(pr.merge_state_status)) {
+              core.warning(`Skipping PR #${prNumber}: merge state ${pr.merge_state_status}`);
               core.setOutput('merged_pr_numbers', '[]');
               return;
             }
             const isCopilot =
-              pr.data.draft !== true &&
-              /^copilot\//i.test(pr.data.head.ref || '') &&
-              (/^(?:OWNER|MEMBER|COLLABORATOR)$/i.test(pr.data.author_association || '') ||
+              pr.draft !== true &&
+              /^copilot\//i.test(pr.head.ref || '') &&
+              (/^(?:OWNER|MEMBER|COLLABORATOR)$/i.test(pr.author_association || '') ||
                 /^(?:copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\])$/i.test(author || ''));
 
             if (isCopilot) {
@@ -738,21 +738,21 @@ jobs:
               const rewrittenRef = await github.rest.git.getRef({
                 owner,
                 repo,
-                ref: `heads/${pr.data.head.ref}`,
+                ref: `heads/${pr.head.ref}`,
               });
               const rewrittenSha = rewrittenRef.data.object.sha;
               if (rewrittenSha !== rewriteEntry.new_head_sha) {
                 core.setFailed(`Copilot branch ref changed after history rewrite for PR #${prNumber}; expected ${rewriteEntry.new_head_sha}, got ${rewrittenSha}`);
                 return;
               }
-              if (pr.data.head.sha !== rewriteEntry.old_head_sha &&
-                  pr.data.head.sha !== rewriteEntry.new_head_sha) {
-                core.setFailed(`Copilot PR #${prNumber} changed to unexpected SHA ${pr.data.head.sha}`);
+              if (pr.head.sha !== rewriteEntry.old_head_sha &&
+                  pr.head.sha !== rewriteEntry.new_head_sha) {
+                core.setFailed(`Copilot PR #${prNumber} changed to unexpected SHA ${pr.head.sha}`);
                 return;
               }
               mergeSha = rewrittenSha;
-            } else if (expectedHead && pr.data.head.sha !== expectedHead) {
-              core.warning(`Head SHA changed for PR #${prNumber}; expected ${expectedHead}, got ${pr.data.head.sha}. Waiting for a new validation artifact.`);
+            } else if (expectedHead && pr.head.sha !== expectedHead) {
+              core.warning(`Head SHA changed for PR #${prNumber}; expected ${expectedHead}, got ${pr.head.sha}. Waiting for a new validation artifact.`);
               core.setOutput('merged_pr_numbers', '[]');
               return;
             }
@@ -850,8 +850,8 @@ jobs:
                     pull_number: prNumber,
                     sha: mergeSha,
                     merge_method: 'merge',
-                    commit_title: `Merge pull request #${prNumber} from ${pr.data.head.label}`,
-                    commit_message: `${pr.data.title}\n\nPR: #${prNumber}\nWorkflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+                    commit_title: `Merge pull request #${prNumber} from ${pr.head.label}`,
+                    commit_message: `${pr.title}\n\nPR: #${prNumber}\nWorkflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
                   });
                   core.info(`✅ Merged automated PR #${prNumber} with merge fallback (${author})`);
                   merged = true;
@@ -888,10 +888,10 @@ jobs:
                   owner,
                   repo,
                   pull_number: prNumber,
-                  sha: pr.data.head.sha,
+                  sha: pr.head.sha,
                   merge_method: 'merge',
-                  commit_title: `Merge pull request #${prNumber} from ${pr.data.head.label}`,
-                  commit_message: `${pr.data.title}\n\nPR: #${prNumber}\nWorkflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+                  commit_title: `Merge pull request #${prNumber} from ${pr.head.label}`,
+                  commit_message: `${pr.title}\n\nPR: #${prNumber}\nWorkflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
                 });
                 core.info(`✅ Merged human PR #${prNumber} via workflow_run artifact validation`);
               } catch (error) {
@@ -962,21 +962,21 @@ jobs:
                 () => github.rest.pulls.get({ owner, repo, pull_number: prNumber }),
                 `PR #${prNumber} metadata`
               )).data;
-              const author = pr.data.user && pr.data.user.login;
-              let mergeSha = pr.data.head.sha;
-              if (pr.data.draft || pr.data.state !== 'open') {
+              const author = pr.user && pr.user.login;
+              let mergeSha = pr.head.sha;
+              if (pr.draft || pr.state !== 'open') {
                 core.info(`Skipping PR #${prNumber}: draft or not open`);
                 continue;
               }
-              if (['DIRTY', 'DRAFT'].includes(pr.data.merge_state_status)) {
-                core.warning(`Skipping PR #${prNumber}: merge state ${pr.data.merge_state_status}`);
+              if (['DIRTY', 'DRAFT'].includes(pr.merge_state_status)) {
+                core.warning(`Skipping PR #${prNumber}: merge state ${pr.merge_state_status}`);
                 continue;
               }
               const rewriteEntry = rewriteMap.find(entry => entry.number === prNumber);
               const isCopilot =
-                pr.data.draft !== true &&
-                /^copilot\//i.test(pr.data.head.ref || '') &&
-                (/^(?:OWNER|MEMBER|COLLABORATOR)$/i.test(pr.data.author_association || '') ||
+                pr.draft !== true &&
+                /^copilot\//i.test(pr.head.ref || '') &&
+                (/^(?:OWNER|MEMBER|COLLABORATOR)$/i.test(pr.author_association || '') ||
                   /^(?:copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\])$/i.test(author || ''));
               if (isCopilot) {
                 if (!rewriteEntry) {
@@ -1002,16 +1002,16 @@ jobs:
                 const rewrittenRef = await github.rest.git.getRef({
                   owner,
                   repo,
-                  ref: `heads/${pr.data.head.ref}`,
+                  ref: `heads/${pr.head.ref}`,
                 });
                 const rewrittenSha = rewrittenRef.data.object.sha;
                 if (rewrittenSha !== rewriteEntry.new_head_sha) {
                   core.setFailed(`Copilot branch ref changed after history rewrite for PR #${prNumber}; expected ${rewriteEntry.new_head_sha}, got ${rewrittenSha}`);
                   continue;
                 }
-                if (pr.data.head.sha !== rewriteEntry.old_head_sha &&
-                    pr.data.head.sha !== rewriteEntry.new_head_sha) {
-                  core.setFailed(`Copilot PR #${prNumber} changed to unexpected SHA ${pr.data.head.sha}`);
+                if (pr.head.sha !== rewriteEntry.old_head_sha &&
+                    pr.head.sha !== rewriteEntry.new_head_sha) {
+                  core.setFailed(`Copilot PR #${prNumber} changed to unexpected SHA ${pr.head.sha}`);
                   continue;
                 }
                 mergeSha = rewrittenSha;
@@ -1098,8 +1098,8 @@ jobs:
                       pull_number: prNumber,
                       sha: mergeSha,
                       merge_method: 'merge',
-                      commit_title: `Merge pull request #${prNumber} from ${pr.data.head.label}`,
-                      commit_message: `${pr.data.title}\n\nPR: #${prNumber}\nWorkflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+                      commit_title: `Merge pull request #${prNumber} from ${pr.head.label}`,
+                      commit_message: `${pr.title}\n\nPR: #${prNumber}\nWorkflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
                     });
                     core.info(`✅ Merged automated PR #${prNumber} with merge fallback (${author})`);
                     merged = true;
@@ -1133,10 +1133,10 @@ jobs:
                     owner,
                     repo,
                     pull_number: prNumber,
-                    sha: pr.data.head.sha,
+                    sha: pr.head.sha,
                     merge_method: 'merge',
-                    commit_title: `Merge pull request #${prNumber} from ${pr.data.head.label}`,
-                    commit_message: `${pr.data.title}\n\nPR: #${prNumber}\nWorkflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+                    commit_title: `Merge pull request #${prNumber} from ${pr.head.label}`,
+                    commit_message: `${pr.title}\n\nPR: #${prNumber}\nWorkflow run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
                   });
                   core.info(`✅ Merged human PR #${prNumber} via guarded manual path`);
                 } catch (error) {

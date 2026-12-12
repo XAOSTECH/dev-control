@@ -1125,7 +1125,7 @@ PY
         assert_success
         run grep -F 'rewrittenRef' "$workflow"
         assert_success
-        run grep -F 'let mergeSha = pr.data.head.sha' "$workflow"
+        run grep -F 'let mergeSha = pr.head.sha' "$workflow"
         assert_success
         run grep -F 'sha: mergeSha' "$workflow"
         assert_success
@@ -1953,6 +1953,11 @@ if (!socketResult.ok || socketAttempts !== 3) throw new Error('socket retry did 
 
 const verification = { data: { merged: true } };
 if (!verification.data.merged) throw new Error('dropped merge response was not verified');
+
+const pullResponse = { data: { user: { login: 'xaostech-security[bot]' }, head: { sha: 'a'.repeat(40) } } };
+const pr = pullResponse.data;
+if (pr.user.login !== 'xaostech-security[bot]') throw new Error('PR metadata shape was dereferenced incorrectly');
+if (pr.head.sha.length !== 40) throw new Error('normalized PR head shape was dereferenced incorrectly');
 NODE
     assert_success
 
@@ -1968,6 +1973,10 @@ NODE
         run grep -F 'verify PR #${mergeOptions.pull_number} after dropped merge response' "$workflow"
         assert_success
         run grep -F 'fresh.data.merged' "$workflow"
+        assert_success
+        run grep -F 'pr.data.user && pr.data.user.login' "$workflow"
+        assert_failure
+        run grep -F 'const author = pr.user && pr.user.login;' "$workflow"
         assert_success
     done
 }
