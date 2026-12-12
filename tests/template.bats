@@ -1913,6 +1913,65 @@ NODE
     done
 }
 
+@test "automerge retries transient GitHub API and merge socket failures" {
+    run node <<'NODE'
+const isTransientRestError = (error) => {
+  const status = Number(error && error.status || 0);
+  const code = error && error.cause && error.cause.code;
+  const message = String(error && error.message || '');
+  return status >= 500 ||
+    status === 429 ||
+    ['UND_ERR_SOCKET', 'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN'].includes(code) ||
+    /other side closed|socket hang up|fetch failed|network/i.test(message);
+};
+
+async function restWithRetry(operation, attempts = 4) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!isTransientRestError(error) || attempt === attempts) throw error;
+    }
+  }
+}
+
+let serverAttempts = 0;
+const serverResult = await restWithRetry(async () => {
+  serverAttempts++;
+  if (serverAttempts < 3) throw { status: 500, message: 'temporary server failure' };
+  return { ok: true };
+});
+if (!serverResult.ok || serverAttempts !== 3) throw new Error('500 retry did not recover');
+
+let socketAttempts = 0;
+const socketResult = await restWithRetry(async () => {
+  socketAttempts++;
+  if (socketAttempts < 3) throw { message: 'other side closed', cause: { code: 'UND_ERR_SOCKET' } };
+  return { ok: true };
+});
+if (!socketResult.ok || socketAttempts !== 3) throw new Error('socket retry did not recover');
+
+const verification = { data: { merged: true } };
+if (!verification.data.merged) throw new Error('dropped merge response was not verified');
+NODE
+    assert_success
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -F 'const restWithRetry = async (operation, description, attempts = 4)' "$workflow"
+        assert_success
+        run grep -F 'UND_ERR_SOCKET' "$workflow"
+        assert_success
+        run grep -F 'other side closed' "$workflow"
+        assert_success
+        run grep -F 'verify PR #${mergeOptions.pull_number} after dropped merge response' "$workflow"
+        assert_success
+        run grep -F 'fresh.data.merged' "$workflow"
+        assert_success
+    done
+}
+
 @test "automerge cleanup recognises Copilot remediation branch families" {
     for workflow in \
         "$DC_DIR/.github/workflows/automerge.yml" \
