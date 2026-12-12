@@ -1039,10 +1039,8 @@ PY
     for workflow in \
         "$DC_DIR/.github/workflows/validate-pr.yml" \
         "$DC_DIR/workflows-templates/validate-pr.yml"; do
-        run grep -F 'pull_request_target:' "$workflow"
-        assert_success
         run grep -F 'pull_request:' "$workflow"
-        assert_failure
+        assert_success
         run grep -F 'actions/checkout' "$workflow"
         assert_failure
         run grep -F 'ready_for_review' "$workflow"
