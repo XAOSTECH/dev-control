@@ -166,14 +166,14 @@ jobs:
 
           TRACKING_ISSUE_NUMBER=""
           TRACKING_ISSUE_URL=""
-          TRACKING_ISSUES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+          TRACKING_ISSUES=$(gh issue list --repo "$REPO" --state open --limit 100 \
             --search '"Security Alerts Require Manual Review – Remaining Open Alerts" in:title' \
             --json number,title,state 2>/dev/null || echo '[]')
           AGGREGATE_ISSUES='[]'
           TRACKING_ISSUE_NUMBER=$(jq -r --arg title "Security Alerts Require Manual Review – Remaining Open Alerts" \
             '[.[] | select(.title==$title)][0].number // empty' <<<"$TRACKING_ISSUES")
           if [[ -z "$TRACKING_ISSUE_NUMBER" ]]; then
-            AGGREGATE_ISSUES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+            AGGREGATE_ISSUES=$(gh issue list --repo "$REPO" --state open --limit 100 \
               --search '"Security Alerts Require Manual Review" in:title' \
               --json number,title,state 2>/dev/null || echo '[]')
             TRACKING_ISSUE_NUMBER=$(jq -r --arg title "Security Alerts Require Manual Review" \
@@ -207,27 +207,6 @@ jobs:
               '[.[] | select(.number==$number)][0].headRefName // ""' <<<"$OPEN_BUNDLE_PRS")
             echo "Open security bundle PR already exists: #$BUNDLE_PR_NUMBER ($BUNDLE_BRANCH)"
           else
-            ALL_BUNDLE_PRS=$(gh pr list --repo "$REPO" --state all --base "$BASE_REF" --limit 100 \
-              --json number,state,mergedAt,headRefName 2>/dev/null || echo '[]')
-            CLOSED_BUNDLE_PR=$(jq -r '
-              [.[] | select(.state=="CLOSED") | select(.mergedAt == null) | select(.headRefName | startswith("fix/security-autofix-"))]
-              | sort_by(.number) | .[-1].number // empty
-            ' <<<"$ALL_BUNDLE_PRS")
-            if [[ -n "$CLOSED_BUNDLE_PR" ]]; then
-              BUNDLE_PR_NUMBER="$CLOSED_BUNDLE_PR"
-              BUNDLE_BRANCH=$(jq -r --argjson number "$CLOSED_BUNDLE_PR" \
-                '[.[] | select(.number==$number)][0].headRefName // ""' <<<"$ALL_BUNDLE_PRS")
-              if [[ -n "$BUNDLE_BRANCH" ]] && gh api "repos/$REPO/git/ref/heads/$BUNDLE_BRANCH" >/dev/null 2>&1; then
-                gh pr reopen "$BUNDLE_PR_NUMBER" --repo "$REPO" 2>/dev/null || true
-                gh pr edit "$BUNDLE_PR_NUMBER" --repo "$REPO" \
-                  --add-label "security,automated,automerge" 2>/dev/null || true
-                echo "Reopened closed security bundle PR #$BUNDLE_PR_NUMBER ($BUNDLE_BRANCH)"
-              else
-                BUNDLE_PR_NUMBER=""
-                BUNDLE_BRANCH="fix/security-autofix-$(date -u +%Y%m%d-%H%M%S)"
-              fi
-            fi
-
             git fetch origin "$BASE_REF"
             git checkout -B "$BUNDLE_BRANCH" "origin/$BASE_REF"
             git push origin "$BUNDLE_BRANCH" --force-with-lease
@@ -564,13 +543,13 @@ jobs:
           FIX_COUNT=$(sort -u /tmp/security-fixed-alert-numbers.txt | sed '/^$/d' | wc -l | tr -d ' ')
           if [[ "$FIX_COUNT" -gt 0 ]]; then
             TRACKING_ISSUE_NUMBER=""
-            TRACKING_ISSUES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+            TRACKING_ISSUES=$(gh issue list --repo "$REPO" --state open --limit 100 \
               --search '"Security Alerts Require Manual Review – Remaining Open Alerts" in:title' \
               --json number,title,state 2>/dev/null || echo '[]')
             TRACKING_ISSUE_NUMBER=$(jq -r --arg title "Security Alerts Require Manual Review – Remaining Open Alerts" \
               '[.[] | select(.title==$title)][0].number // empty' <<<"$TRACKING_ISSUES")
             if [[ -z "$TRACKING_ISSUE_NUMBER" ]]; then
-              AGGREGATE_ISSUES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+              AGGREGATE_ISSUES=$(gh issue list --repo "$REPO" --state open --limit 100 \
                 --search '"Security Alerts Require Manual Review" in:title' \
                 --json number,title,state 2>/dev/null || echo '[]')
               TRACKING_ISSUE_NUMBER=$(jq -r --arg title "Security Alerts Require Manual Review" \
@@ -712,20 +691,6 @@ jobs:
           fi
           sort -u -o "$HANDLED_ALERT_NUMBERS" "$HANDLED_ALERT_NUMBERS"
 
-          CLOSED_BUNDLE_PRS=$(jq '
-            [.[]? | select(.state=="CLOSED") | select(.mergedAt == null) | select(.headRefName | startswith("fix/security-autofix-"))]
-          ' <<<"$ALL_PRS")
-          while IFS=$'\t' read -r closed_bundle_number closed_bundle_branch; do
-            [[ -n "$closed_bundle_number" && -n "$closed_bundle_branch" ]] || continue
-            if gh api "repos/$REPO/git/ref/heads/$closed_bundle_branch" >/dev/null 2>&1; then
-              gh pr reopen "$closed_bundle_number" --repo "$REPO" 2>/dev/null || true
-              gh pr edit "$closed_bundle_number" --repo "$REPO" \
-                --add-label "security,automated,automerge" 2>/dev/null || true
-              gh pr comment "$closed_bundle_number" --repo "$REPO" \
-                --body "Reopened by security reconciliation; the security bundle remains pending. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
-            fi
-          done < <(jq -r '.[] | [.number,.headRefName] | @tsv' <<<"$CLOSED_BUNDLE_PRS")
-
           MANUAL_ALERTS_JSON='[]'
           while IFS= read -r open_alert; do
             open_number=$(jq -r '.number' <<<"$open_alert")
@@ -736,7 +701,7 @@ jobs:
           done < <(jq -c '.[]' /tmp/open-alerts-all.json)
           MANUAL_COUNT=$(jq 'length' <<<"$MANUAL_ALERTS_JSON")
 
-          AGGREGATES_RAW=$(gh issue list --repo "$REPO" --state all --limit 100 \
+          AGGREGATES_RAW=$(gh issue list --repo "$REPO" --state open --limit 100 \
             --search '"Security Alerts Require Manual Review" in:title' \
             --json number,title,state)
           AGGREGATES_RAW=$(jq -c 'if type=="array" then . elif type=="object" then [. ] else [] end' <<<"$AGGREGATES_RAW")
@@ -749,7 +714,7 @@ jobs:
             echo "::error::Aggregate issue filter returned invalid JSON"
             exit 1
           }
-          CANONICAL_AGGREGATE=$(jq -r 'if type=="array" then ([.[] | select(.state=="OPEN" and (.number|type=="number"))][0].number // (sort_by(.number) | .[0].number // empty)) else "" end' <<<"$AGGREGATES")
+          CANONICAL_AGGREGATE=$(jq -r 'if type=="array" then ([.[] | select(.state=="OPEN" and (.number|type=="number"))][0].number // "") else "" end' <<<"$AGGREGATES")
 
           if [[ "$MANUAL_COUNT" -eq 0 ]]; then
             while IFS= read -r resolved_issue; do
@@ -761,7 +726,7 @@ jobs:
               gh api --method PATCH "repos/$REPO/issues/$resolved_issue" \
                 -f state='closed' -f state_reason='completed' >/dev/null 2>&1 || true
             done < <(jq -r 'if type=="array" then [.[] | select((.number|type=="number")) | .number] [] else empty end' <<<"$AGGREGATES")
-            REPLACEMENTS_RAW=$(gh issue list --repo "$REPO" --state all --limit 100 \
+            REPLACEMENTS_RAW=$(gh issue list --repo "$REPO" --state open --limit 100 \
               --search '"Security Alerts Require Manual Review – Remaining Open Alerts" in:title' \
               --json number,title,state 2>/dev/null || echo '[]')
             while IFS= read -r resolved_issue; do
@@ -779,7 +744,7 @@ jobs:
             printf -v ALERT_SNAPSHOT '## Security alert snapshot\n\nObserved %s unhandled open CodeQL alert(s) by workflow run %s:\n\n%s\n' \
               "$MANUAL_COUNT" "$WORKFLOW_URL" "$ALERT_LINES"
 
-            REPLACEMENTS_RAW=$(gh issue list --repo "$REPO" --state all --limit 100 \
+            REPLACEMENTS_RAW=$(gh issue list --repo "$REPO" --state open --limit 100 \
               --search '"Security Alerts Require Manual Review – Remaining Open Alerts" in:title' \
               --json number,title,state,body)
             REPLACEMENTS_RAW=$(jq -c 'if type=="array" then . elif type=="object" then [. ] else [] end' <<<"$REPLACEMENTS_RAW")
@@ -804,10 +769,6 @@ jobs:
                 exit 1
               fi
             else
-              REPLACEMENT_STATE=$(jq -r '[.[] | select(.title=="Security Alerts Require Manual Review – Remaining Open Alerts")][0].state // "OPEN"' <<<"$REPLACEMENTS")
-              if [[ "$REPLACEMENT_STATE" == "CLOSED" ]]; then
-                gh issue reopen "$REPLACEMENT" --repo "$REPO" 2>/dev/null || true
-              fi
               gh issue edit "$REPLACEMENT" --repo "$REPO" \
                 --remove-label "stale" \
                 --add-label "security-review,help-wanted,automerge" 2>/dev/null || true

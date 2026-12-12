@@ -314,13 +314,13 @@ jobs:
           BRANCH="fix/auto-remediate-$(date -u +%Y%m%d-%H%M%S)"
           TRACKING_ISSUE_NUMBER=""
           TRACKING_ISSUE_URL=""
-          TRACKING_ISSUES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+          TRACKING_ISSUES=$(gh issue list --repo "$REPO" --state open --limit 100 \
             --search '"Security Alerts Require Manual Review – Remaining Open Alerts" in:title' \
             --json number,title,state 2>/dev/null || echo '[]')
           TRACKING_ISSUE_NUMBER=$(jq -r --arg title "Security Alerts Require Manual Review – Remaining Open Alerts" \
             '[.[] | select(.title==$title)][0].number // empty' <<<"$TRACKING_ISSUES")
           if [[ -z "$TRACKING_ISSUE_NUMBER" ]]; then
-            AGGREGATE_ISSUES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+            AGGREGATE_ISSUES=$(gh issue list --repo "$REPO" --state open --limit 100 \
               --search '"Security Alerts Require Manual Review" in:title' \
               --json number,title,state 2>/dev/null || echo '[]')
             TRACKING_ISSUE_NUMBER=$(jq -r --arg title "Security Alerts Require Manual Review" \
@@ -427,11 +427,11 @@ jobs:
             }]' > /tmp/open-alerts-all.json 2>/dev/null || echo '[]' > /tmp/open-alerts-all.json
 
           OPEN_ALERT_COUNT=$(jq 'length' /tmp/open-alerts-all.json)
-          AGGREGATES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+          AGGREGATES=$(gh issue list --repo "$REPO" --state open --limit 100 \
             --search '"Security Alerts Require Manual Review" in:title' \
             --json number,title,state)
           AGGREGATES=$(jq '[.[] | select(.title=="Security Alerts Require Manual Review")]' <<<"$AGGREGATES")
-          CANONICAL_AGGREGATE=$(jq -r '[.[] | select(.state=="OPEN")][0].number // ([.] | sort_by(.number) | .[0].number // empty)' <<<"$AGGREGATES")
+          CANONICAL_AGGREGATE=$(jq -r '[.[] | select(.state=="OPEN")][0].number // empty' <<<"$AGGREGATES")
 
           if [[ "$OPEN_ALERT_COUNT" -eq 0 ]]; then
             while IFS= read -r resolved_issue; do
@@ -447,7 +447,7 @@ jobs:
               "$OPEN_ALERT_COUNT" "$WORKFLOW_URL" \
               "$(jq -r '.[] | "- [\(.severity | ascii_upcase)] \(.rule) – \(.file):\(.line) – https://github.com/'"$REPO"'/security/code-scanning/\(.number)"' /tmp/open-alerts-all.json)"
 
-            REPLACEMENTS=$(gh issue list --repo "$REPO" --state all --limit 100 \
+            REPLACEMENTS=$(gh issue list --repo "$REPO" --state open --limit 100 \
               --search '"Security Alerts Require Manual Review – Remaining Open Alerts" in:title' \
               --json number,title,state,body)
             REPLACEMENT=$(jq -r '[.[] | select(.title=="Security Alerts Require Manual Review – Remaining Open Alerts")][0].number // empty' <<<"$REPLACEMENTS")
@@ -466,10 +466,6 @@ jobs:
                 exit 1
               fi
             else
-              REPLACEMENT_STATE=$(jq -r '[.[] | select(.title=="Security Alerts Require Manual Review – Remaining Open Alerts")][0].state // "OPEN"' <<<"$REPLACEMENTS")
-              if [[ "$REPLACEMENT_STATE" == "CLOSED" ]]; then
-                gh issue reopen "$REPLACEMENT" --repo "$REPO" 2>/dev/null || true
-              fi
               gh issue edit "$REPLACEMENT" --repo "$REPO" \
                 --remove-label "stale" \
                 --add-label "security-review,help-wanted,automerge" 2>/dev/null || true

@@ -993,7 +993,7 @@ PY
         assert_success
         run grep -F 'dev-control:security-tracking' "$workflow"
         assert_success
-        run grep -F 'state all' "$workflow"
+        run grep -F 'state open' "$workflow"
         assert_success
         run grep -F 'state_reason=' "$workflow"
         assert_success
@@ -1470,12 +1470,12 @@ PY
         run grep -F 'jq -e '"'"'(.comments | type) == "array"'"'"' /tmp/aggregate-history.json' "$workflow"
         assert_success
         run grep -F 'sort_by(.number) | .[0].number // empty' "$workflow"
-        assert_success
+        assert_failure
         run grep -F '([.] | sort_by(.number)' "$workflow"
         assert_failure
         run bash -c "set -e
-            canonical=\$(printf '%s' '[{\"number\":10,\"state\":\"CLOSED\"},{\"number\":9,\"state\":\"CLOSED\"},{\"number\":8,\"state\":\"CLOSED\"}]' | jq -r 'if type==\"array\" then ([.[] | select(.state==\"OPEN\" and (.number|type==\"number\"))][0].number // (sort_by(.number) | .[0].number // empty)) else \"\" end')
-            [[ \$canonical == \"8\" ]]"
+            canonical=\$(printf '%s' '[{\"number\":10,\"state\":\"CLOSED\"},{\"number\":9,\"state\":\"OPEN\"},{\"number\":8,\"state\":\"CLOSED\"}]' | jq -r 'if type==\"array\" then ([.[] | select(.state==\"OPEN\" and (.number|type==\"number\"))][0].number // \"\") else \"\" end')
+            [[ \$canonical == \"9\" ]]"
         assert_success
     done
 }
@@ -1499,9 +1499,9 @@ PY
         run grep -F 'MANUAL_COUNT=$(jq' "$workflow"
         assert_success
         run grep -F 'CLOSED_BUNDLE_PRS=$(jq' "$workflow"
-        assert_success
+        assert_failure
         run grep -F 'select(.state=="CLOSED") | select(.mergedAt == null) | select(.headRefName | startswith("fix/security-autofix-"))' "$workflow"
-        assert_success
+        assert_failure
         run grep -F 'branches: [main, master]' "$workflow"
         assert_success
         run grep -F 'security-remediation-${{ github.repository }}-${{ github.ref }}' "$workflow"
@@ -1626,6 +1626,36 @@ PY
         "$DC_DIR/workflows-templates/notify.yml"; do
         run grep -F 'cancel-in-progress: false' "$workflow"
         assert_success
+    done
+}
+
+@test "closed security bundles and issues are never reopened" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml" \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml"; do
+        run grep -F 'gh pr reopen "$BUNDLE_PR_NUMBER"' "$workflow"
+        assert_failure
+        run grep -F 'CLOSED_BUNDLE_PR=' "$workflow"
+        assert_failure
+        run grep -F 'CLOSED_BUNDLE_PRS=' "$workflow"
+        assert_failure
+        run grep -F 'gh issue reopen "$REPLACEMENT"' "$workflow"
+        assert_failure
+        run grep -F 'REPLACEMENT_STATE=' "$workflow"
+        assert_failure
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml" \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml"; do
+        run grep -F -- '--state open --limit 100' "$workflow"
+        assert_success
+        run grep -F 'gh issue list --repo "$REPO" --state all --limit 100' "$workflow"
+        assert_failure
     done
 }
 
