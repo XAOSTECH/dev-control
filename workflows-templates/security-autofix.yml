@@ -83,7 +83,7 @@ jobs:
         with:
           client-id: ${{ secrets['{{SECURITY_APP_ID_SECRET}}'] }}
           private-key: ${{ secrets['{{SECURITY_PRIVATE_KEY_SECRET}}'] }}
-          permission-actions: read
+          permission-actions: write
           permission-security-events: write
           permission-workflows: write
           permission-contents: write
@@ -623,35 +623,6 @@ jobs:
                 --add-label "security,automated,automerge" 2>/dev/null || true
               echo "Updated bundle PR #$BUNDLE_PR_NUMBER"
             fi
-
-            LAST_FIXED_NUMBER=$(sort -u /tmp/security-fixed-alert-numbers.txt | tail -n 1)
-            message_file=$(mktemp)
-            git show -s --format=%B HEAD | awk '
-              {
-                lower = tolower($0)
-                if (lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/) next
-                lines[++count] = $0
-              }
-              END {
-                while (count > 0 && lines[count] ~ /^[[:space:]]*$/) count--
-                for (i = 1; i <= count; i++) print lines[i]
-              }
-            ' > "$message_file"
-            printf '\nPR: #%s\n' "$BUNDLE_PR_NUMBER" >> "$message_file"
-            if [[ -n "$LAST_FIXED_NUMBER" ]]; then
-              printf 'CodeQL alert: https://github.com/%s/security/code-scanning/%s\n' "$REPO" "$LAST_FIXED_NUMBER" >> "$message_file"
-            fi
-            if [[ -n "$TRACKING_ISSUE_NUMBER" ]]; then
-              printf 'Tracking issue: #%s\n' "$TRACKING_ISSUE_NUMBER" >> "$message_file"
-            fi
-            printf 'Workflow run: %s\n' "$WORKFLOW_URL" >> "$message_file"
-            if [[ "$IDENTITY_OUTCOME" == "success" ]]; then
-              git commit --amend -S -F "$message_file"
-            else
-              git commit --amend -F "$message_file"
-            fi
-            rm -f "$message_file"
-            git push origin "$BUNDLE_BRANCH" --force-with-lease
 
             LEGACY_PRS=$(gh pr list --repo "$REPO" --state open --limit 100 \
               --json number,headRefName 2>/dev/null || echo '[]')

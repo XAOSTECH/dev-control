@@ -686,7 +686,8 @@ jobs:
               }
               mergeSha = rewrittenSha;
             } else if (expectedHead && pr.data.head.sha !== expectedHead) {
-              core.setFailed(`Head SHA changed for PR #${prNumber}; expected ${expectedHead}, got ${pr.data.head.sha}`);
+              core.warning(`Head SHA changed for PR #${prNumber}; expected ${expectedHead}, got ${pr.data.head.sha}. Waiting for a new validation artifact.`);
+              core.setOutput('merged_pr_numbers', '[]');
               return;
             }
 

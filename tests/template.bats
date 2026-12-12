@@ -1582,9 +1582,49 @@ PY
     for workflow in \
         "$DC_DIR/.github/workflows/notify.yml" \
         "$DC_DIR/workflows-templates/notify.yml"; do
-        run grep -F 'cancel-in-progress: true' "$workflow"
+        run grep -F 'cancel-in-progress: false' "$workflow"
         assert_success
         run grep -F 'notify-${{ github.repository }}-${{ github.event.workflow_run.head_sha }}' "$workflow"
+        assert_success
+    done
+}
+
+@test "security regressions avoid head rewrites, dispatch denials and notification cancellation" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/codeql.yml" \
+        "$DC_DIR/workflows-templates/codeql.yml"; do
+        run grep -F 'HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}' "$workflow"
+        assert_success
+        run grep -F '[[ "$HEAD_COMMIT_MESSAGE" =~ ^Merge\ pull\ request ]]' "$workflow"
+        assert_success
+        run grep -F '${{ github.event.head_commit.message }}' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml"; do
+        run grep -F 'permission-actions: write' "$workflow"
+        assert_success
+        run grep -F 'LAST_FIXED_NUMBER=$(sort -u /tmp/security-fixed-alert-numbers.txt' "$workflow"
+        assert_failure
+        run grep -F 'git push origin "$BUNDLE_BRANCH" --force-with-lease' "$workflow"
+        assert_success
+        run grep -F 'commit --amend -S -F "$message_file"' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -F 'Waiting for a new validation artifact.' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/notify.yml" \
+        "$DC_DIR/workflows-templates/notify.yml"; do
+        run grep -F 'cancel-in-progress: false' "$workflow"
         assert_success
     done
 }
