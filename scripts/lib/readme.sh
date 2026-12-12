@@ -97,8 +97,7 @@ readme_install_docs() {
     done
 }
 
-# Resolve the repository licence before badge generation. Prefer explicit metadata,
-# then local licence/cache/GitHub detection. Never emit "unknown" when an existing
+# Resolve the repository licence before badge generation. Prefer explicit metadata, then local licence/cache/GitHub detection. Never emit "unknown" when an existing
 # README badge already identifies a licence.
 readme_resolve_licence_type() {
     local candidate="${LICENCE_TYPE:-${LICENSE_TYPE:-}}"
@@ -197,8 +196,7 @@ readme_insert_badges() {
 
     readme_resolve_licence_type
 
-    # Patch both supported README locations only when present. Do not create
-    # a docs/README solely for a badge-only update when the repository uses root README.
+    # Patch both supported README locations only when present. Do not create a docs/README solely for a badge-only update when the repository uses root README.
     if [[ "${README_BADGES_SINGLE:-false}" != "true" ]]; then
         local patched=false
         if [[ -f "README.md" ]]; then
