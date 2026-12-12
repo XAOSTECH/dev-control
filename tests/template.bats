@@ -1383,6 +1383,27 @@ C
     assert_success
 }
 
+@test "security reconciliation validates alert and issue JSON arrays" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml"; do
+        run grep -F 'jq -e '"'"'type == "array"'"'"' /tmp/open-alerts-all.json' "$workflow"
+        assert_success
+        run grep -F 'jq -e '"'"'type == "array"'"'"' <<<"$AGGREGATES"' "$workflow"
+        assert_success
+        run grep -F 'jq -e '"'"'type == "array"'"'"' <<<"$REPLACEMENTS"' "$workflow"
+        assert_success
+        run grep -F 'ALERT_LINES=$(jq -r --arg repo "$REPO"' "$workflow"
+        assert_success
+        run grep -F 'Reconcile remaining security alerts' "$workflow"
+        assert_success
+        run grep -F 'source /tmp/remediation-summary.env' "$workflow"
+        assert_success
+        run grep -F '[[ -f /tmp/remediation-summary.env ]]' "$workflow"
+        assert_success
+    done
+}
+
 @test "security remediation run blocks stay under expression limit and have no duplicate loop terminator" {
     for workflow in \
         "$DC_DIR/.github/workflows/security-autofix.yml" \
@@ -1422,6 +1443,21 @@ PY
         "$DC_DIR/.github/workflows/auto-remediate.yml" \
         "$DC_DIR/workflows-templates/auto-remediate.yml"; do
         run grep -F 'apply_deterministic_source_fix()' "$workflow"
+        assert_success
+    done
+}
+
+@test "security reconciliation validates array JSON before indexing number fields" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml"; do
+        run grep -F 'type == "array"' "$workflow"
+        assert_success
+        run grep -F 'AGGREGATES_RAW=' "$workflow"
+        assert_success
+        run grep -F 'REPLACEMENTS_RAW=' "$workflow"
+        assert_success
+        run grep -F 'jq -r --arg repo "$REPO"' "$workflow"
         assert_success
     done
 }

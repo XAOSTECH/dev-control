@@ -574,12 +574,9 @@ jobs:
             fi
           done < <(jq -c '.[]' /tmp/alerts.json)
 
-          cat > /tmp/remediation-summary.env <<EOF
-          HARDCODED=$HARDCODED
-          AUTOFIXED=$AUTOFIXED
-          MANUAL=$MANUAL
-          SKIPPED=$SKIPPED
-          EOF
+          printf 'HARDCODED=%s\nAUTOFIXED=%s\nMANUAL=%s\nSKIPPED=%s\n' \
+            "$HARDCODED" "$AUTOFIXED" "$MANUAL" "$SKIPPED" \
+            > /tmp/remediation-summary.env
 
           echo "hardcoded=$HARDCODED" >> "$GITHUB_OUTPUT"
           echo "autofixed=$AUTOFIXED" >> "$GITHUB_OUTPUT"
@@ -593,6 +590,10 @@ jobs:
           WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          [[ -f /tmp/remediation-summary.env ]] || {
+            echo "::error::Remediation summary file missing after split step"
+            exit 1
+          }
           source /tmp/remediation-summary.env
 
           gh api "repos/$REPO/code-scanning/alerts?state=open&per_page=100" --paginate \
@@ -606,11 +607,24 @@ jobs:
               html_url:.html_url
             }]' > /tmp/open-alerts-all.json 2>/dev/null || echo '[]' > /tmp/open-alerts-all.json
 
+          jq -e 'type == "array"' /tmp/open-alerts-all.json >/dev/null 2>&1 || {
+            echo "::error::CodeQL alert reconciliation returned invalid JSON"
+            exit 1
+          }
+
           OPEN_ALERT_COUNT=$(jq 'length' /tmp/open-alerts-all.json)
-          AGGREGATES=$(gh issue list --repo "$REPO" --state all --limit 100 \
+          AGGREGATES_RAW=$(gh issue list --repo "$REPO" --state all --limit 100 \
             --search '"Security Alerts Require Manual Review" in:title' \
             --json number,title,state)
-          AGGREGATES=$(jq '[.[] | select(.title=="Security Alerts Require Manual Review")]' <<<"$AGGREGATES")
+          jq -e 'type == "array"' <<<"$AGGREGATES_RAW" >/dev/null 2>&1 || {
+            echo "::error::Aggregate issue query returned invalid JSON"
+            exit 1
+          }
+          AGGREGATES=$(jq '[.[] | select(.title=="Security Alerts Require Manual Review")]' <<<"$AGGREGATES_RAW")
+          jq -e 'type == "array"' <<<"$AGGREGATES" >/dev/null 2>&1 || {
+            echo "::error::Aggregate issue query returned invalid JSON"
+            exit 1
+          }
           CANONICAL_AGGREGATE=$(jq -r '[.[] | select(.state=="OPEN")][0].number // ([.] | sort_by(.number) | .[0].number // empty)' <<<"$AGGREGATES")
 
           if [[ "$OPEN_ALERT_COUNT" -eq 0 ]]; then
@@ -623,13 +637,24 @@ jobs:
                 -f state='closed' -f state_reason='completed' >/dev/null 2>&1 || true
             done < <(jq -r '.[].number' <<<"$AGGREGATES")
           elif [[ -n "$CANONICAL_AGGREGATE" ]]; then
+            ALERT_LINES=$(jq -r --arg repo "$REPO" '
+              [.[] | "- [\(.severity | ascii_upcase)] \(.rule) – \(.file):\(.line) – https://github.com/\($repo)/security/code-scanning/\(.number)"] | join("\n")
+            ' /tmp/open-alerts-all.json)
             printf -v ALERT_SNAPSHOT '## Security alert snapshot\n\nObserved %s open CodeQL alert(s) by workflow run %s:\n\n%s\n' \
-              "$OPEN_ALERT_COUNT" "$WORKFLOW_URL" \
-              "$(jq -r '.[] | "- [\(.severity | ascii_upcase)] \(.rule) – \(.file):\(.line) – https://github.com/'"$REPO"'/security/code-scanning/\(.number)"' /tmp/open-alerts-all.json)"
+              "$OPEN_ALERT_COUNT" "$WORKFLOW_URL" "$ALERT_LINES"
 
-            REPLACEMENTS=$(gh issue list --repo "$REPO" --state all --limit 100 \
+            REPLACEMENTS_RAW=$(gh issue list --repo "$REPO" --state all --limit 100 \
               --search '"Security Alerts Require Manual Review – Remaining Open Alerts" in:title' \
               --json number,title,state,body)
+            jq -e 'type == "array"' <<<"$REPLACEMENTS_RAW" >/dev/null 2>&1 || {
+              echo "::error::Replacement issue query returned invalid JSON"
+              exit 1
+            }
+            REPLACEMENTS=$REPLACEMENTS_RAW
+            jq -e 'type == "array"' <<<"$REPLACEMENTS" >/dev/null 2>&1 || {
+              echo "::error::Replacement issue query returned invalid JSON"
+              exit 1
+            }
             REPLACEMENT=$(jq -r '[.[] | select(.title=="Security Alerts Require Manual Review – Remaining Open Alerts")][0].number // empty' <<<"$REPLACEMENTS")
 
             if [[ -z "$REPLACEMENT" ]]; then
@@ -657,6 +682,10 @@ jobs:
             fi
 
             gh issue view "$CANONICAL_AGGREGATE" --repo "$REPO" --json title,body,comments > /tmp/aggregate-history.json
+            jq -e 'type == "object"' /tmp/aggregate-history.json >/dev/null 2>&1 || {
+              echo "::error::Aggregate issue history returned invalid JSON"
+              exit 1
+            }
             jq -r --arg run "$WORKFLOW_URL" --arg replacement "$REPLACEMENT" --arg repo "$REPO" '
               "## Consolidated tracking archive\n\n" +
               "<!-- dev-control:security-consolidation -->\n\n" +
