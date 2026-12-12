@@ -1545,6 +1545,50 @@ PY
     done
 }
 
+@test "CodeQL propagation skips inactive remediation and mutation fan-out" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/security-autofix.yml" \
+        "$DC_DIR/workflows-templates/security-autofix.yml"; do
+        run grep -F 'Detect remediation work' "$workflow"
+        assert_success
+        run grep -F 'No new security bundle work:' "$workflow"
+        assert_success
+        run grep -F 'if: steps.work.outputs.should_run == '"'"'true'"'"'' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/auto-remediate.yml" \
+        "$DC_DIR/workflows-templates/auto-remediate.yml"; do
+        run grep -F 'workflows: ["Bash Linting with ShellCheck"]' "$workflow"
+        assert_success
+        run grep -F 'workflows: ["CodeQL"' "$workflow"
+        assert_failure
+        run grep -F 'Both scans complete on $SHA' "$workflow"
+        assert_failure
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/codeql.yml" \
+        "$DC_DIR/workflows-templates/codeql.yml"; do
+        run grep -F 'Preflight workflow mutations' "$workflow"
+        assert_success
+        run grep -F 'should_run=true' "$workflow"
+        assert_success
+        run grep -F 'needs.preflight.outputs.should_run == '"'"'true'"'"'' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/notify.yml" \
+        "$DC_DIR/workflows-templates/notify.yml"; do
+        run grep -F 'cancel-in-progress: true' "$workflow"
+        assert_success
+        run grep -F 'notify-${{ github.repository }}-${{ github.event.workflow_run.head_sha }}' "$workflow"
+        assert_success
+    done
+}
+
 @test "CodeQL remediation commits and Copilot histories include clickable provenance" {
     for workflow in \
         "$DC_DIR/.github/workflows/security-autofix.yml" \
