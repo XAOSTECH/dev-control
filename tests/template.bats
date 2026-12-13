@@ -983,9 +983,9 @@ NODE
         "$DC_DIR/workflows-templates/security-autofix.yml"; do
         run grep -F 'permission-security-events: write' "$workflow"
         assert_success
-        run grep -F 'code-scanning/alerts/$NUMBER/autofix' "$workflow"
+        run grep -F 'code-scanning/alerts/$number/autofix' "$workflow"
         assert_success
-        run grep -F 'code-scanning/alerts/$NUMBER/autofix/commits' "$workflow"
+        run grep -F 'code-scanning/alerts/$number/autofix/commits' "$workflow"
         assert_success
         run grep -F 'record_manual_alert' "$workflow"
         assert_success
@@ -1036,15 +1036,17 @@ PY
         run grep -F 'fix/copilot-autofix-$NUMBER' "$workflow"
         assert_failure 1
         run grep -F 'COPILOT_AGENT_TOKEN' "$workflow"
-        assert_failure 1
+        assert_success
         run grep -F 'copilot-swe-agent[bot]' "$workflow"
-        assert_failure 1
-        run grep -F -- '--title "Copilot SWE: fix CodeQL alert' "$workflow"
-        assert_failure 1
-        run grep -F 'agents/repos/$REPO/tasks' "$workflow"
-        assert_failure 1
-        run grep -F 'assignees:["copilot-swe-agent[bot]"]' "$workflow"
-        assert_failure 1
+        assert_success
+        run grep -F 'github-agentic-autofix[bot]' "$workflow"
+        assert_success
+        run grep -F 'SWE_TITLE="Copilot SWE: fix CodeQL alert' "$workflow"
+        assert_success
+        run grep -F 'agent_assignment' "$workflow"
+        assert_success
+        run grep -F 'security-agent-fallback-alert-numbers.txt' "$workflow"
+        assert_success
         run grep -F '\nRule:' "$workflow"
         assert_failure 1
     done
@@ -1407,7 +1409,7 @@ EOF
     assert_success
 }
 
-@test "deterministic source fixes cover C#, C, C++ and Python CodeQL alerts" {
+@test "deterministic source fixes cover C#, C, C++, Python and JavaScript CodeQL alerts" {
     for workflow in \
         "$DC_DIR/.github/workflows/security-autofix.yml" \
         "$DC_DIR/workflows-templates/security-autofix.yml" \
@@ -1438,6 +1440,8 @@ EOF
         "$DC_DIR/.github/workflows/security-autofix.yml" \
         "$DC_DIR/workflows-templates/security-autofix.yml"; do
         run grep -F 'cs/useless-assignment-to-local' "$workflow"
+        assert_success
+        run grep -F 'js/unused-local-variable' "$workflow"
         assert_success
         run grep -F '.rule.severity == "note"' "$workflow"
         assert_success
@@ -1472,6 +1476,17 @@ C
 var pollTask = Task.Run(async () => PollAsync());
 Task<string> result = AwaitSomething();
 CS
+        cat > test.ts <<'TS'
+import {
+  parentalControlsMiddleware,
+  getSessionWithControls,
+  logChildActivity,
+  updateTimeTracking,
+  contentContainsBlockedTopics,
+  getBlockedTopicsForLevel,
+  checkTimeLimit,
+} from './lib/parental-controls';
+TS
         sed -i 's/size_t tensor_size = 3 \\* dst_width \\* dst_height;/size_t tensor_size = (size_t)3 * (size_t)dst_width * (size_t)dst_height;/g' test.c
         sed -i 's/size_t input_size = 3 \\* model_height \\* model_width;/size_t input_size = (size_t)3 * (size_t)model_height * (size_t)model_width;/g' test.c
         sed -i '/^if (db->games\\[i\\].signatures) {$/,+2d' test.c
@@ -1492,6 +1507,24 @@ CS
             }
             print;
         ' test.cs
+        node - test.ts 'Unused imports contentContainsBlockedTopics, getBlockedTopicsForLevel, logChildActivity, updateTimeTracking.' <<'NODE'
+const fs = require('fs');
+const file = process.argv[2];
+const message = process.argv[3];
+const match = message.match(/Unused imports?\s+(.+?)(?:\.|$)/i);
+const names = match[1].replace(/\.$/, '').split(/\s*(?:,|\band\b)\s*/).map(name => name.trim());
+let text = fs.readFileSync(file, 'utf8');
+text = text.replace(/import\s*\{([\s\S]*?)\}\s*from\s*(['"][^'"]+['"])\s*;?/g,
+  (statement, contents, moduleName) => {
+    const entries = contents.split(',').map(entry => entry.trim()).filter(Boolean);
+    const kept = entries.filter(entry => !names.includes(entry.split(/\s+as\s+/i)[0].trim()));
+    if (kept.length === entries.length) return statement;
+    if (kept.length === 0) return '';
+    if (contents.includes('\n')) return `import {\n  ${kept.join(',\n  ')},\n} from ${moduleName};`;
+    return `import { ${kept.join(', ')} } from ${moduleName};`;
+  });
+fs.writeFileSync(file, text);
+NODE
         ! grep -q '^import sys$' test.py
         ! grep -q 'last_timestamp' test.py
         grep -q '^else:$' test.py
@@ -1501,6 +1534,13 @@ CS
         grep -q 'S_IRUSR | S_IWUSR' test.c
         grep -q '^Task.Run(async () => PollAsync());$' test.cs
         grep -q '^AwaitSomething();$' test.cs
+        grep -q 'parentalControlsMiddleware' test.ts
+        grep -q 'getSessionWithControls' test.ts
+        grep -q 'checkTimeLimit' test.ts
+        ! grep -q 'logChildActivity' test.ts
+        ! grep -q 'updateTimeTracking' test.ts
+        ! grep -q 'contentContainsBlockedTopics' test.ts
+        ! grep -q 'getBlockedTopicsForLevel' test.ts
         rm -rf -- \"\$work\"
     "
     assert_success
@@ -1517,6 +1557,12 @@ CS
         run grep -F 'jq -e '"'"'type == "array"'"'"' <<<"$REPLACEMENTS_RAW"' "$workflow"
         assert_success
         run grep -F 'ALERT_LINES=$(jq -r --arg repo "$REPO"' "$workflow"
+        assert_success
+        run grep -F 'security-agent-fallback-alert-numbers.txt' "$workflow"
+        assert_success
+        run grep -F 'Copilot SWE: fix CodeQL alert' "$workflow"
+        assert_success
+        run grep -F 'github-agentic-autofix[bot]' "$workflow"
         assert_success
         run grep -F 'Reconcile remaining security alerts' "$workflow"
         assert_success
@@ -1535,13 +1581,19 @@ CS
         assert_success
         run grep -F 'done < <(jq -r '"'"'.[].number'"'"' /tmp/alerts.json)' "$workflow"
         assert_success
-        run grep -F 'REFRESHED_ALERT=$(gh api "repos/$REPO/code-scanning/alerts/$NUMBER"' "$workflow"
+        run grep -F 'REFRESHED_STATE=$(gh api "repos/$repo/code-scanning/alerts/$number"' "$workflow"
         assert_success
         run grep -F 'for copilot_attempt in $(seq 1 3); do' "$workflow"
         assert_success
         run grep -F 'Retrying Copilot Autofix for alert #' "$workflow"
         assert_success
         run grep -F 'COPILOT_COMMIT_SUCCEEDED=false' "$workflow"
+        assert_success
+        run grep -F 'COPILOT_FALLBACK=agentic' "$workflow"
+        assert_success
+        run grep -F 'github-agentic-autofix[bot]' "$workflow"
+        assert_success
+        run grep -F 'FORCE_RETRY' "$workflow"
         assert_success
         run grep -F 'skipping stale snapshot' "$workflow"
         assert_success

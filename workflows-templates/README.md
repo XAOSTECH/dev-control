@@ -21,7 +21,7 @@ This README is for maintainers editing templates in this repo. It is not copied 
 - `update.yml`: scheduled/manual dependency/repo maintenance automation.
 - `release.yml`: release/tag/changelog automation.
 - `sign-artifacts.yml`: reusable Authenticode code signing via SignPath.io (called standalone or from release.yml).
-- `security-autofix.yml`: per-alert CodeQL remediation with hardcoded fixes, Copilot Autofix REST commits, and a Copilot SWE task or issue fallback.
+- `security-autofix.yml`: per-alert CodeQL remediation with hardcoded fixes, reuse of existing Copilot Autofix suggestions, Agentic Autofix assignment and a Copilot SWE issue fallback.
 - `tree-viz.yml`: generate the git tree visualisation and commit it to `.github/static/tree-viz/` (manual dispatch or called by `update.yml`).
 
 ## Requisites by Template
@@ -35,6 +35,7 @@ This README is for maintainers editing templates in this repo. It is not copied 
 - Bot-guard templates use exact bot login values from `repoVars.env`:
   `{{BOT_APP_LOGIN}}` and `{{BOT_SYSTEM_LOGIN}}`. If `BOT_APP_LOGIN` is unset, `dc init` derives `<BOT_NAME>[bot]`; `BOT_SYSTEM_LOGIN` remains optional.
 - `codeql.yml` and `security-autofix.yml` require Code Scanning/Advanced Security features to be enabled.
+- `security-autofix.yml` also retries open alerts on a daily schedule and accepts `alert_numbers` plus `force_retry` workflow-dispatch inputs for targeted reruns.
 - `security-autofix.yml` needs `{{SECURITY_APP_ID_SECRET}}` and `{{SECURITY_PRIVATE_KEY_SECRET}}` for CodeQL and commit REST access.
 - For Copilot SWE fallback, set `{{COPILOT_AGENT_TOKEN_SECRET}}` to a fine-grained PAT or OAuth/user-to-server token that can start agent tasks and assign issues. GitHub App installation tokens are not accepted by the agent tasks API. The template falls back to `{{USER_TOKEN_SECRET}}` if no dedicated Copilot token is configured.
 - Agentic Autofix assignment is automatic for unresolved CodeQL alerts when Copilot SWE is enabled and the repository or organization policy allows Agentic Autofix. Repository or organization administrators may need to enable Agentic Autofix in GitHub settings and provide a fine-grained PAT or GitHub App user-to-server token; GitHub App installation-only tokens cannot assign the alert.
