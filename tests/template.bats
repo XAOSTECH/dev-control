@@ -983,6 +983,20 @@ NODE
         "$DC_DIR/workflows-templates/security-autofix.yml"; do
         run grep -F 'permission-security-events: write' "$workflow"
         assert_success
+        run grep -F 'types: [assigned]' "$workflow"
+        assert_success
+        run grep -F 'Route xaos-bot issue assignment' "$workflow"
+        assert_success
+        run grep -F "github.event.assignee.login == 'xaos-bot'" "$workflow"
+        assert_success
+        run grep -F 'github-agentic-autofix[bot]' "$workflow"
+        assert_success
+        run grep -F 'gh workflow run security-autofix.yml' "$workflow"
+        assert_success
+        run grep -F -- '--remove-assignee "$ASSIGNEE"' "$workflow"
+        assert_success
+        run grep -F 'dev-control:security-alert' "$workflow"
+        assert_success
         run grep -F 'code-scanning/alerts/$number/autofix' "$workflow"
         assert_success
         run grep -F 'code-scanning/alerts/$number/autofix/commits' "$workflow"

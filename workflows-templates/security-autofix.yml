@@ -6,6 +6,8 @@ name: Security Auto-Fix Bot
 on:
   schedule:
     - cron: '17 6 * * *'
+  issues:
+    types: [assigned]
   workflow_run:
     workflows: ["CodeQL"]
     types: [completed]
@@ -50,6 +52,103 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  route-xaos-bot-assignment:
+    name: Route xaos-bot issue assignment
+    runs-on: ubuntu-latest
+    if: github.event_name == 'issues' && github.event.action == 'assigned' && github.event.assignee.login == 'xaos-bot'
+    steps:
+      - name: Generate issue routing app token
+        id: routing_token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets['{{SECURITY_APP_ID_SECRET}}'] }}
+          private-key: ${{ secrets['{{SECURITY_PRIVATE_KEY_SECRET}}'] }}
+          permission-actions: write
+          permission-security-events: write
+          permission-contents: read
+          permission-issues: write
+
+      - name: Route assignment to Agentic Autofix or workflow dispatch
+        env:
+          GH_TOKEN: ${{ steps.routing_token.outputs.token }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.event.repository.default_branch }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body || '' }}
+          ASSIGNEE: ${{ github.event.assignee.login }}
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          [[ "$ASSIGNEE" == "xaos-bot" ]] || {
+            echo "Assignment is not for xaos-bot; no routing action"
+            exit 0
+          }
+
+          ALERT_NUMBER=$(printf '%s\n%s' "$ISSUE_TITLE" "$ISSUE_BODY" |
+            grep -oE 'security/code-scanning/[0-9]+|Copilot SWE: fix CodeQL alert #[0-9]+|dev-control:security-alert[^>]*number="[0-9]+"' |
+            grep -oE '[0-9]+' |
+            head -n 1 || true)
+
+          if [[ -n "$ALERT_NUMBER" ]]; then
+            ALERT_STATE=$(gh api "repos/$REPO/code-scanning/alerts/$ALERT_NUMBER" \
+              --jq '.state // "unknown"' 2>/dev/null || echo 'unknown')
+            if [[ "$ALERT_STATE" == "open" ]]; then
+              jq -n '{assignees:["github-agentic-autofix[bot]"]}' > /tmp/alert-assignment.json
+              if gh api --method PATCH \
+                --input /tmp/alert-assignment.json \
+                "repos/$REPO/code-scanning/alerts/$ALERT_NUMBER" >/dev/null 2>&1; then
+                gh issue comment "$ISSUE_NUMBER" --repo "$REPO" \
+                  --body "Routed this issue to Agentic Autofix for CodeQL alert #$ALERT_NUMBER. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+                gh issue edit "$ISSUE_NUMBER" --repo "$REPO" \
+                  --remove-assignee "$ASSIGNEE" 2>/dev/null || true
+                echo "Routed xaos-bot issue #$ISSUE_NUMBER to Agentic Autofix for alert #$ALERT_NUMBER"
+                exit 0
+              fi
+            elif [[ "$ALERT_STATE" == "fixed" || "$ALERT_STATE" == "dismissed" ]]; then
+              gh issue comment "$ISSUE_NUMBER" --repo "$REPO" \
+                --body "CodeQL alert #$ALERT_NUMBER is already $ALERT_STATE; no retry was dispatched. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+              gh issue edit "$ISSUE_NUMBER" --repo "$REPO" \
+                --remove-assignee "$ASSIGNEE" 2>/dev/null || true
+              echo "Alert #$ALERT_NUMBER is already $ALERT_STATE"
+              exit 0
+            else
+              echo "::warning::Could not verify open state for CodeQL alert #$ALERT_NUMBER (state=$ALERT_STATE)"
+            fi
+          fi
+
+          if [[ -n "$ALERT_NUMBER" ]]; then
+            if gh workflow run security-autofix.yml \
+              --repo "$REPO" \
+              --ref "$BASE_REF" \
+              --field "alert_numbers=$ALERT_NUMBER" \
+              --field "force_retry=true"; then
+              gh issue comment "$ISSUE_NUMBER" --repo "$REPO" \
+                --body "Routed xaos-bot issue assignment to the security remediation workflow for CodeQL alert #$ALERT_NUMBER. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+              gh issue edit "$ISSUE_NUMBER" --repo "$REPO" \
+                --remove-assignee "$ASSIGNEE" 2>/dev/null || true
+              echo "Dispatched targeted security rerun for alert #$ALERT_NUMBER"
+            else
+              gh issue comment "$ISSUE_NUMBER" --repo "$REPO" \
+                --body "Could not route this issue to Agentic Autofix or dispatch a security rerun; xaos-bot remains assigned. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+              exit 1
+            fi
+          elif gh workflow run security-autofix.yml \
+            --repo "$REPO" \
+            --ref "$BASE_REF" \
+            --field "force_retry=true"; then
+            gh issue comment "$ISSUE_NUMBER" --repo "$REPO" \
+              --body "Routed xaos-bot issue assignment to the security remediation workflow. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+            gh issue edit "$ISSUE_NUMBER" --repo "$REPO" \
+              --remove-assignee "$ASSIGNEE" 2>/dev/null || true
+            echo "Dispatched security rerun without an alert number"
+          else
+            gh issue comment "$ISSUE_NUMBER" --repo "$REPO" \
+              --body "Could not dispatch the security remediation workflow; xaos-bot remains assigned. Workflow run: $WORKFLOW_URL" 2>/dev/null || true
+            exit 1
+          fi
+
   autofix:
     name: Remediate security alerts
     runs-on: ubuntu-latest
