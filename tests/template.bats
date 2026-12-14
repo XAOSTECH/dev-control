@@ -1961,8 +1961,22 @@ PY
     done
 }
 
+@test "history fixer exposes an idempotent commit-message wrapper" {
+    run grep -F 'clean_commit_message_file' "$DC_DIR/scripts/lib/git/message.sh"
+    assert_success
+    run grep -F 'clean_current_commit_message' "$DC_DIR/scripts/lib/git/message.sh"
+    assert_success
+    run grep -F 'clean-current-message.sh' "$DC_DIR/scripts/lib/git/sign.sh"
+    assert_success
+    run grep -F 'clean_commit_message_file "$message_file"' "$DC_DIR/scripts/lib/git/sign.sh"
+    assert_success
+    run grep -F 'clean_commit_message_text "$msg"' "$DC_DIR/scripts/lib/git/dedu.sh"
+    assert_success
+}
+
 @test "commit provenance filters duplicate subject and body lines" {
     run bash -c "
+        f=\$(mktemp)
         printf 'chore: humanise hard-wrapped comments and prose\nchore: humanise hard-wrapped comments and prose\n\nRejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.\nRejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.\n\nPR: #43\nWorkflow run: https://example.invalid/run/43\n' |
         awk '{
             lower=tolower(\$0)
@@ -1970,11 +1984,12 @@ PY
             if (\$0 != \"\" && \$0 == previous) next
             previous=\$0
             print
-        }' > duplicate-message.out
-        test \$(grep -Fxc 'chore: humanise hard-wrapped comments and prose' duplicate-message.out) -eq 1
-        test \$(grep -Fxc 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.' duplicate-message.out) -eq 1
-        ! grep -q '^PR:' duplicate-message.out
-        ! grep -q '^Workflow run:' duplicate-message.out
+        }' > \"\$f\"
+        test \$(grep -Fxc 'chore: humanise hard-wrapped comments and prose' \"\$f\") -eq 1
+        test \$(grep -Fxc 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.' \"\$f\") -eq 1
+        ! grep -q '^PR:' \"\$f\"
+        ! grep -q '^Workflow run:' \"\$f\"
+        rm -f \"\$f\"
     "
     assert_success
 }

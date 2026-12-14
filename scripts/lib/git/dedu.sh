@@ -13,6 +13,8 @@
 #      every combined subject so nothing is silently discarded. CHANGELOG
 #      commits and any commit a v*/latest tag points at are pinned (never
 #      dropped).
+#      The shared commit-message cleaner also rewrites unique commits when
+#      their subject, body, paragraph or provenance lines contain duplicates.
 #   3. Reconstruct history with `git commit-tree` from the parent of the
 #      oldest in-range commit:
 #        - Duplicate groups collapse to a single commit using the FIRST
@@ -50,6 +52,13 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./message.sh
+    source "$SCRIPT_DIR/lib/git/message.sh"
+fi
+
+if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/message.sh"
 fi
 
 # Pinned tag commit SHAs (release/latest tags). Populated by _dedup_collect_pins; always defined so classification can run standalone.
@@ -153,7 +162,7 @@ _dedup_group_message() {
         [[ -z "$s" ]] && continue
         body+=$'\n'"- $s"
     done <<<"$subs"
-    printf '%s\n\n%s\n' "$headline" "$body"
+    clean_commit_message_text "$(printf '%s\n\n%s\n' "$headline" "$body")"
 }
 
 # Collect the commit SHAs that release/latest tags point at, so they are pinned against removal. Safe to call once per run; stale entries are harmless.
@@ -247,8 +256,16 @@ dedup_build_plan() {
                     PLAN_DUP_GROUPS=$((PLAN_DUP_GROUPS + 1))
                     PLAN_DUP_COMMITS=$((PLAN_DUP_COMMITS + ${cnt["$key"]} - 1))
                 else
-                    PLAN_EMIT_MSG+=("")
-                    PLAN_ROWS+=("keep|$h|$subj")
+                    local cleaned_msg
+                    cleaned_msg=$(clean_commit_message_text "$(git log -1 --format=%B "$h")")
+                    if [[ "$cleaned_msg" != "$(git log -1 --format=%B "$h")" ]]; then
+                        PLAN_EMIT_MSG+=("$cleaned_msg")
+                        PLAN_ROWS+=("clean|$h|$subj")
+                        PLAN_DUP_COMMITS=$((PLAN_DUP_COMMITS + 1))
+                    else
+                        PLAN_EMIT_MSG+=("")
+                        PLAN_ROWS+=("keep|$h|$subj")
+                    fi
                 fi
             else
                 PLAN_ROWS+=("drop|$h|$subj")
@@ -289,8 +306,16 @@ dedup_build_plan() {
                 PLAN_DUP_COMMITS=$((PLAN_DUP_COMMITS + run_count[$j] - 1))
             else
                 PLAN_EMIT_CDATE+=("")
-                PLAN_EMIT_MSG+=("")
-                PLAN_ROWS+=("keep|${run_first[$j]}|${run_subj[$j]}")
+                local cleaned_msg
+                cleaned_msg=$(clean_commit_message_text "$(git log -1 --format=%B "${run_first[$j]}")")
+                if [[ "$cleaned_msg" != "$(git log -1 --format=%B "${run_first[$j]}")" ]]; then
+                    PLAN_EMIT_MSG+=("$cleaned_msg")
+                    PLAN_ROWS+=("clean|${run_first[$j]}|${run_subj[$j]}")
+                    PLAN_DUP_COMMITS=$((PLAN_DUP_COMMITS + 1))
+                else
+                    PLAN_EMIT_MSG+=("")
+                    PLAN_ROWS+=("keep|${run_first[$j]}|${run_subj[$j]}")
+                fi
             fi
         done
     fi
@@ -322,6 +347,7 @@ dedup_run_round() {
         else
             msg=$(git log -1 --format=%B "$rep")
         fi
+        msg=$(clean_commit_message_text "$msg")
         an=$(git log -1 --format=%an "$rep")
         ae=$(git log -1 --format=%ae "$rep")
         ad=$(git log -1 --format=%aI "$rep")
@@ -419,7 +445,11 @@ deduplicate_mode() {
         esac
     done
     echo ""
-    print_info "Would squash ${CYAN}$PLAN_DUP_COMMITS${NC} commit(s) across ${CYAN}$PLAN_DUP_GROUPS${NC} group(s)"
+    if ((PLAN_DUP_GROUPS > 0)); then
+        print_info "Would squash ${CYAN}$PLAN_DUP_COMMITS${NC} commit(s) across ${CYAN}$PLAN_DUP_GROUPS${NC} group(s)"
+    else
+        print_info "Would clean duplicate text in ${CYAN}$PLAN_DUP_COMMITS${NC} commit(s)"
+    fi
 
     if [[ "$DRY_RUN" == "true" ]]; then
         echo ""
@@ -456,7 +486,11 @@ deduplicate_mode() {
         if dedup_run_round "$nest"; then
             total_groups=$((total_groups + ROUND_DUP_GROUPS))
             total_commits=$((total_commits + ROUND_DUP_COMMITS))
-            print_success "Round ${round}/${times}: squashed ${ROUND_DUP_COMMITS} commit(s) across ${ROUND_DUP_GROUPS} group(s)"
+            if ((ROUND_DUP_GROUPS > 0)); then
+                print_success "Round ${round}/${times}: squashed ${ROUND_DUP_COMMITS} commit(s) across ${ROUND_DUP_GROUPS} group(s)"
+            else
+                print_success "Round ${round}/${times}: cleaned duplicate text in ${ROUND_DUP_COMMITS} commit(s)"
+            fi
         else
             rc=$?
             if ((rc == 2)); then
@@ -488,7 +522,11 @@ deduplicate_mode() {
         print_success "Nest check: working tree identical to original (tree ${new_tip_tree:0:12} verified)"
     fi
 
-    print_success "Deduplicated $total_commits commit(s) across $total_groups group(s) in $round round(s)"
+    if ((total_groups > 0)); then
+        print_success "Deduplicated $total_commits commit(s) across $total_groups group(s) in $round round(s)"
+    else
+        print_success "Cleaned duplicate text in $total_commits commit(s) in $round round(s)"
+    fi
     echo ""
     echo -e "${BOLD}Resulting history:${NC}"
     git --no-pager log --format="%h %aI %s" "$RANGE" 2>/dev/null || git --no-pager log --oneline -10

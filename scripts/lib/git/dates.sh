@@ -31,6 +31,13 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./message.sh
+    source "$SCRIPT_DIR/lib/git/message.sh"
+fi
+
+if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/message.sh"
 fi
 
 # Ensure print functions are available (source print.sh before this)
@@ -179,9 +186,13 @@ author_name=$(git show -s --format=%an HEAD)
 author_email=$(git show -s --format=%ae HEAD)
 committer_name=$(git show -s --format=%cn HEAD)
 committer_email=$(git show -s --format=%ce HEAD)
+message_file=$(mktemp)
+git show -s --format=%B HEAD >"$message_file"
+clean_commit_message_file "$message_file"
 GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$date_part" \
   GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$date_part" \
-  git commit --amend --no-edit --allow-empty -S >/dev/null 2>&1 || { echo "[ERROR] git commit --amend -S failed" >&2; exit 1; }
+  git commit --amend -F "$message_file" --allow-empty -S >/dev/null 2>&1 || { rm -f "$message_file"; echo "[ERROR] git commit --amend -S failed" >&2; exit 1; }
+rm -f "$message_file"
 
 sig_status=$(git log -1 --format='%G?' HEAD 2>/dev/null || true)
 if [[ "$sig_status" != "G" ]]; then
@@ -322,9 +333,14 @@ apply_dates_from_preserve_map() {
             author_email=$(git show -s --format='%ae' HEAD)
             committer_name=$(git show -s --format='%cn' HEAD)
             committer_email=$(git show -s --format='%ce' HEAD)
+            local cleaned_commit_message
+            cleaned_commit_message=$(mktemp)
+            git show -s --format=%B HEAD >"$cleaned_commit_message"
+            clean_commit_message_file "$cleaned_commit_message"
             GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$date" \
                 GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$date" \
-                git commit --amend --no-edit -n -S >/dev/null 2>>"$logf" && success=true && break
+                git commit --amend -F "$cleaned_commit_message" -n -S >/dev/null 2>>"$logf" && success=true && break
+            rm -f "$cleaned_commit_message"
             sleep 0.1
         done
 

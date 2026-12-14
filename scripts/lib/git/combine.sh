@@ -43,6 +43,13 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./message.sh
+    source "$SCRIPT_DIR/lib/git/message.sh"
+fi
+
+if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/message.sh"
 fi
 
 # ============================================================================
@@ -116,6 +123,8 @@ combine_commits() {
     o_cd=$(git log -1 --format=%cI "$older")
     o_msg=$(git log -1 --format=%B "$older")
     n_msg=$(git log -1 --format=%B "$newer")
+    o_msg=$(clean_commit_message_text "$o_msg")
+    n_msg=$(clean_commit_message_text "$n_msg")
 
     local trailing
     trailing=$(git rev-list --count "${newer}..HEAD")
@@ -183,7 +192,7 @@ combine_commits() {
         local tree msg an ae ad cn ce cd
         if [[ "$c" == "$newer" ]]; then
             tree=$(git rev-parse "${newer}^{tree}")
-            msg="${o_msg}"$'\n\n'"${n_msg}"
+            msg=$(clean_commit_message_text "${o_msg}"$'\n\n'"${n_msg}")
             an="$o_an"
             ae="$o_ae"
             ad="$o_ad"
@@ -193,6 +202,7 @@ combine_commits() {
         else
             tree=$(git rev-parse "${c}^{tree}")
             msg=$(git log -1 --format=%B "$c")
+            msg=$(clean_commit_message_text "$msg")
             an=$(git log -1 --format=%an "$c")
             ae=$(git log -1 --format=%ae "$c")
             ad=$(git log -1 --format=%aI "$c")

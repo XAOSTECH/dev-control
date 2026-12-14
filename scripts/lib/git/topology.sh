@@ -26,6 +26,13 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./message.sh
+    source "$SCRIPT_DIR/lib/git/message.sh"
+fi
+
+if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/message.sh"
 fi
 
 # ============================================================================
@@ -56,6 +63,7 @@ linearise_range_to_branch() {
         committer_email=$(git show -s --format='%ce' "$c")
         committer_date=$(git show -s --format='%cI' "$c")
         commit_msg=$(git log -1 --format=%B "$c")
+        commit_msg=$(clean_commit_message_text "$commit_msg")
 
         GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$author_date" \
             GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$committer_date" \
@@ -102,6 +110,7 @@ preserve_and_sign_topology_range_to_branch() {
         committer_email=$(git show -s --format='%ce' "$c")
         committer_date=$(git show -s --format='%cI' "$c")
         commit_msg=$(git log -1 --format=%B "$c")
+        commit_msg=$(clean_commit_message_text "$commit_msg")
         print_info "Recreating + signing commit: ${c:0:7} with date: $author_date"
 
         parent_args=()
@@ -209,6 +218,7 @@ preserve_topology_range_to_branch() {
             author_date=$(git show -s --format='%aI' "$c")
         fi
         commit_msg=$(git log -1 --format=%B "$c")
+        commit_msg=$(clean_commit_message_text "$commit_msg")
 
         parent_args=()
         for p in $(git rev-list --parents -n 1 "$c" | cut -d' ' -f2-); do
@@ -318,7 +328,7 @@ sign_preserved_topology_branch() {
     # Rebase with merge-preserving sign
     # Just sign the commits; dates will be restored by recreate_history_with_dates
     # Remove -n flag to allow proper date handling
-    if git rebase -f --rebase-merges -x "git commit --amend --no-edit -S" --root >/dev/null 2>&1; then
+    if git rebase -f --rebase-merges -x "bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\" --sign" --root >/dev/null 2>&1; then
         print_success "Signed preserved-topology branch created: $tmp_branch"
         return 0
     else
@@ -363,6 +373,7 @@ atomic_preserve_range_to_branch() {
         committer_email=$(git show -s --format='%ce' "$c")
         committer_date=$(git show -s --format='%cI' "$c")
         commit_msg=$(git log -1 --format=%B "$c")
+        commit_msg=$(clean_commit_message_text "$commit_msg")
 
         parent_args=()
         for p in $(git rev-list --parents -n 1 "$c" | cut -d' ' -f2-); do
@@ -396,7 +407,7 @@ atomic_preserve_range_to_branch() {
         echo "[atomic] Amending/signing commit: $new_sha -> date: $author_date" | tee -a "$logf"
         GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$author_date" \
             GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$committer_date" \
-            git commit --amend --no-edit -n -S >>"$logf" 2>&1 || true
+            bash "${SCRIPT_DIR}/lib/git/clean-current-message.sh" --sign >>"$logf" 2>&1 || true
 
         signed_sha=$(git rev-parse HEAD)
         if [[ -z "$signed_sha" ]]; then

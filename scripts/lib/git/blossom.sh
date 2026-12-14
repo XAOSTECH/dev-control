@@ -28,6 +28,13 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./message.sh
+    source "$SCRIPT_DIR/lib/git/message.sh"
+fi
+
+if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/message.sh"
 fi
 
 # ============================================================================
@@ -180,7 +187,11 @@ blossom_prompt_message() {
     if read -u 3 -rp "New commit message (blank to keep existing): " new; then :; else
         read -rp "New commit message (blank to keep existing): " new
     fi
-    BLOSSOM_NEW_MSG="$new"
+    if [[ -n "$new" ]]; then
+        BLOSSOM_NEW_MSG=$(clean_commit_message_text "$new")
+    else
+        BLOSSOM_NEW_MSG=""
+    fi
 }
 
 blossom_mode() {
@@ -265,7 +276,7 @@ blossom_mode() {
 
     # Step 1: launch the rebase, auto-flipping pick→edit on the first line (the target)
     print_info "Starting interactive rebase at ${target_hash:0:7}^"
-    if ! GIT_SEQUENCE_EDITOR="sed -i '1s/^pick/edit/'" git rebase -i "${target_hash}^"; then
+    if ! GIT_SEQUENCE_EDITOR="sed -i -e '1s/^pick/edit/' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"'" git rebase -i "${target_hash}^"; then
         print_error "Rebase failed to start (or stopped on a conflict)"
         blossom_offer_abort || true
         [[ "$had_stash" == "true" ]] && git stash pop --quiet 2>/dev/null || true
@@ -311,6 +322,14 @@ blossom_mode() {
 
     # Step 4: amend.  If nothing staged AND no message change, allow --no-edit fast path.
     local amend_args=(--no-verify)
+    if [[ -z "$BLOSSOM_NEW_MSG" ]]; then
+        local current_message cleaned_message
+        current_message=$(git log -1 --format=%B HEAD 2>/dev/null)
+        cleaned_message=$(clean_commit_message_text "$current_message")
+        if [[ "$cleaned_message" != "$current_message" ]]; then
+            BLOSSOM_NEW_MSG="$cleaned_message"
+        fi
+    fi
     if [[ -n "$BLOSSOM_NEW_MSG" ]]; then
         amend_args+=(-m "$BLOSSOM_NEW_MSG")
     else

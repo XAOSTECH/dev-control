@@ -29,6 +29,13 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./message.sh
+    source "$SCRIPT_DIR/lib/git/message.sh"
+fi
+
+if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/message.sh"
 fi
 
 # ============================================================================
@@ -304,6 +311,7 @@ append_preserved_coauthor() {
     fi
 
     printf '\nCo-authored-by: %s <%s>\n' "$name" "$email" >>"$message_file"
+    clean_commit_message_file "$message_file"
     return 0
 }
 
@@ -407,6 +415,7 @@ recreate_sign_range_commit_tree() {
         local original_committer_name="$committer_name"
         local original_committer_email="$committer_email"
         git show -s --format='%B' "$c" >"$message_file"
+        clean_commit_message_file "$message_file"
 
         if [[ "${REAUTHOR_MODE:-false}" == "true" ]]; then
             author_name=$(git config user.name 2>/dev/null || echo "$author_name")
@@ -456,6 +465,7 @@ recreate_sign_range_commit_tree() {
                     print_info "Preserved original author $original_author_name <$original_author_email> as Co-authored-by for commit ${c:0:7}"
                 fi
             fi
+            clean_commit_message_file "$message_file"
             new_sha=$(
                 GIT_AUTHOR_NAME="$author_name" \
                     GIT_AUTHOR_EMAIL="$author_email" \
@@ -478,6 +488,7 @@ recreate_sign_range_commit_tree() {
                 return 1
             fi
         else
+            clean_commit_message_file "$message_file"
             new_sha=$(
                 GIT_AUTHOR_NAME="$author_name" \
                     GIT_AUTHOR_EMAIL="$author_email" \
@@ -794,12 +805,12 @@ sign_mode() {
 
     # Prepare sequence editor to insert an exec to re-sign after each pick and merge
     # --allow-empty is required so merge commits that become empty in rebase don't abort.
-    local amend_cmd="git commit --amend --no-edit -n --allow-empty"
+    local amend_cmd="bash \"$SCRIPT_DIR/lib/git/clean-current-message.sh\""
     if [[ "$REAUTHOR_MODE" == "true" ]]; then
         amend_cmd+=" --reset-author"
     fi
     if [[ "$SIGN_MODE" == "true" ]]; then
-        amend_cmd+=" -S"
+        amend_cmd+=" --sign"
     fi
     local seq_editor_cmd="sed -i -e '/^pick /a exec ${amend_cmd}' -e '/^merge /a exec ${amend_cmd}'"
 

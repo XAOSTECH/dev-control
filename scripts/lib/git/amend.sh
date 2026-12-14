@@ -34,6 +34,13 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./message.sh
+    source "$SCRIPT_DIR/lib/git/message.sh"
+fi
+
+if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/message.sh"
 fi
 
 # ============================================================================
@@ -65,7 +72,7 @@ amend_single_commit() {
     echo ""
 
     # Use git rebase -i with GIT_EDITOR to auto-mark as edit
-    EDITOR="sed -i '0,/^pick ${target_hash:0:7}/s/^pick/edit/'" GIT_SEQUENCE_EDITOR="sed -i '0,/^pick ${target_hash:0:7}/s/^pick/edit/'" \
+    EDITOR="sed -i '0,/^pick ${target_hash:0:7}/s/^pick/edit/'" GIT_SEQUENCE_EDITOR="sed -i -e '0,/^pick ${target_hash:0:7}/s/^pick/edit/' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"'" \
         git rebase -i "$parent" || true
 
     echo ""
@@ -83,6 +90,20 @@ amend_single_commit() {
             git add -A 2>/dev/null || true
         fi
     fi
+
+    local cleaned_message_file original_message_file
+    original_message_file=$(mktemp)
+    cleaned_message_file=$(mktemp)
+    git show -s --format=%B HEAD >"$original_message_file"
+    cp "$original_message_file" "$cleaned_message_file"
+    clean_commit_message_file "$cleaned_message_file"
+    if ! cmp -s "$original_message_file" "$cleaned_message_file"; then
+        print_info "Cleaning duplicate text from the target commit message"
+        git commit --amend --no-verify -F "$cleaned_message_file"
+    elif ! git diff --cached --quiet; then
+        git commit --amend --no-verify --no-edit
+    fi
+    rm -f "$original_message_file" "$cleaned_message_file"
 
     # Auto-continue rebase without waiting for user input
     print_info "Auto-continuing rebase..."

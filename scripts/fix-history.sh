@@ -12,6 +12,7 @@
 #   - Run safe harnesses that create backup bundles for inspection
 #   - Cleanup temporary backup tags/branches and harness artifacts
 #   - Verify changes before applying (supports --dry-run)
+#   - Sweep duplicate commit-message lines, paragraphs and provenance across rewriting operations
 #
 # Usage examples:
 #   ./scripts/fix-history.sh                    # Interactive mode (edit last 10 commits)
@@ -48,6 +49,7 @@ source "$SCRIPT_DIR/lib/git/rewrite.sh"
 source "$SCRIPT_DIR/lib/git/reconstruct.sh"
 source "$SCRIPT_DIR/lib/git/amend.sh"
 source "$SCRIPT_DIR/lib/git/sign.sh"
+source "$SCRIPT_DIR/lib/git/message.sh"
 source "$SCRIPT_DIR/lib/git/drop.sh"
 source "$SCRIPT_DIR/lib/git/restore.sh"
 source "$SCRIPT_DIR/lib/git/blossom.sh"
@@ -269,6 +271,10 @@ Options:
   --dedu, --deduplicate     Squash consecutive commits that share an identical
                              subject line into the first commit of each run.
                              (--dedup is accepted as an alias.)
+                             Every dedup reconstruction, sign recreation and
+                             commit combine also runs the shared idempotent
+                             commit-message cleaner for repeated subject/body
+                             lines and repeated PR/workflow provenance.
                              Preserves the first commit's author date/name/email,
                              refreshes the committer date, and discards the later
                              duplicates' changes (resets to the first commit's tree).
@@ -890,7 +896,7 @@ edit_commit_message() {
     read -rp "> " new_subject
 
     if [[ -n "$new_subject" ]]; then
-        echo "$new_subject"
+        clean_commit_message_text "$new_subject"
     else
         echo "$current_subject"
     fi
@@ -1957,9 +1963,14 @@ main() {
 
         # Amend target commit with its ORIGINAL dates
         print_info "Amending target commit..."
+        local cleaned_target_message
+        cleaned_target_message=$(mktemp)
+        git show -s --format=%B HEAD >"$cleaned_target_message"
+        clean_commit_message_file "$cleaned_target_message"
         GIT_AUTHOR_DATE="$original_target_author" \
             GIT_COMMITTER_DATE="$original_target_committer" \
-            git commit --amend --no-edit --quiet
+            git commit --amend --no-verify -F "$cleaned_target_message" --quiet
+        rm -f "$cleaned_target_message"
 
         print_success "Target commit amended (date preserved: $original_target_author)"
 
@@ -2011,9 +2022,14 @@ REBASE_EOF
             read -rp "New date: " new_date
 
             if [[ -n "$new_date" ]]; then
+                local cleaned_current_message
+                cleaned_current_message=$(mktemp)
+                git show -s --format=%B HEAD >"$cleaned_current_message"
+                clean_commit_message_file "$cleaned_current_message"
                 GIT_AUTHOR_DATE="$new_date" \
                     GIT_COMMITTER_DATE="$new_date" \
-                    git commit --amend --no-edit --quiet
+                    git commit --amend --no-verify -F "$cleaned_current_message" --quiet
+                rm -f "$cleaned_current_message"
                 print_success "Date updated to: $new_date"
             fi
         fi

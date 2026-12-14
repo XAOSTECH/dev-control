@@ -38,6 +38,13 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./message.sh
+    source "$SCRIPT_DIR/lib/git/message.sh"
+fi
+
+if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/message.sh"
 fi
 
 # Directories reconcile never treats as embedded-repo clutter.
@@ -74,6 +81,8 @@ _reconcile_register_gitlink() {
 _reconcile_commit() {
     local root="$1" subject="$2" body="$3"
     shift 3
+    subject=$(clean_commit_message_text "$subject")
+    body=$(clean_commit_message_text "$body")
     local p
     for p in "$@"; do
         git -C "$root" add -- "$p" 2>/dev/null || true

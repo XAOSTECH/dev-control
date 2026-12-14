@@ -45,6 +45,80 @@ teardown() {
     rm -rf "$REPO_DIR"
 }
 
+@test "commit message cleaner removes duplicate lines paragraphs and provenance" {
+    run bash -c "
+        set -e
+        source '$BATS_TEST_DIRNAME/../scripts/lib/git/message.sh'
+        f=\$(mktemp)
+        cat > \"\$f\" <<'EOF'
+chore: humanise hard-wrapped comments and prose
+chore: humanise hard-wrapped comments and prose
+
+Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.
+Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.
+
+PR: #43
+Workflow run: https://example.invalid/run/43
+PR: #43
+Workflow run: https://example.invalid/run/43
+EOF
+        clean_commit_message_file \"\$f\"
+        cp \"\$f\" \"\$f.first\"
+        clean_commit_message_file \"\$f\"
+        cmp -s \"\$f\" \"\$f.first\"
+        test \$(grep -Fxc 'chore: humanise hard-wrapped comments and prose' \"\$f\") -eq 1
+        test \$(grep -Fxc 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.' \"\$f\") -eq 1
+        test \$(grep -Fxc 'PR: #43' \"\$f\") -eq 1
+        test \$(grep -Fxc 'Workflow run: https://example.invalid/run/43' \"\$f\") -eq 1
+    "
+    assert_success
+}
+
+@test "clean-current-message wrapper is idempotent" {
+    run bash -c "
+        set -e
+        cd '$REPO_DIR'
+        git commit --allow-empty -m 'chore: humanise hard-wrapped comments and prose' -m 'chore: humanise hard-wrapped comments and prose' -m 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.' -m 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.' -q
+        bash '$BATS_TEST_DIRNAME/../scripts/lib/git/clean-current-message.sh'
+        before=\$(git rev-parse HEAD)
+        bash '$BATS_TEST_DIRNAME/../scripts/lib/git/clean-current-message.sh'
+        after=\$(git rev-parse HEAD)
+        test \"\$before\" = \"\$after\"
+        test \$(git show -s --format='%B' HEAD | grep -Fxc 'chore: humanise hard-wrapped comments and prose') -eq 1
+        test \$(git show -s --format='%B' HEAD | grep -Fxc 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.') -eq 1
+    "
+    assert_success
+}
+
+@test "sign recreation cleans duplicate commit messages" {
+    run bash -c "
+        set -e
+        cd '$REPO_DIR'
+        git commit --allow-empty -m 'chore: humanise hard-wrapped comments and prose' -m 'chore: humanise hard-wrapped comments and prose' -m 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.' -m 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.' -q
+        source '$BATS_TEST_DIRNAME/../scripts/lib/colours.sh'
+        source '$BATS_TEST_DIRNAME/../scripts/lib/print.sh'
+        source '$BATS_TEST_DIRNAME/../scripts/lib/git/sign.sh'
+        RANGE='HEAD~1..HEAD'
+        SIGN_MODE=false
+        REAUTHOR_MODE=false
+        ORIGINAL_BRANCH='main'
+        recreate_sign_range_commit_tree \"\$RANGE\"
+        test \$(git show -s --format='%B' HEAD | grep -Fxc 'chore: humanise hard-wrapped comments and prose') -eq 1
+        test \$(git show -s --format='%B' HEAD | grep -Fxc 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.') -eq 1
+    "
+    assert_success
+}
+
+@test "dedu also cleans duplicate text in a unique commit" {
+    local clean_base
+    clean_base=$(git rev-parse HEAD)
+    git commit --allow-empty -m 'fix: unique commit message' -m 'Repeated body line' -m 'Repeated body line' -q
+
+    run bash -c "printf 'y\nn\n' | bash '$FIX' --dedu --no-cleanup --range ${clean_base}..HEAD"
+    assert_success
+    test "$(git show -s --format='%B' HEAD | grep -Fxc 'Repeated body line')" -eq 1
+}
+
 @test "inclusive SHA range normalises to the target parent and HEAD" {
     local target
     target=$(git rev-parse HEAD~3)

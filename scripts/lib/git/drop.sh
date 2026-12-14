@@ -29,6 +29,13 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./message.sh
+    source "$SCRIPT_DIR/lib/git/message.sh"
+fi
+
+if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/message.sh"
 fi
 
 # ============================================================================
@@ -177,6 +184,7 @@ drop_multiple_commits() {
         short=$(git rev-parse --short "$sha")
         seq_editor+=" -e '/^pick .*${short}/s/^pick/drop/' -e '/^merge .*${short}/s/^merge/drop/'"
     done
+    seq_editor+=" -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"'"
 
     print_info "Dropping ${#full[@]} commits in one rebase onto ${parent:0:7}"
     if [[ "$DRY_RUN" == "true" ]]; then
@@ -246,7 +254,7 @@ drop_single_commit() {
         local short
         short=$(git rev-parse --short "$target_hash")
         # Match both 'pick' and 'merge' commands - the target might be a merge commit
-        export GIT_SEQUENCE_EDITOR="sed -i -e '/^pick .*${short}/s/^pick/drop/' -e '/^merge .*${short}/s/^merge/drop/'"
+            export GIT_SEQUENCE_EDITOR="sed -i -e '/^pick .*${short}/s/^pick/drop/' -e '/^merge .*${short}/s/^merge/drop/' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"'"
 
         if [[ "$DRY_RUN" == "true" ]]; then
             print_info "DRY RUN: would drop commit ${short}"

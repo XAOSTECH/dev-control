@@ -41,6 +41,13 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./message.sh
+    source "$SCRIPT_DIR/lib/git/message.sh"
+fi
+
+if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/message.sh"
 fi
 
 # ============================================================================
@@ -117,7 +124,7 @@ recreate_history_with_dates() {
         fi
 
         # Insert exec that runs the helper with the dates file as an argument (use /bin/bash to avoid exec path issues)
-        export GIT_SEQUENCE_EDITOR="sed -i -e '/^pick /a exec /bin/bash $helper_script \"$TEMP_ALL_DATES\"' -e '/^merge /a exec /bin/bash $helper_script \"$TEMP_ALL_DATES\"'"
+        export GIT_SEQUENCE_EDITOR="sed -i -e '/^pick /a exec /bin/bash $helper_script \"$TEMP_ALL_DATES\"' -e '/^merge /a exec /bin/bash $helper_script \"$TEMP_ALL_DATES\"' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"'"
         export GIT_EDITOR=:
 
         print_info "Running rebase to apply captured dates (may take a while)"
@@ -161,9 +168,14 @@ recreate_history_with_dates() {
 
     print_info "Step 1/3: Adding dummy file to trigger commit rewrite..."
     print_info "Step 2/3: Amending HEAD with date: $head_new_date"
+    local cleaned_head_message
+    cleaned_head_message=$(mktemp)
+    git show -s --format=%B HEAD >"$cleaned_head_message"
+    clean_commit_message_file "$cleaned_head_message"
     GIT_AUTHOR_DATE="$head_new_date" \
         GIT_COMMITTER_DATE="$head_new_date" \
-        git commit --amend --no-edit || {
+        git commit --amend -F "$cleaned_head_message" || {
+            rm -f "$cleaned_head_message"
             print_error "Failed to amend HEAD for date restoration"
             rm -f "$dummy_file"
             return 1
@@ -172,9 +184,12 @@ recreate_history_with_dates() {
     print_info "Step 3/3: Removing dummy file and finalising amend"
     rm -f "$dummy_file"
     git rm -f "$dummy_file" 2>/dev/null || true
+    git show -s --format=%B HEAD >"$cleaned_head_message"
+    clean_commit_message_file "$cleaned_head_message"
     GIT_AUTHOR_DATE="$head_new_date" \
         GIT_COMMITTER_DATE="$head_new_date" \
-        git commit --amend --no-edit || print_warning "Final amend failed"
+        git commit --amend -F "$cleaned_head_message" || print_warning "Final amend failed"
+    rm -f "$cleaned_head_message"
 
     print_success "Fallback date restoration complete"
 
@@ -521,6 +536,7 @@ reconstruct_history_without_commit() {
             orig_author_name=$(git show -s --format='%an' "$commit" 2>/dev/null || true)
             orig_author_email=$(git show -s --format='%ae' "$commit" 2>/dev/null || true)
             commit_msg=$(git log -1 --format=%B "$commit")
+            commit_msg=$(clean_commit_message_text "$commit_msg")
 
             parent_args=()
             for p in $parents; do
@@ -555,9 +571,14 @@ reconstruct_history_without_commit() {
             orig_author_name=$(git show -s --format='%an' "$commit" 2>/dev/null || true)
             orig_author_email=$(git show -s --format='%ae' "$commit" 2>/dev/null || true)
             if [[ -n "$orig_author_name" && -n "$orig_author_email" && -n "$commit_date" ]]; then
+                local cleaned_cherry_message
+                cleaned_cherry_message=$(mktemp)
+                git show -s --format=%B HEAD >"$cleaned_cherry_message"
+                clean_commit_message_file "$cleaned_cherry_message"
                 GIT_AUTHOR_NAME="$orig_author_name" GIT_AUTHOR_EMAIL="$orig_author_email" \
                     GIT_AUTHOR_DATE="$commit_date" GIT_COMMITTER_DATE="$commit_date" \
-                    git commit --amend --no-edit --no-verify >/dev/null 2>&1 || true
+                    git commit --amend -F "$cleaned_cherry_message" --no-verify >/dev/null 2>&1 || true
+                rm -f "$cleaned_cherry_message"
             fi
 
             # Map original -> new sha for future merge recreation
@@ -587,9 +608,14 @@ reconstruct_history_without_commit() {
                     orig_author_name=$(git show -s --format='%an' "$commit" 2>/dev/null || true)
                     orig_author_email=$(git show -s --format='%ae' "$commit" 2>/dev/null || true)
                     if [[ -n "$orig_author_name" && -n "$orig_author_email" && -n "$commit_date" ]]; then
+                        local cleaned_continue_message
+                        cleaned_continue_message=$(mktemp)
+                        git show -s --format=%B HEAD >"$cleaned_continue_message"
+                        clean_commit_message_file "$cleaned_continue_message"
                         GIT_AUTHOR_NAME="$orig_author_name" GIT_AUTHOR_EMAIL="$orig_author_email" \
                             GIT_AUTHOR_DATE="$commit_date" GIT_COMMITTER_DATE="$commit_date" \
-                            git commit --amend --no-edit --no-verify >/dev/null 2>&1 || true
+                            git commit --amend -F "$cleaned_continue_message" --no-verify >/dev/null 2>&1 || true
+                        rm -f "$cleaned_continue_message"
                     fi
 
                     # Map original -> new sha
