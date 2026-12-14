@@ -328,7 +328,7 @@ sign_preserved_topology_branch() {
     # Rebase with merge-preserving sign
     # Just sign the commits; dates will be restored by recreate_history_with_dates
     # Remove -n flag to allow proper date handling
-    if git rebase -f --rebase-merges -x "bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\" --sign" --root >/dev/null 2>&1; then
+    if git rebase -f --rebase-merges -x "bash \"${SCRIPT_DIR}/lib/git/message.sh\" --clean-current --sign" --root >/dev/null 2>&1; then
         print_success "Signed preserved-topology branch created: $tmp_branch"
         return 0
     else
@@ -407,7 +407,7 @@ atomic_preserve_range_to_branch() {
         echo "[atomic] Amending/signing commit: $new_sha -> date: $author_date" | tee -a "$logf"
         GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$author_date" \
             GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$committer_date" \
-            bash "${SCRIPT_DIR}/lib/git/clean-current-message.sh" --sign >>"$logf" 2>&1 || true
+            bash "${SCRIPT_DIR}/lib/git/message.sh" --clean-current --sign >>"$logf" 2>&1 || true
 
         signed_sha=$(git rev-parse HEAD)
         if [[ -z "$signed_sha" ]]; then

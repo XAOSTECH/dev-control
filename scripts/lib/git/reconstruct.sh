@@ -124,7 +124,7 @@ recreate_history_with_dates() {
         fi
 
         # Insert exec that runs the helper with the dates file as an argument (use /bin/bash to avoid exec path issues)
-        export GIT_SEQUENCE_EDITOR="sed -i -e '/^pick /a exec /bin/bash $helper_script \"$TEMP_ALL_DATES\"' -e '/^merge /a exec /bin/bash $helper_script \"$TEMP_ALL_DATES\"' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"'"
+        export GIT_SEQUENCE_EDITOR="sed -i -e '/^pick /a exec /bin/bash $helper_script \"$TEMP_ALL_DATES\"' -e '/^merge /a exec /bin/bash $helper_script \"$TEMP_ALL_DATES\"' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/message.sh\" --clean-current' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/message.sh\" --clean-current'"
         export GIT_EDITOR=:
 
         print_info "Running rebase to apply captured dates (may take a while)"

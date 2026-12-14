@@ -74,14 +74,14 @@ EOF
     assert_success
 }
 
-@test "clean-current-message wrapper is idempotent" {
+@test "message script clean-current mode is idempotent" {
     run bash -c "
         set -e
         cd '$REPO_DIR'
         git commit --allow-empty -m 'chore: humanise hard-wrapped comments and prose' -m 'chore: humanise hard-wrapped comments and prose' -m 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.' -m 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.' -q
-        bash '$BATS_TEST_DIRNAME/../scripts/lib/git/clean-current-message.sh'
+        bash '$BATS_TEST_DIRNAME/../scripts/lib/git/message.sh' --clean-current
         before=\$(git rev-parse HEAD)
-        bash '$BATS_TEST_DIRNAME/../scripts/lib/git/clean-current-message.sh'
+        bash '$BATS_TEST_DIRNAME/../scripts/lib/git/message.sh' --clean-current
         after=\$(git rev-parse HEAD)
         test \"\$before\" = \"\$after\"
         test \$(git show -s --format='%B' HEAD | grep -Fxc 'chore: humanise hard-wrapped comments and prose') -eq 1

@@ -72,7 +72,7 @@ amend_single_commit() {
     echo ""
 
     # Use git rebase -i with GIT_EDITOR to auto-mark as edit
-    EDITOR="sed -i '0,/^pick ${target_hash:0:7}/s/^pick/edit/'" GIT_SEQUENCE_EDITOR="sed -i -e '0,/^pick ${target_hash:0:7}/s/^pick/edit/' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"'" \
+    EDITOR="sed -i '0,/^pick ${target_hash:0:7}/s/^pick/edit/'" GIT_SEQUENCE_EDITOR="sed -i -e '0,/^pick ${target_hash:0:7}/s/^pick/edit/' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/message.sh\" --clean-current' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/message.sh\" --clean-current'" \
         git rebase -i "$parent" || true
 
     echo ""

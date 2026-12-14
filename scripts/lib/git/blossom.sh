@@ -276,7 +276,7 @@ blossom_mode() {
 
     # Step 1: launch the rebase, auto-flipping pick→edit on the first line (the target)
     print_info "Starting interactive rebase at ${target_hash:0:7}^"
-    if ! GIT_SEQUENCE_EDITOR="sed -i -e '1s/^pick/edit/' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/clean-current-message.sh\"'" git rebase -i "${target_hash}^"; then
+    if ! GIT_SEQUENCE_EDITOR="sed -i -e '1s/^pick/edit/' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/message.sh\" --clean-current' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/message.sh\" --clean-current'" git rebase -i "${target_hash}^"; then
         print_error "Rebase failed to start (or stopped on a conflict)"
         blossom_offer_abort || true
         [[ "$had_stash" == "true" ]] && git stash pop --quiet 2>/dev/null || true

@@ -138,3 +138,31 @@ clean_current_commit_message() {
 
     rm -f "$original_message" "$cleaned_message"
 }
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    set -euo pipefail
+    case "${1:-}" in
+        --clean-current)
+            shift
+            clean_current_commit_message "$@"
+            ;;
+        --clean-file)
+            [[ $# -eq 2 ]] || {
+                echo "Usage: message.sh --clean-file <message-file>" >&2
+                exit 2
+            }
+            clean_commit_message_file "$2"
+            ;;
+        --clean-text)
+            [[ $# -eq 2 ]] || {
+                echo "Usage: message.sh --clean-text <text>" >&2
+                exit 2
+            }
+            clean_commit_message_text "$2"
+            ;;
+        *)
+            echo "Usage: message.sh --clean-current [--sign] [--reset-author] | --clean-file <file> | --clean-text <text>" >&2
+            exit 2
+            ;;
+    esac
+fi

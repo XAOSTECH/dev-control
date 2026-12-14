@@ -805,7 +805,7 @@ sign_mode() {
 
     # Prepare sequence editor to insert an exec to re-sign after each pick and merge
     # --allow-empty is required so merge commits that become empty in rebase don't abort.
-    local amend_cmd="bash \"$SCRIPT_DIR/lib/git/clean-current-message.sh\""
+    local amend_cmd="bash \"$SCRIPT_DIR/lib/git/message.sh\" --clean-current"
     if [[ "$REAUTHOR_MODE" == "true" ]]; then
         amend_cmd+=" --reset-author"
     fi
