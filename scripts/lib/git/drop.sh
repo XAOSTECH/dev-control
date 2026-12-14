@@ -254,7 +254,7 @@ drop_single_commit() {
         local short
         short=$(git rev-parse --short "$target_hash")
         # Match both 'pick' and 'merge' commands - the target might be a merge commit
-            export GIT_SEQUENCE_EDITOR="sed -i -e '/^pick .*${short}/s/^pick/drop/' -e '/^merge .*${short}/s/^merge/drop/' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/message.sh\" --clean-current' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/message.sh\" --clean-current'"
+        export GIT_SEQUENCE_EDITOR="sed -i -e '/^pick .*${short}/s/^pick/drop/' -e '/^merge .*${short}/s/^merge/drop/' -e '/^pick /a exec bash \"${SCRIPT_DIR}/lib/git/message.sh\" --clean-current' -e '/^merge /a exec bash \"${SCRIPT_DIR}/lib/git/message.sh\" --clean-current'"
 
         if [[ "$DRY_RUN" == "true" ]]; then
             print_info "DRY RUN: would drop commit ${short}"
