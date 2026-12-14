@@ -14,6 +14,7 @@ This README is for maintainers editing templates in this repo. It is not copied 
 - `codeql.yml`: advanced code scanning on PR/schedule/manual.
 - `validate-pr.yml`: unprivileged PR validation gate used by automerge.
 - `automerge.yml`: privileged merge workflow triggered after successful `Validate PR for Automerge`.
+- `dependabot-automerge.yml`: `pull_request`-triggered Dependabot author guard using `GITHUB_TOKEN` to label and approve eligible PRs.
 - `anglicise.yml`: automated UK spelling updates with PR creation.
 - `replace.yml`: search/replace automation with PR creation.
 - `humanise.yml`: reflow editor/AI hard-wrapped comments and prose onto single logical lines, with PR creation.

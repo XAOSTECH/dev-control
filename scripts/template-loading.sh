@@ -406,6 +406,8 @@ ensure_repo_labels() {
         "security-review:e11d48:Security alerts requiring manual review"
         "automated:0075ca:Created by automation"
         "dependencies:0075ca:Dependency update"
+        "github-actions:2088ff:GitHub Actions dependency update"
+        "python:3572A5:Python dependency update"
         "bash-linting:fbca04:Bash lint issue or fix"
         "help-wanted:008672:Extra attention is needed"
         "stale:ededed:No recent activity"

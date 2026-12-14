@@ -805,6 +805,38 @@ EOF
     assert_output --partial "dependabot-automerge.yml"
 }
 
+@test "Dependabot automerge uses the native GITHUB_TOKEN in pull_request context" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/dependabot-automerge.yml" \
+        "$DC_DIR/workflows-templates/dependabot-automerge.yml"; do
+        run grep -F 'pull_request:' "$workflow"
+        assert_success
+        run grep -F 'pull_request_target:' "$workflow"
+        assert_failure
+        run grep -F 'actions/create-github-app-token' "$workflow"
+        assert_failure
+        run grep -F 'secrets.XB_CI' "$workflow"
+        assert_failure
+        run grep -F 'secrets.XB_PK' "$workflow"
+        assert_failure
+        run grep -F 'BOT_CLIENT_ID_SECRET' "$workflow"
+        assert_failure
+        run grep -F 'pull-requests: write' "$workflow"
+        assert_success
+        run grep -F 'GH_TOKEN: ${{ github.token }}' "$workflow"
+        assert_success
+        run grep -F 'gh pr edit "$PR_NUMBER"' "$workflow"
+        assert_success
+        run grep -F 'gh pr review "$PR_NUMBER"' "$workflow"
+        assert_success
+    done
+
+    run grep -F '"github-actions:2088ff:GitHub Actions dependency update"' "$DC_DIR/scripts/template-loading.sh"
+    assert_success
+    run grep -F '"python:3572A5:Python dependency update"' "$DC_DIR/scripts/template-loading.sh"
+    assert_success
+}
+
 @test "workflows-templates/ contains validate-pr.yml" {
     run bash -c "ls '$DC_DIR/workflows-templates/'"
     assert_success
