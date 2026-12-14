@@ -184,6 +184,18 @@ fi
 normalize_history_range() {
     local raw="$RANGE"
 
+    if [[ "$raw" =~ ^HEAD~([0-9]+)$ ]]; then
+        RANGE="${raw}..HEAD"
+        print_info "Normalised relative RANGE to: $RANGE"
+        return 0
+    fi
+
+    if [[ "$raw" =~ ^HEAD=([0-9]+)$ ]]; then
+        RANGE="HEAD~${BASH_REMATCH[1]}..HEAD"
+        print_info "Normalised count RANGE to: $RANGE"
+        return 0
+    fi
+
     if [[ "$raw" =~ ^HEAD=([0-9a-fA-F]{7,40})$ ]]; then
         raw="${BASH_REMATCH[1]}"
     elif [[ "$raw" =~ ^([0-9a-fA-F]{7,40})\.\.([^[:space:]]+)$ ]]; then

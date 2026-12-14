@@ -145,6 +145,17 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
             shift
             clean_current_commit_message "$@"
             ;;
+        --clean-text-stdin)
+            [[ $# -eq 1 ]] || {
+                echo "Usage: message.sh --clean-text-stdin" >&2
+                exit 2
+            }
+            message_file=$(mktemp)
+            cat >"$message_file"
+            clean_commit_message_file "$message_file"
+            cat "$message_file"
+            rm -f "$message_file"
+            ;;
         --clean-file)
             [[ $# -eq 2 ]] || {
                 echo "Usage: message.sh --clean-file <message-file>" >&2
@@ -160,7 +171,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
             clean_commit_message_text "$2"
             ;;
         *)
-            echo "Usage: message.sh --clean-current [--sign] [--reset-author] | --clean-file <file> | --clean-text <text>" >&2
+            echo "Usage: message.sh --clean-current [--sign] [--reset-author] | --clean-text-stdin | --clean-file <file> | --clean-text <text>" >&2
             exit 2
             ;;
     esac

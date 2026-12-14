@@ -1976,7 +1976,7 @@ PY
     assert_success
     run test ! -e "$DC_DIR/scripts/lib/git/clean-current-message.sh"
     assert_success
-    run grep -F 'clean_commit_message_text "$msg"' "$DC_DIR/scripts/lib/git/dedu.sh"
+    run grep -F 'clean_commit_message_text "$(printf' "$DC_DIR/scripts/lib/git/dedu.sh"
     assert_success
     run grep -F -- '--cc, --clean-commits' "$DC_DIR/scripts/fix-history.sh"
     assert_success

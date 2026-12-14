@@ -267,9 +267,13 @@ sign_commits_preserving_dates() {
     local branch="$1"
     print_info "Signing commits on branch $branch while preserving original dates"
 
+    local message_cleaner
+    message_cleaner="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/message.sh"
+
     # Use git filter-branch with a custom commit filter that signs without touching dates
     # The trick: extract date, create new signed commit, preserve the date
-    FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --commit-filter '
+    DC_COMMIT_MESSAGE_CLEANER="$message_cleaner" FILTER_BRANCH_SQUELCH_WARNING=1 \
+        git filter-branch -f --commit-filter '
         # Get the original date from the current commit
         original_date=$(git log -1 --format=%aI "$GIT_COMMIT" 2>/dev/null)
         
@@ -291,12 +295,12 @@ sign_commits_preserving_dates() {
         done
         
         # Sign the commit: commit-tree -S preserves dates when used with env vars in some git versions
-        # But to be safe, use git commit instead which respects the env vars
-        new_commit=$(git commit-tree -S $parent_args -m "$(git log -1 --format=%B "$GIT_COMMIT")" "$tree" 2>/dev/null)
+        local_clean_commit=$(git log -1 --format=%B "$GIT_COMMIT" | bash "$DC_COMMIT_MESSAGE_CLEANER" --clean-text-stdin)
+        new_commit=$(git commit-tree -S $parent_args -m "$local_clean_commit" "$tree" 2>/dev/null)
         
         if [[ -z "$new_commit" ]]; then
             # Fallback: if -S fails, try without it (unsigned but with correct dates)
-            new_commit=$(git commit-tree $parent_args -m "$(git log -1 --format=%B "$GIT_COMMIT")" "$tree")
+            new_commit=$(git commit-tree $parent_args -m "$local_clean_commit" "$tree")
         fi
         
         echo "$new_commit"

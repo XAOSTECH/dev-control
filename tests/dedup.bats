@@ -158,7 +158,33 @@ EOF
     assert_success
 }
 
-@test "dedu also cleans duplicate text in a unique commit" {
+@test "topology filter-branch recreation cleans duplicate commit messages" {
+    run bash -c "
+        set -e
+        cd '$REPO_DIR'
+        git commit --allow-empty -m 'chore: humanise hard-wrapped comments and prose' -m 'chore: humanise hard-wrapped comments and prose' -m 'Repeated topology line' -m 'Repeated topology line' -q
+        source '$BATS_TEST_DIRNAME/../scripts/lib/colours.sh'
+        source '$BATS_TEST_DIRNAME/../scripts/lib/print.sh'
+        source '$BATS_TEST_DIRNAME/../scripts/lib/git/topology.sh'
+        sign_commits_preserving_dates main
+        test \$(git show -s --format='%B' HEAD | grep -Fxc 'chore: humanise hard-wrapped comments and prose') -eq 1
+        test \$(git show -s --format='%B' HEAD | grep -Fxc 'Repeated topology line') -eq 1
+        test \$(git rev-list --count HEAD) -eq 9
+    "
+    assert_success
+}
+
+@test "message script stdin cleaner is available to history rewrite filters" {
+    run bash -c "
+        set -e
+        printf '%s\n\n%s\n%s\n' 'chore: humanise hard-wrapped comments and prose' 'Repeated text' 'Repeated text' |
+            bash '$BATS_TEST_DIRNAME/../scripts/lib/git/message.sh' --clean-text-stdin >\"\$BATS_TMPDIR/message-cleaned.txt\"
+        test \$(grep -Fxc 'Repeated text' \"\$BATS_TMPDIR/message-cleaned.txt\") -eq 1
+    "
+    assert_success
+}
+
+@test "cc cleans duplicate text in a unique commit" {
     local clean_base
     clean_base=$(git rev-parse HEAD)
     git commit --allow-empty -m 'fix: unique commit message' -m 'Repeated body line' -m 'Repeated body line' -q
@@ -187,6 +213,16 @@ EOF
     assert_output --partial "--cc/--clean-commits is standalone"
 }
 
+@test "dedu does not clean a unique commit message" {
+    local dedu_base
+    dedu_base=$(git rev-parse HEAD)
+    git commit --allow-empty -m 'fix: unique commit message' -m 'Repeated body line' -m 'Repeated body line' -q
+
+    run bash -c "printf 'y\nn\n' | bash '$FIX' --dedu --no-cleanup --range ${dedu_base}..HEAD"
+    assert_success
+    test "$(git show -s --format='%B' HEAD | grep -Fxc 'Repeated body line')" -eq 2
+}
+
 @test "cc rejects ranges that do not end at HEAD" {
     local range_base
     range_base=$(git rev-parse HEAD~2)
@@ -196,6 +232,16 @@ EOF
     run bash -c "bash '$FIX' --cc --no-cleanup --range ${range_base}..${range_tip} -y"
     assert_failure
     assert_output --partial "range ending at HEAD"
+}
+
+@test "cc accepts HEAD=3 and normalises it to HEAD~3..HEAD" {
+    git commit --allow-empty -m 'fix: cc tip' -m 'Repeated cc line' -m 'Repeated cc line' -q
+
+    run bash -c "bash '$FIX' --cc --no-cleanup --range HEAD=3 -y"
+    assert_success
+    assert_output --partial "Normalised relative RANGE"
+    assert_equal "$(git rev-list --count HEAD~3..HEAD)" "3"
+    test "$(git show -s --format='%B' HEAD | grep -Fxc 'Repeated cc line')" -eq 1
 }
 
 @test "inclusive SHA range normalises to the target parent and HEAD" {
