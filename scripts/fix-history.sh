@@ -1783,10 +1783,10 @@ main() {
             print_error "--cc/--clean-commits is currently a single-repository operation"
             exit 1
         fi
-        if [[ "$DEDUP_MODE" == "true" || "$FULL_FIX_MODE" == "true" || "$COMBINE_MODE" == "true" ||
-              "$SIGN_MODE" == "true" || "$REAUTHOR_MODE" == "true" || "$AMEND_MODE" == "true" ||
-              "$BLOSSOM_MODE" == "true" || "$RESTORE_MODE" == "true" || "$RECONCILE_MODE" == "true" ||
-              ${#DROP_COMMITS[@]} -gt 0 ]]; then
+        if [[ "$DEDUP_MODE" == "true" || "$FULL_FIX_MODE" == "true" || "$COMBINE_MODE" == "true"
+            || "$SIGN_MODE" == "true" || "$REAUTHOR_MODE" == "true" || "$AMEND_MODE" == "true"
+            || "$BLOSSOM_MODE" == "true" || "$RESTORE_MODE" == "true" || "$RECONCILE_MODE" == "true"
+            || ${#DROP_COMMITS[@]} -gt 0 ]]; then
             print_error "--cc/--clean-commits is standalone and cannot be combined with dedup, sign, reauthor, combine, drop, amend, blossom, full-fix, reconcile or restore"
             exit 1
         fi
