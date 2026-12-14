@@ -1961,6 +1961,48 @@ PY
     done
 }
 
+@test "commit provenance filters duplicate subject and body lines" {
+    run bash -c "
+        printf 'chore: humanise hard-wrapped comments and prose\nchore: humanise hard-wrapped comments and prose\n\nRejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.\nRejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.\n\nPR: #43\nWorkflow run: https://example.invalid/run/43\n' |
+        awk '{
+            lower=tolower(\$0)
+            if (lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/) next
+            if (\$0 != \"\" && \$0 == previous) next
+            previous=\$0
+            print
+        }' > duplicate-message.out
+        test \$(grep -Fxc 'chore: humanise hard-wrapped comments and prose' duplicate-message.out) -eq 1
+        test \$(grep -Fxc 'Rejoin editor/AI hard-wrapped comment and prose paragraphs onto single logical lines.' duplicate-message.out) -eq 1
+        ! grep -q '^PR:' duplicate-message.out
+        ! grep -q '^Workflow run:' duplicate-message.out
+    "
+    assert_success
+}
+
+@test "update release checks reject API error objects and missing tags" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/update.yml" \
+        "$DC_DIR/workflows-templates/update.yml"; do
+        run grep -F 'RELEASE_JSON=$(gh api "repos/${{ github.repository }}/releases/latest"' "$workflow"
+        assert_success
+        run grep -F 'if type=="object" then (.tag_name // "") else "" end' "$workflow"
+        assert_success
+        run grep -F 'git tag -l "$LATEST_TAG"' "$workflow"
+        assert_success
+        run grep -F 'git tag -l "$latest_tag"' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/release.yml" \
+        "$DC_DIR/workflows-templates/release.yml"; do
+        run grep -F 'LATEST_RELEASE_JSON=$(gh api "repos/${{ github.repository }}/releases/latest"' "$workflow"
+        assert_success
+        run grep -F 'if type=="object" then (.tag_name // "") else "" end' "$workflow"
+        assert_success
+    done
+}
+
 @test "CodeQL remediation commits and Copilot histories include clickable provenance" {
     for workflow in \
         "$DC_DIR/.github/workflows/security-autofix.yml" \
@@ -2010,8 +2052,12 @@ PY
         "$DC_DIR/workflows-templates/anglicise.yml"; do
         run grep -F -- '--trailer "PR:' "$workflow"
         assert_failure
-        run grep -F 'lower ~ /^[[:space:]]*(pr|' "$workflow"
+        run grep -F 'if (lower ~ /^[[:space:]]*(pr|' "$workflow"
         assert_success
+        run grep -F 'if ($0 != "" && $0 == previous) next' "$workflow"
+        assert_success
+        run grep -F 'lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/ {next}' "$workflow"
+        assert_failure
     done
 }
 

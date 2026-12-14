@@ -180,10 +180,14 @@ jobs:
           PR_NUMBER=${PR_URL##*/}
           PROVENANCE_MESSAGE=$(mktemp)
           git show -s --format=%B HEAD | awk '
-            lower=tolower($0)
-            lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/ {next}
-            lower ~ /^[[:space:]]*-[[:space:]]*(alert|tracking issue|copilot commit|workflow run):/ {next}
-            {print}
+            {
+              lower=tolower($0)
+              if (lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/) next
+              if (lower ~ /^[[:space:]]*-[[:space:]]*(alert|tracking issue|copilot commit|workflow run):/) next
+              if ($0 != "" && $0 == previous) next
+              previous=$0
+              print
+            }
           ' >"$PROVENANCE_MESSAGE"
           printf '\nPR: #%s\nWorkflow run: %s/%s/actions/runs/%s\n' \
             "$PR_NUMBER" "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}" >>"$PROVENANCE_MESSAGE"

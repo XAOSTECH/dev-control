@@ -515,11 +515,14 @@ jobs:
           echo "## 📦 Release Check" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           
-          # Get latest release tag
-          LATEST_TAG=$(gh api repos/${{ github.repository }}/releases/latest --jq '.tag_name' 2>/dev/null || \
-                       git tag --list 'v*' --sort=-version:refname | grep -vE 'latest|alpha|beta|rc' | head -1 || echo "")
-          
+          # Get latest release tag only when the API response is a real release object.
+          RELEASE_JSON=$(gh api "repos/${{ github.repository }}/releases/latest" 2>/dev/null || echo '{}')
+          LATEST_TAG=$(jq -r 'if type=="object" then (.tag_name // "") else "" end' <<<"$RELEASE_JSON" 2>/dev/null || echo "")
           if [[ -z "$LATEST_TAG" ]]; then
+            LATEST_TAG=$(git tag --list 'v*' --sort=-version:refname | grep -vE 'latest|alpha|beta|rc' | head -n 1 || true)
+          fi
+
+          if [[ -z "$LATEST_TAG" ]] || [[ -z "$(git tag -l "$LATEST_TAG")" ]]; then
             echo "ℹ️ No previous release found - skipping release check"
             echo "ℹ️ **No previous release found**" >> $GITHUB_STEP_SUMMARY
             echo "trigger_release=false" >> $GITHUB_OUTPUT
@@ -768,10 +771,14 @@ jobs:
           PR_NUMBER=${PR_URL##*/}
           PROVENANCE_MESSAGE=$(mktemp)
           git show -s --format=%B HEAD | awk '
-            lower=tolower($0)
-            lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/ {next}
-            lower ~ /^[[:space:]]*-[[:space:]]*(alert|tracking issue|copilot commit|workflow run):/ {next}
-            {print}
+            {
+              lower=tolower($0)
+              if (lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/) next
+              if (lower ~ /^[[:space:]]*-[[:space:]]*(alert|tracking issue|copilot commit|workflow run):/) next
+              if ($0 != "" && $0 == previous) next
+              previous=$0
+              print
+            }
           ' >"$PROVENANCE_MESSAGE"
           printf '\nPR: #%s\nWorkflow run: %s/%s/actions/runs/%s\n' \
             "$PR_NUMBER" "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}" >>"$PROVENANCE_MESSAGE"
@@ -926,10 +933,14 @@ jobs:
           PR_NUMBER=${PR_URL##*/}
           PROVENANCE_MESSAGE=$(mktemp)
           git show -s --format=%B HEAD | awk '
-            lower=tolower($0)
-            lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/ {next}
-            lower ~ /^[[:space:]]*-[[:space:]]*(alert|tracking issue|copilot commit|workflow run):/ {next}
-            {print}
+            {
+              lower=tolower($0)
+              if (lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/) next
+              if (lower ~ /^[[:space:]]*-[[:space:]]*(alert|tracking issue|copilot commit|workflow run):/) next
+              if ($0 != "" && $0 == previous) next
+              previous=$0
+              print
+            }
           ' >"$PROVENANCE_MESSAGE"
           printf '\nPR: #%s\nWorkflow run: %s/%s/actions/runs/%s\n' \
             "$PR_NUMBER" "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}" >>"$PROVENANCE_MESSAGE"
@@ -1012,9 +1023,12 @@ jobs:
           RELEASE_THRESHOLD: ${{ github.event.inputs.release_threshold || '5' }}
         run: |
           set -euo pipefail
-          latest_tag=$(gh api repos/${{ github.repository }}/releases/latest --jq '.tag_name' 2>/dev/null || \
-                       git tag --list 'v*' --sort=-version:refname | grep -vE 'latest|alpha|beta|rc' | head -1 || echo "")
+          RELEASE_JSON=$(gh api "repos/${{ github.repository }}/releases/latest" 2>/dev/null || echo '{}')
+          latest_tag=$(jq -r 'if type=="object" then (.tag_name // "") else "" end' <<<"$RELEASE_JSON" 2>/dev/null || echo "")
           if [[ -z "$latest_tag" ]]; then
+            latest_tag=$(git tag --list 'v*' --sort=-version:refname | grep -vE 'latest|alpha|beta|rc' | head -n 1 || true)
+          fi
+          if [[ -z "$latest_tag" ]] || [[ -z "$(git tag -l "$latest_tag")" ]]; then
             echo "trigger_release=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
