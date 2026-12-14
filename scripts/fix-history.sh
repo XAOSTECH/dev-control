@@ -723,61 +723,6 @@ select_stash_files() {
 # GIT CHECKS
 # ============================================================================
 
-sync_history_remote() {
-    if ! git remote get-url origin >/dev/null 2>&1; then
-        print_warning "No origin remote; continuing with local history"
-        return 0
-    fi
-
-    local branch
-    branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
-    if [[ -z "$branch" || "$branch" == "HEAD" ]]; then
-        print_info "Detached HEAD; fetching origin refs without pulling"
-        git fetch --prune --tags origin >/dev/null 2>&1 || print_warning "Origin fetch failed"
-        return 0
-    fi
-
-    print_info "Synchronising $branch with origin/$branch"
-    if ! git fetch --prune --tags origin >/dev/null 2>&1; then
-        print_warning "Origin fetch failed; refusing to rewrite stale history"
-        return 1
-    fi
-
-    if [[ "${DRY_RUN:-false}" == "true" ]]; then
-        print_info "DRY-RUN: fetched origin/$branch; no pull or rewrite"
-        return 0
-    fi
-
-    if ! git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
-        print_warning "Origin has no tracking ref for $branch; continuing locally"
-        return 0
-    fi
-
-    local remote_ahead local_ahead
-    remote_ahead=$(git rev-list --count "HEAD..refs/remotes/origin/$branch" 2>/dev/null || echo 0)
-    local_ahead=$(git rev-list --count "refs/remotes/origin/$branch..HEAD" 2>/dev/null || echo 0)
-
-    if [[ "$remote_ahead" -gt 0 && "$local_ahead" -gt 0 ]]; then
-        print_error "Branch $branch has diverged from origin/$branch"
-        print_error "Remote: +$remote_ahead commit(s), local: +$local_ahead commit(s)"
-        print_info "Resolve the divergence with git pull or a merge/rebase, then retry"
-        return 1
-    fi
-
-    if [[ "$remote_ahead" -gt 0 ]]; then
-        print_info "Pulling origin/$branch before history rewrite"
-        if ! git pull --ff-only origin "$branch" >/dev/null 2>&1; then
-            print_error "Fast-forward pull of origin/$branch failed"
-            return 1
-        fi
-        print_success "Pulled origin/$branch"
-    elif [[ "$local_ahead" -gt 0 ]]; then
-        print_info "Local $branch is ahead of origin/$branch; preserving local commits"
-    fi
-
-    return 0
-}
-
 check_git_repo() {
     local skip_uncommitted_check="${1:-false}"
 

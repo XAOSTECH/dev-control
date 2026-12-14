@@ -45,6 +45,55 @@ teardown() {
     rm -rf "$REPO_DIR"
 }
 
+@test "history sync retries fetch and falls back to exact ls-remote verification" {
+    run bash -c "
+        set -e
+        source '$BATS_TEST_DIRNAME/../scripts/lib/colours.sh'
+        source '$BATS_TEST_DIRNAME/../scripts/lib/print.sh'
+        source '$BATS_TEST_DIRNAME/../scripts/lib/git/worktree.sh'
+        root=\$(mktemp -d)
+        git init --bare -q --initial-branch=main \"\$root/remote.git\"
+        git clone -q \"\$root/remote.git\" \"\$root/local\"
+        cd \"\$root/local\"
+        git config user.email test@example.invalid
+        git config user.name Test
+        echo base >base.txt
+        git add base.txt
+        git commit -q -m base
+        git push -q -u origin main
+
+        git update-ref -d refs/remotes/origin/main
+        git() {
+            if [[ \"\$1\" == fetch ]]; then
+                count_file=\"\$root/fetch.count\"
+                count=\$(cat \"\$count_file\" 2>/dev/null || echo 0)
+                count=\$((count + 1))
+                echo \"\$count\" >\"\$count_file\"
+                if [[ \$count -eq 1 ]]; then
+                    return 1
+                fi
+            fi
+            command git \"\$@\"
+        }
+        export -f git
+        DRY_RUN=false
+        sync_history_remote
+        test \$(git rev-parse HEAD) = \$(git rev-parse refs/remotes/origin/main)
+
+        git update-ref -d refs/remotes/origin/main
+        git() {
+            if [[ \"\$1\" == fetch ]]; then
+                return 1
+            fi
+            command git \"\$@\"
+        }
+        export -f git
+        sync_history_remote
+        test \$(git rev-parse HEAD) = \$(git rev-parse refs/remotes/origin/main)
+    "
+    assert_success
+}
+
 @test "commit message cleaner removes duplicate lines paragraphs and provenance" {
     run bash -c "
         set -e

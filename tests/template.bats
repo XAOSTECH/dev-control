@@ -1420,12 +1420,10 @@ EOF
         "$DC_DIR/scripts/lib/git/sign.sh" \
         "$DC_DIR/scripts/lib/git/restore.sh"; do
         run grep -F 'git pull --ff-only origin "$branch"' "$script"
-        if [[ "$script" == "$DC_DIR/scripts/fix-history.sh" ]]; then
-            assert_success
-        else
-            assert_failure
-        fi
+        assert_failure
     done
+    run grep -F 'git pull --ff-only origin "$branch"' "$DC_DIR/scripts/lib/git/worktree.sh"
+    assert_success
 
     run grep -F 'GIT_COMMITTER_NAME="$committer_name"' "$DC_DIR/scripts/lib/git/sign.sh"
     assert_success
@@ -1985,6 +1983,12 @@ PY
     run grep -F 'requires a range ending at HEAD' "$DC_DIR/scripts/fix-history.sh"
     assert_success
     run grep -F 'standalone and cannot be combined' "$DC_DIR/scripts/fix-history.sh"
+    assert_success
+    run grep -F 'ls-remote --heads origin "refs/heads/$branch"' "$DC_DIR/scripts/lib/git/worktree.sh"
+    assert_success
+    run grep -F 'for ((fetch_attempt = 1; fetch_attempt <= 3; fetch_attempt++))' "$DC_DIR/scripts/lib/git/worktree.sh"
+    assert_success
+    run grep -F 'Refusing to rewrite stale history' "$DC_DIR/scripts/lib/git/worktree.sh"
     assert_success
 }
 

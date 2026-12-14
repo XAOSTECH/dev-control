@@ -98,6 +98,86 @@ get_worktree_branch() {
 # WORKTREE SYNCHRONISATION
 # ============================================================================
 
+# Verify and synchronise the current branch with origin before a destructive
+# history operation. Fetch failures are retried; when fetch is unavailable, exact
+# remote verification via ls-remote prevents stale remote tracking refs from
+# authorising a rewrite.
+sync_history_remote() {
+    if ! git remote get-url origin >/dev/null 2>&1; then
+        print_warning "No origin remote; continuing with local history"
+        return 0
+    fi
+
+    local branch
+    branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
+    if [[ -z "$branch" || "$branch" == "HEAD" ]]; then
+        print_info "Detached HEAD; fetching origin refs without pulling"
+        local detached_attempt detached_error=""
+        for ((detached_attempt = 1; detached_attempt <= 3; detached_attempt++)); do
+            detached_error=$(git fetch --prune --tags origin 2>&1) && return 0
+            ((detached_attempt < 3)) && sleep 2
+        done
+        print_warning "Origin fetch failed: ${detached_error:-unknown network error}"
+        return 1
+    fi
+
+    print_info "Synchronising $branch with origin/$branch"
+    local fetch_attempt fetch_error="" fetch_succeeded=false
+    for ((fetch_attempt = 1; fetch_attempt <= 3; fetch_attempt++)); do
+        if fetch_error=$(git fetch --prune --tags origin 2>&1); then
+            fetch_succeeded=true
+            break
+        fi
+        ((fetch_attempt < 3)) && sleep 2
+    done
+    if [[ "$fetch_succeeded" != "true" ]]; then
+        local remote_oid
+        remote_oid=$(git ls-remote --heads origin "refs/heads/$branch" 2>/dev/null | awk 'NR==1 {print $1}')
+        if [[ -n "$remote_oid" ]]; then
+            git update-ref "refs/remotes/origin/$branch" "$remote_oid"
+            print_warning "Fetch failed but exact origin/$branch verification succeeded"
+        else
+            print_warning "Origin fetch failed: ${fetch_error:-unknown network error}"
+            print_warning "Refusing to rewrite stale history"
+            return 1
+        fi
+    fi
+
+    if [[ "${DRY_RUN:-false}" == "true" ]]; then
+        print_info "DRY-RUN: synchronised origin/$branch; no pull or rewrite"
+        return 0
+    fi
+
+    if ! git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
+        print_warning "Origin has no tracking ref for $branch; continuing locally"
+        return 0
+    fi
+
+    local remote_ahead local_ahead
+    remote_ahead=$(git rev-list --count "HEAD..refs/remotes/origin/$branch" 2>/dev/null || echo 0)
+    local_ahead=$(git rev-list --count "refs/remotes/origin/$branch..HEAD" 2>/dev/null || echo 0)
+
+    if [[ "$remote_ahead" -gt 0 && "$local_ahead" -gt 0 ]]; then
+        print_error "Branch $branch has diverged from origin/$branch"
+        print_error "Remote: +$remote_ahead commit(s), local: +$local_ahead commit(s)"
+        print_info "Resolve the divergence with git pull or a merge/rebase, then retry"
+        return 1
+    fi
+
+    if [[ "$remote_ahead" -gt 0 ]]; then
+        print_info "Pulling origin/$branch before history rewrite"
+        if ! git pull --ff-only origin "$branch" >/dev/null 2>&1; then
+            print_error "Fast-forward pull of origin/$branch failed"
+            return 1
+        fi
+        print_success "Pulled origin/$branch"
+    elif [[ "$local_ahead" -gt 0 ]]; then
+        print_info "Local $branch is ahead of origin/$branch; preserving local commits"
+    fi
+
+    return 0
+}
+
 # Update worktrees which have the branch checked out to match origin/branch
 # Usage: update_worktrees_to_remote "branch-name"
 # Creates backup bundles before updating
