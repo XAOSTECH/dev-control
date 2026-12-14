@@ -305,9 +305,9 @@ sign_commits_preserving_dates() {
         
         echo "$new_commit"
     ' -- "$branch" || {
-        print_warning "GPG signing via filter-branch encountered issues"
-        return 1
-    }
+            print_warning "GPG signing via filter-branch encountered issues"
+            return 1
+        }
 }
 
 # Sign a preserved-topology branch without date preservation (dates handled separately by recreate_history_with_dates)
