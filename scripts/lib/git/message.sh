@@ -36,7 +36,6 @@ clean_commit_message_file() {
             print paragraph
             printed=1
             paragraph=""
-            for (k in seen_line) delete seen_line[k]
             previous_line=""
         }
         BEGIN {

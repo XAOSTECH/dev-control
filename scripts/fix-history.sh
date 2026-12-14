@@ -91,6 +91,7 @@ REAUTHOR_MODE=false
 REAUTHOR_TARGET=""
 DEDUP_MODE=false
 DEDUP_TIMES="${DEDUP_TIMES:-1}" # dedup repeat/nest multiplier: >=2 (e.g. --dedu x2) enables nested resolution; env-overridable
+CLEAN_COMMITS_MODE=false
 COMBINE_MODE=false
 COMBINE_A=""
 COMBINE_B=""
@@ -286,6 +287,12 @@ Options:
                              loops up to N rounds stopping early once converged,
                              and verifies the net working tree is unchanged
                              (restoring on any mismatch). Bare --dedu is unchanged.
+  --cc, --clean-commits      Clean commit messages in the selected range without
+                             squashing commits or changing commit count. Removes
+                             duplicate adjacent lines, repeated paragraphs,
+                             repeated provenance and repeated trailers. Preserves
+                             commit topology, identities and dates. Honours
+                             --range, --dry-run, -y and --no-cleanup.
   --combine A B             Fuse two subsequent (adjacent) commits into one and
                              surgically rebuild the rest of history. The pair
                              collapses to a single commit using the newer commit's
@@ -346,6 +353,7 @@ Examples:
   ./scripts/fix-history.sh --blossom abc1234         # Surgical amend of non-tip commit (preserves later commits)
   ./scripts/fix-history.sh --blossom                 # Same, but prompts for the target commit
   ./scripts/fix-history.sh --range main..HEAD        # Fix commits between main and HEAD
+  ./scripts/fix-history.sh --cc --range HEAD=20     # Clean duplicate text in commit messages only
   ./scripts/fix-history.sh --full-fix                # Dedup + GPG-sign last 20 commits
   ./scripts/fix-history.sh --full-fix 30 -y          # Same for 30 commits, no prompts (batch-safe)
   ./scripts/fix-history.sh -ff --batch               # Dedup + sign last 20 commits in every sub-repo
@@ -510,6 +518,10 @@ parse_args() {
                 else
                     shift
                 fi
+                ;;
+            --cc | --clean-commits)
+                CLEAN_COMMITS_MODE=true
+                shift
                 ;;
             --combine)
                 COMBINE_MODE=true
@@ -1547,6 +1559,171 @@ _full_fix_single() {
     fi
 }
 
+clean_commits_mode() {
+    print_header "Clean Commit Messages"
+    check_git_repo
+
+    normalize_history_range
+    if [[ -z "$RANGE" ]]; then
+        print_error "No commit range selected"
+        return 1
+    fi
+
+    local -a commits=()
+    if [[ "$RANGE" == "--root" ]]; then
+        mapfile -t commits < <(git rev-list --reverse HEAD)
+    else
+        mapfile -t commits < <(git rev-list --reverse "$RANGE")
+    fi
+    if [[ ${#commits[@]} -eq 0 ]]; then
+        print_info "No commits found in range: $RANGE"
+        return 0
+    fi
+
+    local range_tip
+    if [[ "$RANGE" == "--root" ]]; then
+        range_tip=$(git rev-parse HEAD)
+    else
+        range_tip=$(git rev-list -1 "$RANGE" 2>/dev/null || true)
+    fi
+    if [[ -n "$range_tip" && "$range_tip" != "$(git rev-parse HEAD)" ]]; then
+        print_error "--cc/--clean-commits requires a range ending at HEAD; got range tip ${range_tip:0:7}"
+        return 1
+    fi
+
+    if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
+        print_error "Working tree is not clean; clean or stash changes before cleaning commit messages"
+        return 1
+    fi
+
+    local -a changed_commits=()
+    local c original cleaned
+    for c in "${commits[@]}"; do
+        original=$(git show -s --format=%B "$c")
+        cleaned=$(clean_commit_message_text "$original")
+        if [[ "$cleaned" != "$original" ]]; then
+            changed_commits+=("$c")
+        fi
+    done
+
+    if [[ ${#changed_commits[@]} -eq 0 ]]; then
+        print_success "No duplicate commit message lines found in range: $RANGE"
+        return 0
+    fi
+
+    echo -e "${BOLD}Commit-message cleanup preview:${NC}"
+    for c in "${changed_commits[@]}"; do
+        echo -e "  ${CYAN}${c:0:7}${NC} $(git show -s --format=%s "$c")"
+    done
+    echo ""
+    print_info "Changed commits: ${CYAN}${#changed_commits[@]}${NC}; commit count and topology will be preserved"
+
+    if [[ "$DRY_RUN" == "true" ]]; then
+        print_info "${YELLOW}${BOLD}DRY RUN${NC} - no commits will be rewritten"
+        return 0
+    fi
+
+    if [[ "${HARNESS_MODE:-false}" == "true" ]]; then
+        print_info "Harness mode: auto-confirming commit-message cleanup"
+    elif ! confirm_changes; then
+        print_info "Cancelled - no commits modified"
+        return 0
+    fi
+
+    if ! backup_repo; then
+        print_error "Cannot continue without a verified backup"
+        return 1
+    fi
+
+    local original_branch
+    original_branch=$(git rev-parse --abbrev-ref HEAD)
+    local old_tip
+    old_tip=$(git rev-parse HEAD)
+    local oldest="${commits[0]}"
+    local base
+    base=$(git rev-parse --verify --quiet "${oldest}^" 2>/dev/null || true)
+
+    declare -A sha_map
+    local new_tip="" new_parent="$base"
+    for c in "${commits[@]}"; do
+        local tree author_name author_email author_date committer_name committer_email committer_date original_message cleaned_message
+        tree=$(git rev-parse "${c}^{tree}")
+        author_name=$(git show -s --format='%an' "$c")
+        author_email=$(git show -s --format='%ae' "$c")
+        author_date=$(git show -s --format='%aI' "$c")
+        committer_name=$(git show -s --format='%cn' "$c")
+        committer_email=$(git show -s --format='%ce' "$c")
+        committer_date=$(git show -s --format='%cI' "$c")
+        original_message=$(git show -s --format=%B "$c")
+        cleaned_message=$(clean_commit_message_text "$original_message")
+
+        local parent_line p parent_changed=false
+        local -a parent_args=()
+        parent_line=$(git rev-list --parents -n 1 "$c")
+        read -r -a parent_words <<<"$parent_line"
+        for p in "${parent_words[@]:1}"; do
+            if [[ -n "${sha_map[$p]:-}" ]]; then
+                parent_args+=("-p" "${sha_map[$p]}")
+                [[ "${sha_map[$p]}" != "$p" ]] && parent_changed=true
+            else
+                parent_args+=("-p" "$p")
+            fi
+        done
+
+        if [[ "$cleaned_message" == "$original_message" && "$parent_changed" == "false" ]]; then
+            sha_map["$c"]="$c"
+            new_tip="$c"
+            continue
+        fi
+
+        local message_file
+        message_file=$(mktemp)
+        printf '%s\n' "$cleaned_message" >"$message_file"
+        local new_sha
+        new_sha=$(
+            GIT_AUTHOR_NAME="$author_name" GIT_AUTHOR_EMAIL="$author_email" GIT_AUTHOR_DATE="$author_date" \
+                GIT_COMMITTER_NAME="$committer_name" GIT_COMMITTER_EMAIL="$committer_email" GIT_COMMITTER_DATE="$committer_date" \
+                git commit-tree -F "$message_file" "${parent_args[@]}" "$tree"
+        ) || {
+            rm -f "$message_file"
+            print_error "Failed to recreate commit ${c:0:7}"
+            git reset --hard "$old_tip" >/dev/null 2>&1 || true
+            return 1
+        }
+        rm -f "$message_file"
+        sha_map["$c"]="$new_sha"
+        new_tip="$new_sha"
+        new_parent="$new_sha"
+    done
+
+    if [[ -z "$new_tip" ]]; then
+        print_error "Commit-message cleanup produced no new tip"
+        return 1
+    fi
+
+    if ! git update-ref "refs/heads/$original_branch" "$new_tip" "$old_tip"; then
+        print_error "Could not update $original_branch to the cleaned history"
+        return 1
+    fi
+    git reset --hard "$new_tip" >/dev/null
+
+    print_success "Cleaned commit messages in ${#changed_commits[@]} commit(s); commit count and topology preserved"
+
+    if git remote get-url origin >/dev/null 2>&1; then
+        if prompt_and_push_branch "$original_branch"; then
+            print_success "Cleaned history push completed"
+        else
+            print_warning "Cleaned history remains local; push it manually"
+        fi
+    else
+        print_info "No origin remote configured; cleaned history remains local"
+    fi
+
+    if [[ "${NO_CLEANUP:-false}" != "true" ]]; then
+        cleanup_tmp_and_backup_refs 2>/dev/null || true
+    fi
+}
+
 main() {
     print_header "Dev-Control History Fixer"
     parse_args "$@"
@@ -1599,6 +1776,22 @@ main() {
 
             normalize_history_range
         fi
+    fi
+
+    if [[ "$CLEAN_COMMITS_MODE" == "true" ]]; then
+        if [[ "$BATCH_MODE" == "true" ]]; then
+            print_error "--cc/--clean-commits is currently a single-repository operation"
+            exit 1
+        fi
+        if [[ "$DEDUP_MODE" == "true" || "$FULL_FIX_MODE" == "true" || "$COMBINE_MODE" == "true" ||
+              "$SIGN_MODE" == "true" || "$REAUTHOR_MODE" == "true" || "$AMEND_MODE" == "true" ||
+              "$BLOSSOM_MODE" == "true" || "$RESTORE_MODE" == "true" || "$RECONCILE_MODE" == "true" ||
+              ${#DROP_COMMITS[@]} -gt 0 ]]; then
+            print_error "--cc/--clean-commits is standalone and cannot be combined with dedup, sign, reauthor, combine, drop, amend, blossom, full-fix, reconcile or restore"
+            exit 1
+        fi
+        clean_commits_mode
+        exit $?
     fi
 
     # Handle diagnose mode — detect orphaned tags, lost commits after history rewrite

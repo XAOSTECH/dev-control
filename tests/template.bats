@@ -1966,6 +1966,12 @@ PY
     assert_success
     run grep -F 'clean_current_commit_message' "$DC_DIR/scripts/lib/git/message.sh"
     assert_success
+    run grep -F -- '--clean-current' "$DC_DIR/scripts/lib/git/message.sh"
+    assert_success
+    run grep -F -- '--clean-file' "$DC_DIR/scripts/lib/git/message.sh"
+    assert_success
+    run grep -F -- '--clean-text' "$DC_DIR/scripts/lib/git/message.sh"
+    assert_success
     run grep -F -- '--clean-current' "$DC_DIR/scripts/lib/git/sign.sh"
     assert_success
     run grep -F 'clean_commit_message_file "$message_file"' "$DC_DIR/scripts/lib/git/sign.sh"
@@ -1973,6 +1979,12 @@ PY
     run test ! -e "$DC_DIR/scripts/lib/git/clean-current-message.sh"
     assert_success
     run grep -F 'clean_commit_message_text "$msg"' "$DC_DIR/scripts/lib/git/dedu.sh"
+    assert_success
+    run grep -F -- '--cc, --clean-commits' "$DC_DIR/scripts/fix-history.sh"
+    assert_success
+    run grep -F 'requires a range ending at HEAD' "$DC_DIR/scripts/fix-history.sh"
+    assert_success
+    run grep -F 'standalone and cannot be combined' "$DC_DIR/scripts/fix-history.sh"
     assert_success
 }
 

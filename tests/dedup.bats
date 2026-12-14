@@ -114,9 +114,39 @@ EOF
     clean_base=$(git rev-parse HEAD)
     git commit --allow-empty -m 'fix: unique commit message' -m 'Repeated body line' -m 'Repeated body line' -q
 
-    run bash -c "printf 'y\nn\n' | bash '$FIX' --dedu --no-cleanup --range ${clean_base}..HEAD"
+    run bash -c "bash '$FIX' --cc --no-cleanup --range ${clean_base}..HEAD -y"
     assert_success
     test "$(git show -s --format='%B' HEAD | grep -Fxc 'Repeated body line')" -eq 1
+    assert_equal "$(git rev-list --count "${clean_base}..HEAD")" "1"
+}
+
+@test "cc is separate from dedu and does not squash same-subject commits" {
+    local cc_base
+    cc_base=$(git rev-parse HEAD)
+    git commit --allow-empty -m 'fix: same subject' -q
+    git commit --allow-empty -m 'fix: same subject' -q
+
+    run bash -c "bash '$FIX' --cc --no-cleanup --range ${cc_base}..HEAD -y"
+    assert_success
+    assert_equal "$(git rev-list --count "${cc_base}..HEAD")" "2"
+    assert_equal "$(git log --format='%s' "${cc_base}..HEAD" | grep -c '^fix: same subject$')" "2"
+}
+
+@test "cc rejects conflicting dedu mode" {
+    run bash -c "bash '$FIX' --cc --dedu --no-cleanup --range HEAD~1..HEAD -y"
+    assert_failure
+    assert_output --partial "--cc/--clean-commits is standalone"
+}
+
+@test "cc rejects ranges that do not end at HEAD" {
+    local range_base
+    range_base=$(git rev-parse HEAD~2)
+    local range_tip
+    range_tip=$(git rev-parse HEAD~1)
+
+    run bash -c "bash '$FIX' --cc --no-cleanup --range ${range_base}..${range_tip} -y"
+    assert_failure
+    assert_output --partial "range ending at HEAD"
 }
 
 @test "inclusive SHA range normalises to the target parent and HEAD" {
