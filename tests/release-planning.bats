@@ -113,6 +113,51 @@ run_plan() {
     grep -Fx 'tag_name=v0.5.20' "$FIXTURE/output"
 }
 
+@test "release notes collapse exact duplicate subjects and retain all commit links" {
+    git -C "$REPO" config user.name fixture
+    git -C "$REPO" config user.email fixture@example.invalid
+
+    echo lint-one >"$REPO/lint.txt"
+    git -C "$REPO" add lint.txt
+    git -C "$REPO" commit -qm "fix(lint): apply ShellCheck and shfmt remediation"
+    lint_first=$(git -C "$REPO" rev-parse HEAD)
+
+    echo unique >"$REPO/unique.txt"
+    git -C "$REPO" add unique.txt
+    git -C "$REPO" commit -qm "feat(history): add standalone commit-message cleaning"
+
+    echo lint-two >"$REPO/lint.txt"
+    git -C "$REPO" add lint.txt
+    git -C "$REPO" commit -qm "fix(lint): apply ShellCheck and shfmt remediation"
+    lint_second=$(git -C "$REPO" rev-parse HEAD)
+    git -C "$REPO" tag v0.5.22
+
+    awk '
+        /          render_commit_notes\(\) \{/ { found=1 }
+        found && /^          \}$/ { sub(/^          /, ""); print; exit }
+        found { sub(/^          /, ""); print }
+    ' "$BATS_TEST_DIRNAME/../.github/workflows/release.yml" >"$FIXTURE/render-notes.sh"
+
+    cat >>"$FIXTURE/render-notes.sh" <<'EOF'
+cd "$REPO"
+render_commit_notes "$1"
+EOF
+
+    lint_first_short=${lint_first:0:7}
+    lint_second_short=${lint_second:0:7}
+    run env \
+        GITHUB_SERVER_URL="https://github.com" \
+        GITHUB_REPOSITORY="owner/repo" \
+        REPO="$REPO" \
+        bash "$FIXTURE/render-notes.sh" "v0.5.21..v0.5.22"
+
+    assert_success
+    assert_output --partial "- fix(lint): apply ShellCheck and shfmt remediation ([${lint_second_short}](https://github.com/owner/repo/commit/${lint_second}), [${lint_first_short}](https://github.com/owner/repo/commit/${lint_first}))"
+    assert_output --partial "- feat(history): add standalone commit-message cleaning (["
+    lint_lines=$(printf '%s\n' "$output" | grep -Fc 'fix(lint): apply ShellCheck and shfmt remediation' | tr -d ' ')
+    assert_equal "$lint_lines" "1"
+}
+
 @test "update delegates version planning to release.yml" {
     run grep -F -- '-f version=current' "$BATS_TEST_DIRNAME/../.github/workflows/update.yml"
     assert_success

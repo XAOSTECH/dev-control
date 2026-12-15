@@ -2012,6 +2012,25 @@ PY
     assert_success
 }
 
+@test "release notes group duplicate subjects and retain commit links" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/release.yml" \
+        "$DC_DIR/workflows-templates/release.yml"; do
+        run grep -F "git log \"\$range\" --pretty=tformat:'%H%x1f%h%x1f%s'" "$workflow"
+        assert_success
+        run grep -F 'links[subject]=links[subject] ", " link' "$workflow"
+        assert_success
+        run grep -F 'render_commit_notes "${PREV_TAG}..${TAG_NAME}" >> "$NOTES_FILE"' "$workflow"
+        assert_success
+        run grep -F 'render_commit_notes "$TAG_NAME" >> "$NOTES_FILE"' "$workflow"
+        assert_success
+        run grep -F -- '--pretty=format:"- %s (%h)"' "$workflow"
+        assert_failure
+        run grep -F -- "--pretty=format:'- %s (%h)'" "$workflow"
+        assert_failure
+    done
+}
+
 @test "update release checks reject API error objects and missing tags" {
     for workflow in \
         "$DC_DIR/.github/workflows/update.yml" \

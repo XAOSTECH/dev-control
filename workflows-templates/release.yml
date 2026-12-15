@@ -1153,6 +1153,36 @@ jobs:
 
           # Generate release notes
           NOTES_FILE=$(mktemp)
+          render_commit_notes() {
+            local range="$1"
+            git log "$range" --pretty=tformat:'%H%x1f%h%x1f%s' |
+              awk -v server="${GITHUB_SERVER_URL:-https://github.com}" \
+                  -v repo="$GITHUB_REPOSITORY" '
+                BEGIN { FS=sprintf("%c",31) }
+                {
+                  full=$1
+                  short=$2
+                  subject=$3
+                  if (subject == "") next
+                  if (!(subject in seen)) {
+                    seen[subject]=1
+                    order[++count]=subject
+                  }
+                  link="[" short "](" server "/" repo "/commit/" full ")"
+                  if (links[subject] == "") links[subject]=link
+                  else links[subject]=links[subject] ", " link
+                }
+                END {
+                  for (i=1; i<=count; i++) {
+                    subject=order[i]
+                    escaped=subject
+                    gsub(/</, "\\<", escaped)
+                    gsub(/>/, "\\>", escaped)
+                    print "- " escaped " (" links[subject] ")"
+                  }
+                }
+              '
+          }
           
           cat > "$NOTES_FILE" << EOF
           ## What's Changed
@@ -1162,11 +1192,11 @@ jobs:
           if [[ -n "$PREV_TAG" ]]; then
             echo "### Commits since ${PREV_TAG}" >> "$NOTES_FILE"
             echo "" >> "$NOTES_FILE"
-            git log "${PREV_TAG}..${TAG_NAME}" --pretty=format:"- %s (%h)" | sed 's/</\\</g; s/>/\\>/g' >> "$NOTES_FILE"
+            render_commit_notes "${PREV_TAG}..${TAG_NAME}" >> "$NOTES_FILE"
           else
             echo "### Initial Release" >> "$NOTES_FILE"
             echo "" >> "$NOTES_FILE"
-            git log "$TAG_NAME" --pretty=format:"- %s (%h)" | sed 's/</\\</g; s/>/\\>/g' >> "$NOTES_FILE"
+            render_commit_notes "$TAG_NAME" >> "$NOTES_FILE"
           fi
           
           # Detect install.sh location
@@ -1569,14 +1599,45 @@ jobs:
           PREV_TAG="${{ steps.prev.outputs.prev_tag }}"
           NOTES_FILE=$(mktemp)
 
+          render_commit_notes() {
+            local range="$1"
+            git log "$range" --pretty=tformat:'%H%x1f%h%x1f%s' |
+              awk -v server="${GITHUB_SERVER_URL:-https://github.com}" \
+                  -v repo="$GITHUB_REPOSITORY" '
+                BEGIN { FS=sprintf("%c",31) }
+                {
+                  full=$1
+                  short=$2
+                  subject=$3
+                  if (subject == "") next
+                  if (!(subject in seen)) {
+                    seen[subject]=1
+                    order[++count]=subject
+                  }
+                  link="[" short "](" server "/" repo "/commit/" full ")"
+                  if (links[subject] == "") links[subject]=link
+                  else links[subject]=links[subject] ", " link
+                }
+                END {
+                  for (i=1; i<=count; i++) {
+                    subject=order[i]
+                    escaped=subject
+                    gsub(/</, "\\<", escaped)
+                    gsub(/>/, "\\>", escaped)
+                    print "- " escaped " (" links[subject] ")"
+                  }
+                }
+              '
+          }
+
           printf $'## What\'s Changed\n\n' > "$NOTES_FILE"
 
           if [[ -n "$PREV_TAG" ]]; then
             printf '### Commits since %s\n\n' "$PREV_TAG" >> "$NOTES_FILE"
-            git log "${PREV_TAG}..${TAG_NAME}" --pretty=format:'- %s (%h)' | sed 's/</\\</g; s/>/\\>/g' >> "$NOTES_FILE"
+            render_commit_notes "${PREV_TAG}..${TAG_NAME}" >> "$NOTES_FILE"
           else
             printf '### Initial Release\n\n' >> "$NOTES_FILE"
-            git log "$TAG_NAME" --pretty=format:'- %s (%h)' | sed 's/</\\</g; s/>/\\>/g' >> "$NOTES_FILE"
+            render_commit_notes "$TAG_NAME" >> "$NOTES_FILE"
           fi
 
           printf '\n\n## Installation\n\n' >> "$NOTES_FILE"
