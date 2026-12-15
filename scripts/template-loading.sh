@@ -423,7 +423,7 @@ ensure_repo_labels() {
 
     local created=0
     for def in "${label_defs[@]}"; do
-        local name color desc
+        local name colour desc
         IFS=':' read -r name color desc <<<"$def"
         if echo "$existing" | grep -qxF "$name"; then
             continue
