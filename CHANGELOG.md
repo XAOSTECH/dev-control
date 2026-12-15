@@ -34,7 +34,7 @@
 
 ### Fixed
 - split oversized remediation block
-- normalize retried PR metadata
+- normalise retried PR metadata
 - retry transient GitHub API failures
 - handle terminal conclusions as completed
 - bundle rule-family remediations
