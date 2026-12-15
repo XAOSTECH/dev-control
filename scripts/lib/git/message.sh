@@ -2,9 +2,7 @@
 #
 # Dev-Control Shared Library: Commit message cleaning.
 #
-# Idempotently removes repeated adjacent lines, repeated paragraphs, and
-# repeated provenance/trailer lines while preserving the original commit
-# subject and distinct body text.
+# Idempotently removes repeated adjacent lines, repeated paragraphs, and repeated provenance/trailer lines while preserving the original commit subject and distinct body text.
 #
 # SPDX-Licence-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2025-2026 xaoscience
