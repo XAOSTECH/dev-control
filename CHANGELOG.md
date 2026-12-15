@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.5.24] - 2026-12-15
+
+### Added
+- add standalone commit-message cleaning
+- add clean commit message mode
+- route xaos-bot issue assignments
+
+### Fixed
+- apply ShellCheck and shfmt remediation
+- retry origin synchronisation before rewrites
+- simplify commit message cleaner CLI
+- clean duplicate commit messages
+- harden release and provenance automation
+- use native token for label automation
+
+### Changed
+- chore: humanise hard-wrapped comments and prose
+
 ## [0.5.23] - 2026-12-12
 
 ### Added
