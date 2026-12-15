@@ -1,8 +1,9 @@
 # Changelog
 
-## [0.5.24] - 2026-12-15
+## [0.5.24] - 2026-12-15 (re-release)
 
 ### Added
+- group duplicate commit notes
 - add standalone commit-message cleaning
 - add clean commit message mode
 - route xaos-bot issue assignments
