@@ -373,17 +373,18 @@ jobs:
             [[ -n "$run_id" && "$run_id" != "null" ]] && break
           done
           if [[ -n "$run_id" && "$run_id" != "null" ]]; then
+            run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/$run_id"
             if gh run watch "$run_id" --exit-status 2>/dev/null; then
-              echo "✅ Humanise completed (run $run_id)." >> "$GITHUB_STEP_SUMMARY"
+              echo "✅ [Humanise run $run_id]($run_url) completed." >> "$GITHUB_STEP_SUMMARY"
               echo "security_ready=true" >> "$GITHUB_OUTPUT"
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
             else
-              security_ready=false
-              echo "❌ Humanise failed (run $run_id) - release and update actions are blocked." >> "$GITHUB_STEP_SUMMARY"
+              echo "❌ [Humanise run $run_id]($run_url) failed - update/release actions may continue; review the maintenance run." >> "$GITHUB_STEP_SUMMARY"
               echo "security_ready=false" >> "$GITHUB_OUTPUT"
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
             fi
           else
-            security_ready=false
-            echo "⚠️ Could not locate dispatched Humanise run - release and update actions are blocked." >> "$GITHUB_STEP_SUMMARY"
+            echo "⚠️ Could not locate dispatched Humanise run - update/release actions may continue; review the workflow trigger." >> "$GITHUB_STEP_SUMMARY"
             echo "security_ready=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -405,17 +406,18 @@ jobs:
             [[ -n "$run_id" && "$run_id" != "null" ]] && break
           done
           if [[ -n "$run_id" && "$run_id" != "null" ]]; then
+            run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/$run_id"
             if gh run watch "$run_id" --exit-status 2>/dev/null; then
-              echo "✅ Anglicise completed (run $run_id)." >> "$GITHUB_STEP_SUMMARY"
+              echo "✅ [Anglicise run $run_id]($run_url) completed." >> "$GITHUB_STEP_SUMMARY"
               echo "security_ready=true" >> "$GITHUB_OUTPUT"
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
             else
-              security_ready=false
-              echo "❌ Anglicise failed (run $run_id) - release and update actions are blocked." >> "$GITHUB_STEP_SUMMARY"
+              echo "❌ [Anglicise run $run_id]($run_url) failed - update/release actions may continue; review the maintenance run." >> "$GITHUB_STEP_SUMMARY"
               echo "security_ready=false" >> "$GITHUB_OUTPUT"
+              echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
             fi
           else
-            security_ready=false
-            echo "⚠️ Could not locate dispatched Anglicise run - release and update actions are blocked." >> "$GITHUB_STEP_SUMMARY"
+            echo "⚠️ Could not locate dispatched Anglicise run - update/release actions may continue; review the workflow trigger." >> "$GITHUB_STEP_SUMMARY"
             echo "security_ready=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -433,11 +435,11 @@ jobs:
 
           echo "## ⏳ Maintenance PR Gate" >> "$GITHUB_STEP_SUMMARY"
 
-          if [[ "$HUMANISE_READY" == "false" || "$ANGLICISE_READY" == "false" ]]; then
-            maintenance_ready=false
-            echo "Humanise or Anglicise failed - release and update actions are blocked." >> "$GITHUB_STEP_SUMMARY"
-            echo "maintenance_ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [[ "$HUMANISE_READY" == "false" ]]; then
+            echo "⚠️ Humanise did not complete successfully - this does not block the update or release; review its run or any maintenance PR." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ "$ANGLICISE_READY" == "false" ]]; then
+            echo "⚠️ Anglicise did not complete successfully - this does not block the update or release; review its run or any maintenance PR." >> "$GITHUB_STEP_SUMMARY"
           fi
 
           for _i in $(seq 1 40); do

@@ -195,7 +195,7 @@ jobs:
             echo "should_run=false" >> "$GITHUB_OUTPUT"
           fi
 
-  analyse:
+  analyze:
     name: Analyse (${{ matrix.language }})
     needs: detect
     if: needs.detect.outputs.has-languages == 'true'
@@ -242,7 +242,7 @@ jobs:
   summary:
     name: Security Report
     runs-on: ubuntu-latest
-    needs: [detect, analyse]
+    needs: [detect, analyze]
     if: always()
     steps:
       - name: Generate security summary
@@ -254,7 +254,7 @@ jobs:
             echo "- **Query suite**: security-and-quality (advanced security + maintainability)"
             echo "- **Build modes**: none by default (including C/C++), autobuild for Go and Swift"
             echo "- **Triggers**: pushes and PRs to the default branch, Mon/Wed/Fri 02:00 UTC, manual dispatch"
-            echo "- **Analysis result**: ${{ needs.analyse.result }}"
+            echo "- **Analysis result**: ${{ needs.analyze.result }}"
             echo ""
             echo "The \`actions\` pack scans the workflows themselves; ShellCheck (bash-lint-advanced) covers shell scripts CodeQL cannot."
             echo ""

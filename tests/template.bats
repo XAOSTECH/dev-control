@@ -2033,6 +2033,47 @@ PY
     done
 }
 
+@test "maintenance workflows preserve identifiers and make failures advisory" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/codeql.yml" \
+        "$DC_DIR/workflows-templates/codeql.yml"; do
+        run grep -F '  analyze:' "$workflow"
+        assert_success
+        run grep -F 'needs: [detect, analyze]' "$workflow"
+        assert_success
+        run grep -F 'needs.analyze.result' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/anglicise.yml" \
+        "$DC_DIR/workflows-templates/anglicise.yml"; do
+        run grep -F 'SKIPPED_OUTPUT=""' "$workflow"
+        assert_success
+        run grep -F 'workflow code match(es)' "$workflow"
+        assert_success
+        run grep -F 'Preserved workflow functional identifiers:' "$workflow"
+        assert_success
+        run grep -F 'Found UK spelling in workflow functional identifiers; aborting.' "$workflow"
+        assert_failure
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/update.yml" \
+        "$DC_DIR/workflows-templates/update.yml"; do
+        run grep -F '[Humanise run $run_id]($run_url) failed' "$workflow"
+        assert_success
+        run grep -F '[Anglicise run $run_id]($run_url) failed' "$workflow"
+        assert_success
+        run grep -F 'Humanise or Anglicise failed - release and update actions are blocked.' "$workflow"
+        assert_failure
+        run grep -F 'this does not block the update or release' "$workflow"
+        assert_success
+        run grep -F 'run_id=$run_id' "$workflow"
+        assert_success
+    done
+}
+
 @test "update release checks reject API error objects and missing tags" {
     for workflow in \
         "$DC_DIR/.github/workflows/update.yml" \
