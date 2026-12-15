@@ -152,10 +152,56 @@ EOF
         bash "$FIXTURE/render-notes.sh" "v0.5.21..v0.5.22"
 
     assert_success
-    assert_output --partial "- fix(lint): apply ShellCheck and shfmt remediation ([${lint_second_short}](https://github.com/owner/repo/commit/${lint_second}), [${lint_first_short}](https://github.com/owner/repo/commit/${lint_first}))"
+    assert_output --partial "- fix(lint): apply ShellCheck and shfmt remediation ([${lint_first_short}](https://github.com/owner/repo/commit/${lint_first}), [${lint_second_short}](https://github.com/owner/repo/commit/${lint_second}))"
     assert_output --partial "- feat(history): add standalone commit-message cleaning (["
     lint_lines=$(printf '%s\n' "$output" | grep -Fc 'fix(lint): apply ShellCheck and shfmt remediation' | tr -d ' ')
     assert_equal "$lint_lines" "1"
+    lint_position=$(printf '%s\n' "$output" | grep -nF 'fix(lint): apply ShellCheck and shfmt remediation' | cut -d: -f1)
+    unique_position=$(printf '%s\n' "$output" | grep -nF 'feat(history): add standalone commit-message cleaning' | cut -d: -f1)
+    test "$lint_position" -lt "$unique_position"
+}
+
+@test "release notes group re-release variants under their base subject" {
+    git -C "$REPO" config user.name fixture
+    git -C "$REPO" config user.email fixture@example.invalid
+
+    echo base >"$REPO/release.txt"
+    git -C "$REPO" add release.txt
+    git -C "$REPO" commit -qm "chore: update CHANGELOG for v9.9.9"
+    base=$(git -C "$REPO" rev-parse HEAD)
+
+    echo rer1 >"$REPO/release.txt"
+    git -C "$REPO" commit -qam "chore: update CHANGELOG for v9.9.9 (re-release)"
+    rer1=$(git -C "$REPO" rev-parse HEAD)
+
+    echo rer2 >"$REPO/release.txt"
+    git -C "$REPO" commit -qam "chore: update CHANGELOG for v9.9.9 (re-release 2)"
+    rer2=$(git -C "$REPO" rev-parse HEAD)
+    git -C "$REPO" tag v9.9.9
+
+    awk '
+        /          render_commit_notes\(\) \{/ { found=1 }
+        found && /^          \}$/ { sub(/^          /, ""); print; exit }
+        found { sub(/^          /, ""); print }
+    ' "$BATS_TEST_DIRNAME/../.github/workflows/release.yml" >"$FIXTURE/render-notes.sh"
+
+    cat >>"$FIXTURE/render-notes.sh" <<'EOF'
+cd "$REPO"
+render_commit_notes "$1"
+EOF
+
+    base_short=${base:0:7}
+    rer1_short=${rer1:0:7}
+    rer2_short=${rer2:0:7}
+    run env \
+        GITHUB_SERVER_URL="https://github.com" \
+        GITHUB_REPOSITORY="owner/repo" \
+        REPO="$REPO" \
+        bash "$FIXTURE/render-notes.sh" "v0.5.21..v9.9.9"
+
+    assert_success
+    assert_output --partial "- chore: update CHANGELOG for v9.9.9 ([${base_short}](https://github.com/owner/repo/commit/${base}), re-release 1 [${rer1_short}](https://github.com/owner/repo/commit/${rer1}), re-release 2 [${rer2_short}](https://github.com/owner/repo/commit/${rer2}))"
+    assert_equal "$(printf '%s\n' "$output" | grep -Fc 'chore: update CHANGELOG for v9.9.9' | tr -d ' ')" "1"
 }
 
 @test "update delegates version planning to release.yml" {

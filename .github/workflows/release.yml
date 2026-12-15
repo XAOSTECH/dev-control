@@ -1146,7 +1146,7 @@ jobs:
           NOTES_FILE=$(mktemp)
           render_commit_notes() {
             local range="$1"
-            git log "$range" --pretty=tformat:'%H%x1f%h%x1f%s' |
+            git log --reverse "$range" --pretty=tformat:'%H%x1f%h%x1f%s' |
               awk -v server="${GITHUB_SERVER_URL:-https://github.com}" \
                   -v repo="$GITHUB_REPOSITORY" '
                 BEGIN { FS=sprintf("%c",31) }
@@ -1155,21 +1155,45 @@ jobs:
                   short=$2
                   subject=$3
                   if (subject == "") next
-                  if (!(subject in seen)) {
-                    seen[subject]=1
-                    order[++count]=subject
+                  key=subject
+                  display=subject
+                  rerelease=""
+                  if (subject ~ / \(re-release([[:space:]]+[0-9]+)?\)$/) {
+                    base=subject
+                    sub(/ \(re-release([[:space:]]+[0-9]+)?\)$/, "", base)
+                    key=base
+                    display=base
+                    if (subject ~ / \(re-release[[:space:]]+[0-9]+\)$/) {
+                      rerelease=subject
+                      sub(/^.* \(re-release[[:space:]]+/, "", rerelease)
+                      sub(/\)$/, "", rerelease)
+                    } else {
+                      rerelease=sprintf("%d", ++bare_releases[key])
+                    }
+                  }
+                  if (!(key in seen)) {
+                    seen[key]=1
+                    order[++count]=key
                   }
                   link="[" short "](" server "/" repo "/commit/" full ")"
-                  if (links[subject] == "") links[subject]=link
-                  else links[subject]=links[subject] ", " link
+                  if (rerelease != "") {
+                    rerelease_links[key]=rerelease_links[key] (rerelease_links[key]=="" ? "" : ", ") "re-release " rerelease " " link
+                  } else {
+                    plain_links[key]=plain_links[key] (plain_links[key]=="" ? "" : ", ") link
+                  }
+                  display_subject[key]=display
                 }
                 END {
                   for (i=1; i<=count; i++) {
-                    subject=order[i]
-                    escaped=subject
+                    key=order[i]
+                    parts=plain_links[key]
+                    if (rerelease_links[key] != "") {
+                      parts=parts (parts=="" ? "" : ", ") rerelease_links[key]
+                    }
+                    escaped=display_subject[key]
                     gsub(/</, "\\<", escaped)
                     gsub(/>/, "\\>", escaped)
-                    print "- " escaped " (" links[subject] ")"
+                    print "- " escaped " (" parts ")"
                   }
                 }
               '
@@ -1593,7 +1617,7 @@ jobs:
 
           render_commit_notes() {
             local range="$1"
-            git log "$range" --pretty=tformat:'%H%x1f%h%x1f%s' |
+            git log --reverse "$range" --pretty=tformat:'%H%x1f%h%x1f%s' |
               awk -v server="${GITHUB_SERVER_URL:-https://github.com}" \
                   -v repo="$GITHUB_REPOSITORY" '
                 BEGIN { FS=sprintf("%c",31) }
@@ -1602,21 +1626,45 @@ jobs:
                   short=$2
                   subject=$3
                   if (subject == "") next
-                  if (!(subject in seen)) {
-                    seen[subject]=1
-                    order[++count]=subject
+                  key=subject
+                  display=subject
+                  rerelease=""
+                  if (subject ~ / \(re-release([[:space:]]+[0-9]+)?\)$/) {
+                    base=subject
+                    sub(/ \(re-release([[:space:]]+[0-9]+)?\)$/, "", base)
+                    key=base
+                    display=base
+                    if (subject ~ / \(re-release[[:space:]]+[0-9]+\)$/) {
+                      rerelease=subject
+                      sub(/^.* \(re-release[[:space:]]+/, "", rerelease)
+                      sub(/\)$/, "", rerelease)
+                    } else {
+                      rerelease=sprintf("%d", ++bare_releases[key])
+                    }
+                  }
+                  if (!(key in seen)) {
+                    seen[key]=1
+                    order[++count]=key
                   }
                   link="[" short "](" server "/" repo "/commit/" full ")"
-                  if (links[subject] == "") links[subject]=link
-                  else links[subject]=links[subject] ", " link
+                  if (rerelease != "") {
+                    rerelease_links[key]=rerelease_links[key] (rerelease_links[key]=="" ? "" : ", ") "re-release " rerelease " " link
+                  } else {
+                    plain_links[key]=plain_links[key] (plain_links[key]=="" ? "" : ", ") link
+                  }
+                  display_subject[key]=display
                 }
                 END {
                   for (i=1; i<=count; i++) {
-                    subject=order[i]
-                    escaped=subject
+                    key=order[i]
+                    parts=plain_links[key]
+                    if (rerelease_links[key] != "") {
+                      parts=parts (parts=="" ? "" : ", ") rerelease_links[key]
+                    }
+                    escaped=display_subject[key]
                     gsub(/</, "\\<", escaped)
                     gsub(/>/, "\\>", escaped)
-                    print "- " escaped " (" links[subject] ")"
+                    print "- " escaped " (" parts ")"
                   }
                 }
               '

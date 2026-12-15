@@ -2016,9 +2016,11 @@ PY
     for workflow in \
         "$DC_DIR/.github/workflows/release.yml" \
         "$DC_DIR/workflows-templates/release.yml"; do
-        run grep -F "git log \"\$range\" --pretty=tformat:'%H%x1f%h%x1f%s'" "$workflow"
+        run grep -F "git log --reverse \"\$range\" --pretty=tformat:'%H%x1f%h%x1f%s'" "$workflow"
         assert_success
-        run grep -F 'links[subject]=links[subject] ", " link' "$workflow"
+        run grep -F 'plain_links[key]=plain_links[key] (plain_links[key]=="" ? "" : ", ") link' "$workflow"
+        assert_success
+        run grep -F 're-release " rerelease " " link' "$workflow"
         assert_success
         run grep -F 'render_commit_notes "${PREV_TAG}..${TAG_NAME}" >> "$NOTES_FILE"' "$workflow"
         assert_success
