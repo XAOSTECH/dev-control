@@ -98,10 +98,7 @@ get_worktree_branch() {
 # WORKTREE SYNCHRONISATION
 # ============================================================================
 
-# Verify and synchronise the current branch with origin before a destructive
-# history operation. Fetch failures are retried; when fetch is unavailable, exact
-# remote verification via ls-remote prevents stale remote tracking refs from
-# authorising a rewrite.
+# Verify and synchronise the current branch with origin before a destructive history operation. Fetch failures are retried; when fetch is unavailable, exact remote verification via ls-remote prevents stale remote tracking refs from authorising a rewrite.
 sync_history_remote() {
     if ! git remote get-url origin >/dev/null 2>&1; then
         print_warning "No origin remote; continuing with local history"
