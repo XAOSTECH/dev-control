@@ -28,9 +28,7 @@ fi
 # STATUS CLASSIFICATION
 # ============================================================================
 
-# Submodule gitlinks are repository relationships, not ordinary stashable
-# files. Preserve their index/worktree state and never let stash or history
-# operations treat a submodule directory as a payload file.
+# Submodule gitlinks are repository relationships, not ordinary stashable files. Preserve their index/worktree state and never let stash or history operations treat a submodule directory as a payload file.
 git_is_submodule_path() {
     local path="${1#./}"
     [[ -n "$path" ]] || return 1
@@ -77,9 +75,7 @@ git_collect_status_change_paths() {
         fi
     done < <(git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=none 2>/dev/null)
 
-    # Git status can suppress submodule worktree/new-commit and inner dirty
-    # details depending on repository configuration. Inspect gitlinks directly
-    # so unstashable submodule state is never mistaken for a stashable file.
+    # Git status can suppress submodule worktree/new-commit and inner dirty details depending on repository configuration. Inspect gitlinks directly so unstashable submodule state is never mistaken for a stashable file.
     local metadata mode oid stage index_oid head_oid parent_oid submodule_dirty
     while IFS= read -r -d '' record; do
         [[ -n "$record" ]] || continue
@@ -141,8 +137,7 @@ git_capture_submodule_state() {
     done
 }
 
-# Restore submodule index/worktree anchors after a destructive reset. The
-# submodule's own tracked and untracked worktree changes are never cleaned.
+# Restore submodule index/worktree anchors after a destructive reset. The submodule's own tracked and untracked worktree changes are never cleaned.
 git_restore_submodule_state() {
     local i path index_oid head_oid current_oid
     for i in "${!GIT_SUBMODULE_CAPTURED_PATHS[@]}"; do
