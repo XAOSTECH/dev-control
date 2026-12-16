@@ -107,8 +107,8 @@ harness_restore_backup() {
     local rf="$2"
     echo "Restoring from backup bundle: $bundle" | tee -a "$rf"
     git bundle unbundle "$bundle" || true
-    git_reset_hard_preserving_submodules origin/Main >/dev/null 2>&1 ||
-        git_reset_hard_preserving_submodules HEAD >/dev/null 2>&1 || true
+    git_reset_hard_preserving_submodules origin/Main >/dev/null 2>&1 \
+        || git_reset_hard_preserving_submodules HEAD >/dev/null 2>&1 || true
 }
 
 # ============================================================================

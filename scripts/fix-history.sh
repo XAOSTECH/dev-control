@@ -1172,8 +1172,8 @@ rollback_on_cancel() {
         git bundle unbundle "$TEMP_BACKUP" || true
         local _cur_branch
         _cur_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
-        git_reset_hard_preserving_submodules "origin/${_cur_branch}" 2>/dev/null ||
-            git_reset_hard_preserving_submodules HEAD >/dev/null 2>&1 || true
+        git_reset_hard_preserving_submodules "origin/${_cur_branch}" 2>/dev/null \
+            || git_reset_hard_preserving_submodules HEAD >/dev/null 2>&1 || true
         print_success "Rolled back to pre-operation state"
     else
         print_warning "No operation backup was created; object quarantine and ref repair changes may remain"
