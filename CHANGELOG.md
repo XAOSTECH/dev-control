@@ -1,8 +1,9 @@
 # Changelog
 
-## [0.5.24] - 2026-12-15 (re-release)
+## [0.5.24] - 2026-12-16 (re-release)
 
 ### Added
+- order and group commit notes (including rereleases)
 - group duplicate commit notes
 - add standalone commit-message cleaning
 - add clean commit message mode
@@ -10,6 +11,8 @@
 
 ### Fixed
 - apply ShellCheck and shfmt remediation
+- preserve submodule and stash state
+- preserve identifiers and maintenance failures
 - retry origin synchronisation before rewrites
 - simplify commit message cleaner CLI
 - clean duplicate commit messages
@@ -18,6 +21,7 @@
 
 ### Changed
 - chore: humanise hard-wrapped comments and prose
+- chore: convert American spellings to British English
 
 ## [0.5.23] - 2026-12-12
 
