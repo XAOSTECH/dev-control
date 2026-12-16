@@ -35,8 +35,8 @@ git_is_submodule_path() {
     local path="${1#./}"
     [[ -n "$path" ]] || return 1
 
-    git ls-files --stage -- "$path" 2>/dev/null |
-        awk '$1 == "160000" { found=1 } END { exit(found ? 0 : 1) }'
+    git ls-files --stage -- "$path" 2>/dev/null \
+        | awk '$1 == "160000" { found=1 } END { exit(found ? 0 : 1) }'
 }
 
 # Populate:
@@ -94,9 +94,9 @@ git_collect_status_change_paths() {
         parent_oid=$(git rev-parse "HEAD:$path" 2>/dev/null || true)
         submodule_dirty=$(git -C "$path" status --porcelain --untracked-files=all 2>/dev/null || true)
 
-        if [[ "$index_oid" != "$parent_oid" ||
-              ( -n "$head_oid" && "$head_oid" != "$index_oid" ) ||
-              -n "$submodule_dirty" ]]; then
+        if [[ "$index_oid" != "$parent_oid"
+            || (-n "$head_oid" && "$head_oid" != "$index_oid")
+            || -n "$submodule_dirty" ]]; then
             if [[ -z "${seen["p:$path"]:-}" ]]; then
                 seen["p:$path"]=1
                 GIT_STATUS_SUBMODULE_PATHS+=("$path")
@@ -130,8 +130,8 @@ git_capture_submodule_state() {
     git_collect_status_change_paths
     local path index_oid head_oid
     for path in "${GIT_STATUS_SUBMODULE_PATHS[@]}"; do
-        index_oid=$(git ls-files --stage -- "$path" 2>/dev/null |
-            awk '$1 == "160000" { print $2; exit }')
+        index_oid=$(git ls-files --stage -- "$path" 2>/dev/null \
+            | awk '$1 == "160000" { print $2; exit }')
         head_oid=$(git -C "$path" rev-parse HEAD 2>/dev/null || true)
         [[ -n "$index_oid" || -n "$head_oid" ]] || continue
 
@@ -157,9 +157,9 @@ git_restore_submodule_state() {
         if [[ -d "$path/.git" || -f "$path/.git" ]]; then
             current_oid=$(git -C "$path" rev-parse HEAD 2>/dev/null || true)
             if [[ -n "$head_oid" && -n "$current_oid" && "$head_oid" != "$current_oid" ]]; then
-                if git -C "$path" diff --quiet 2>/dev/null &&
-                    git -C "$path" diff --cached --quiet 2>/dev/null &&
-                    [[ -z "$(git -C "$path" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+                if git -C "$path" diff --quiet 2>/dev/null \
+                    && git -C "$path" diff --cached --quiet 2>/dev/null \
+                    && [[ -z "$(git -C "$path" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
                     git -C "$path" checkout --detach -q "$head_oid" >/dev/null 2>&1 || true
                 fi
             fi
