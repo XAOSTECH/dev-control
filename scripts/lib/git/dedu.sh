@@ -59,6 +59,11 @@ if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
     source "$module_dir/lib/git/message.sh"
 fi
 
+if ! declare -F git_collect_status_change_paths >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/worktree.sh"
+fi
+
 # Pinned tag commit SHAs (release/latest tags). Populated by _dedup_collect_pins; always defined so classification can run standalone.
 declare -gA DEDUP_PIN_SHAS=()
 
@@ -358,7 +363,7 @@ dedup_run_round() {
         return 2
     }
 
-    if ! git reset --hard "$new_parent" >/dev/null 2>&1; then
+    if ! git_reset_hard_preserving_submodules "$new_parent"; then
         print_error "Failed to update branch to rebuilt history"
         return 2
     fi
@@ -468,7 +473,7 @@ deduplicate_mode() {
             rc=$?
             if ((rc == 2)); then
                 print_error "Round ${round} failed; restoring original state"
-                git reset --hard "$original_head_sha" >/dev/null 2>&1 || true
+                git_reset_hard_preserving_submodules "$original_head_sha" >/dev/null 2>&1 || true
                 exit 1
             fi
             if ((round > 1)); then
@@ -489,7 +494,7 @@ deduplicate_mode() {
         new_tip_tree=$(git rev-parse "HEAD^{tree}")
         if [[ "$new_tip_tree" != "$original_tip_tree" ]]; then
             print_error "Nest check FAILED: resulting tree ${new_tip_tree:0:12} != original ${original_tip_tree:0:12} — restoring"
-            git reset --hard "$original_head_sha" >/dev/null 2>&1 || true
+            git_reset_hard_preserving_submodules "$original_head_sha" >/dev/null 2>&1 || true
             exit 1
         fi
         print_success "Nest check: working tree identical to original (tree ${new_tip_tree:0:12} verified)"

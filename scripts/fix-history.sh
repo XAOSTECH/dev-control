@@ -68,6 +68,8 @@ FULL_FIX_DEPTH=20
 ASSUME_YES=false
 FORCE_REPAIR=false
 BATCH_MODE=false
+FIX_HISTORY_STASH_RESTORE_ON_EXIT=false
+FIX_HISTORY_STASH_SHA=""
 BATCH_ONLINE=true
 BATCH_REFRESH_CACHE=false
 DIAGNOSE_MODE=false
@@ -748,49 +750,85 @@ check_git_repo() {
         return 0
     fi
 
-    if [[ -n "$(git status --porcelain)" ]]; then
+    git_collect_status_change_paths
+    git_capture_submodule_state
+    if [[ ${#GIT_STATUS_SUBMODULE_PATHS[@]} -gt 0 ]]; then
+        git_status_report_submodules
+    fi
+
+    if [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -gt 0 ]]; then
         if [[ "${ASSUME_YES:-false}" == "true" ]]; then
             # If a pre-stash from _full_fix_single is already in place, don't double-stash.
             if git stash list 2>/dev/null | grep -q 'Pre-fix-history stash'; then
-                return 0
+                print_info "Pre-existing fix-history stash detected; leaving it in place"
+            else
+                local _stash_err
+                local _stash_count_before _stash_count_after
+                _stash_count_before=$(git stash list --format='%H' 2>/dev/null | wc -l | tr -d ' ')
+                if _stash_err=$(git stash push --include-untracked -m "Pre-fix-history stash" --quiet -- "${GIT_STATUS_STASHABLE_PATHS[@]}" 2>&1); then
+                    _stash_count_after=$(git stash list --format='%H' 2>/dev/null | wc -l | tr -d ' ')
+                    if [[ "$_stash_count_after" -gt "$_stash_count_before" ]]; then
+                        FIX_HISTORY_STASH_SHA=$(git rev-parse -q refs/stash 2>/dev/null || true)
+                        FIX_HISTORY_STASH_RESTORE_ON_EXIT=true
+                        print_info "Auto-stashed uncommitted changes"
+                    fi
+                else
+                    print_warning "Stash failed: ${_stash_err##*error: }"
+                    print_error "Refusing to rewrite history while stashable changes cannot be protected"
+                    exit 1
+                fi
             fi
-            local _stash_err
-            _stash_err=$(git stash push -m "Pre-fix-history stash" --quiet 2>&1) \
-                && print_info "Auto-stashed uncommitted changes" \
-                || print_warning "Stash skipped: ${_stash_err##*error: }"
-            return 0
-        fi
-        print_warning "Working tree has uncommitted changes."
-        echo ""
-        echo "Options:"
-        echo -e "  ${CYAN}1)${NC} Stash changes (save temporarily)"
-        echo -e "  ${CYAN}2)${NC} Commit changes now"
-        echo -e "  ${CYAN}3)${NC} Exit and handle manually"
-        echo ""
-        read -rp "Choice [1]: " cleanup_choice
+        else
+            print_warning "Working tree has uncommitted changes."
+            echo ""
+            echo "Options:"
+            echo -e "  ${CYAN}1)${NC} Stash changes (save temporarily)"
+            echo -e "  ${CYAN}2)${NC} Commit changes now"
+            echo -e "  ${CYAN}3)${NC} Exit and handle manually"
+            echo ""
+            read -rp "Choice [1]: " cleanup_choice
 
-        case "${cleanup_choice:-1}" in
-            1)
-                print_info "Stashing changes..."
-                git stash push -m "Pre-fix-history stash"
-                print_success "Changes stashed"
-                ;;
-            2)
-                print_info "Committing changes..."
-                git add .
-                read -rp "Commit message: " commit_msg
-                git commit -m "${commit_msg:-Uncommitted changes before history fix}"
-                print_success "Changes committed"
-                ;;
-            3)
-                print_info "Exiting. Run again when ready."
-                exit 0
-                ;;
-            *)
-                print_error "Invalid choice"
-                exit 1
-                ;;
-        esac
+            case "${cleanup_choice:-1}" in
+                1)
+                    print_info "Stashing changes..."
+                    local _stash_count_before _stash_count_after
+                    _stash_count_before=$(git stash list --format='%H' 2>/dev/null | wc -l | tr -d ' ')
+                    if git stash push --include-untracked -m "Pre-fix-history stash" -- "${GIT_STATUS_STASHABLE_PATHS[@]}"; then
+                        _stash_count_after=$(git stash list --format='%H' 2>/dev/null | wc -l | tr -d ' ')
+                        if [[ "$_stash_count_after" -gt "$_stash_count_before" ]]; then
+                            FIX_HISTORY_STASH_SHA=$(git rev-parse -q refs/stash 2>/dev/null || true)
+                            FIX_HISTORY_STASH_RESTORE_ON_EXIT=true
+                            print_success "Changes stashed"
+                        else
+                            print_warning "No stash entry was created"
+                            exit 1
+                        fi
+                    else
+                        print_warning "Stash failed; continuing would risk losing changes"
+                        exit 1
+                    fi
+                    ;;
+                2)
+                    print_info "Committing changes..."
+                    local submodule_path
+                    for submodule_path in "${GIT_STATUS_SUBMODULE_PATHS[@]}"; do
+                        git reset -q HEAD -- "$submodule_path" 2>/dev/null || true
+                    done
+                    git add -- "${GIT_STATUS_STASHABLE_PATHS[@]}"
+                    read -rp "Commit message: " commit_msg
+                    git commit -m "${commit_msg:-Uncommitted changes before history fix}"
+                    print_success "Changes committed"
+                    ;;
+                3)
+                    print_info "Exiting. Run again when ready."
+                    exit 0
+                    ;;
+                *)
+                    print_error "Invalid choice"
+                    exit 1
+                    ;;
+            esac
+        fi
     fi
 
     if [[ "$skip_uncommitted_check" != "true" ]] && ! sync_history_remote; then
@@ -1109,18 +1147,33 @@ show_summary() {
 
 cleanup() {
     rm -f "$TEMP_COMMITS" "$TEMP_OPERATIONS"
+    if [[ "${FIX_HISTORY_STASH_RESTORE_ON_EXIT:-false}" == "true" ]]; then
+        local current_stash_sha
+        current_stash_sha=$(git rev-parse -q refs/stash 2>/dev/null || true)
+        if [[ -n "${FIX_HISTORY_STASH_SHA:-}" && "$current_stash_sha" == "$FIX_HISTORY_STASH_SHA" ]]; then
+            if ! git stash pop --quiet 2>/dev/null; then
+                print_warning "Restoring pre-fix stash failed; run 'git stash pop' manually"
+            else
+                FIX_HISTORY_STASH_RESTORE_ON_EXIT=false
+                FIX_HISTORY_STASH_SHA=""
+            fi
+        else
+            print_warning "Pre-fix stash chain changed; refusing to pop an unrelated stash"
+        fi
+    fi
 }
 
 rollback_on_cancel() {
     print_error "Script interrupted - rolling back to backup..."
+    FIX_HISTORY_STASH_RESTORE_ON_EXIT=false
 
     if [[ -n "${TEMP_BACKUP:-}" && -f "$TEMP_BACKUP" ]]; then
         print_info "Restoring from backup: $TEMP_BACKUP"
         git bundle unbundle "$TEMP_BACKUP" || true
         local _cur_branch
         _cur_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
-        git reset --hard "origin/${_cur_branch}" 2>/dev/null || git reset --hard HEAD || true
-        git clean -fd
+        git_reset_hard_preserving_submodules "origin/${_cur_branch}" 2>/dev/null ||
+            git_reset_hard_preserving_submodules HEAD >/dev/null 2>&1 || true
         print_success "Rolled back to pre-operation state"
     else
         print_warning "No operation backup was created; object quarantine and ref repair changes may remain"
@@ -1430,12 +1483,23 @@ _full_fix_single() {
     # Pre-stash once here so neither dedup nor sign double-stash.
     # If stash fails (e.g. symlink-path issue like .bak/) skip the repo cleanly.
     # Use `if !` to prevent set -e from firing on stash failure.
-    local _ff_stashed=false _stash_err
-    if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
-        if ! _stash_err=$(git stash push -m "Pre-fix-history stash" 2>&1); then
+    local _ff_stashed=false _stash_err _stash_sha=""
+    local _stash_count_before
+    _stash_count_before=$(git stash list --format='%H' 2>/dev/null | wc -l | tr -d ' ')
+    git_collect_status_change_paths
+    git_status_report_submodules
+    if [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -gt 0 ]]; then
+        if ! _stash_err=$(git stash push --include-untracked -m "Pre-fix-history stash" -- "${GIT_STATUS_STASHABLE_PATHS[@]}" 2>&1); then
             print_warning "$(basename "$PWD"): stash failed (${_stash_err##*error: }) — skipping repo"
             return 0
         fi
+        local _stash_count_after
+        _stash_count_after=$(git stash list --format='%H' 2>/dev/null | wc -l | tr -d ' ')
+        if [[ "$_stash_count_after" -le "$_stash_count_before" ]]; then
+            print_warning "$(basename "$PWD"): stash entry was not created — skipping repo"
+            return 0
+        fi
+        _stash_sha=$(git rev-parse -q refs/stash 2>/dev/null || true)
         _ff_stashed=true
         print_info "Stashed uncommitted changes"
     fi
@@ -1447,7 +1511,15 @@ _full_fix_single() {
     [[ "$_max_depth" -lt "$depth" ]] && depth="$_max_depth"
     if [[ "$depth" -eq 0 ]]; then
         print_info "Repo has 0 or 1 commit — skipping"
-        [[ "$_ff_stashed" == "true" ]] && git stash pop --quiet 2>/dev/null || true
+        if [[ "$_ff_stashed" == "true" ]]; then
+            local _current_stash_sha
+            _current_stash_sha=$(git rev-parse -q refs/stash 2>/dev/null || true)
+            if [[ -n "$_stash_sha" && "$_current_stash_sha" == "$_stash_sha" ]]; then
+                git stash pop --quiet 2>/dev/null || print_warning "Stash pop failed in $(basename "$PWD") — run: git stash pop"
+            else
+                print_warning "Stash chain changed in $(basename "$PWD") — refusing to pop another stash"
+            fi
+        fi
         return 0
     fi
 
@@ -1510,8 +1582,14 @@ _full_fix_single() {
 
     # Pop pre-stash (do this after all operations, even on skip paths above).
     if [[ "$_ff_stashed" == "true" ]]; then
-        if ! git stash pop --quiet 2>/dev/null; then
-            print_warning "Stash pop failed in $(basename "$PWD") — run: git stash pop"
+        local _current_stash_sha
+        _current_stash_sha=$(git rev-parse -q refs/stash 2>/dev/null || true)
+        if [[ -n "$_stash_sha" && "$_current_stash_sha" == "$_stash_sha" ]]; then
+            if ! git stash pop --quiet 2>/dev/null; then
+                print_warning "Stash pop failed in $(basename "$PWD") — run: git stash pop"
+            fi
+        else
+            print_warning "Stash chain changed in $(basename "$PWD") — refusing to pop another stash"
         fi
     fi
 }
@@ -1548,8 +1626,10 @@ clean_commits_mode() {
         return 1
     fi
 
-    if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
-        print_error "Working tree is not clean; clean or stash changes before cleaning commit messages"
+    git_collect_status_change_paths
+    git_status_report_submodules
+    if [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -gt 0 ]]; then
+        print_error "Working tree has stashable changes; clean or stash them before cleaning commit messages"
         return 1
     fi
 
@@ -1644,7 +1724,7 @@ clean_commits_mode() {
         ) || {
             rm -f "$message_file"
             print_error "Failed to recreate commit ${c:0:7}"
-            git reset --hard "$old_tip" >/dev/null 2>&1 || true
+            git_reset_hard_preserving_submodules "$old_tip" >/dev/null 2>&1 || true
             return 1
         }
         rm -f "$message_file"
@@ -1662,7 +1742,7 @@ clean_commits_mode() {
         print_error "Could not update $original_branch to the cleaned history"
         return 1
     fi
-    git reset --hard "$new_tip" >/dev/null
+    git_reset_hard_preserving_submodules "$new_tip"
 
     print_success "Cleaned commit messages in ${#changed_commits[@]} commit(s); commit count and topology preserved"
 
@@ -1822,7 +1902,7 @@ main() {
                         git tag -f "$TAG" "refs/heads/$TARGET_BRANCH" 2>/dev/null || true
                         git push origin "refs/tags/$TAG" >/dev/null 2>&1 || true
                         git checkout "$TARGET_BRANCH" || git checkout -b "$TARGET_BRANCH"
-                        git reset --hard "$RESTORE_RESOLVED_REF"
+                        git_reset_hard_preserving_submodules "$RESTORE_RESOLVED_REF"
                         if git push --force-with-lease origin "$TARGET_BRANCH"; then
                             print_success "$TARGET_BRANCH reset to $RESTORE_RESOLVED_REF and pushed"
                         else
@@ -1888,7 +1968,7 @@ main() {
                         git tag -f "$TAG" refs/heads/"$TARGET_BRANCH" 2>/dev/null || true
                         git push origin "refs/tags/$TAG" || true
                         git checkout "$TARGET_BRANCH" || git checkout -b "$TARGET_BRANCH"
-                        git reset --hard "$local_restore"
+                        git_reset_hard_preserving_submodules "$local_restore"
                         if git push --force-with-lease origin "$TARGET_BRANCH"; then
                             print_success "$TARGET_BRANCH reset to $local_restore and pushed"
                         else
@@ -1931,7 +2011,7 @@ main() {
                             git push origin "refs/tags/$TAG" || true
 
                             git checkout "$TARGET_BRANCH" || git checkout -b "$TARGET_BRANCH"
-                            git reset --hard "$local_restore"
+                            git_reset_hard_preserving_submodules "$local_restore"
 
                             if git push --force-with-lease origin "$TARGET_BRANCH"; then
                                 print_success "$TARGET_BRANCH reset to $local_restore and pushed"
@@ -2095,13 +2175,13 @@ main() {
 
         # Reset to before target commit
         print_info "Resetting to parent of target..."
-        git reset --hard "${target_hash}^" --quiet
+        git_reset_hard_preserving_submodules "${target_hash}^"
 
         # Apply patch
         print_info "Applying patch..."
         if ! git apply "$TEMP_STASH_PATCH" 2>&1 | grep -v "^warning:" | grep -v "trailing whitespace"; then
             print_error "Failed to apply patch"
-            git reset --hard "$target_hash"
+            git_reset_hard_preserving_submodules "$target_hash"
             exit 1
         fi
 

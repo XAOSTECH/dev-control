@@ -27,6 +27,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     export DEV_CONTROL_DIR
     source "$SCRIPT_DIR/lib/colours.sh"
     source "$SCRIPT_DIR/lib/print.sh"
+    source "$SCRIPT_DIR/lib/git/worktree.sh"
 fi
 
 # Module-level globals — populated once by _ensure_filter_config().
@@ -160,7 +161,7 @@ batch_restore_all() {
         local ok=true
         git checkout "$branch" 2>/dev/null || git checkout -b "$branch" 2>/dev/null || ok=false
         if [[ "$ok" == "true" ]]; then
-            git reset --hard "$restore_ref" 2>/dev/null || ok=false
+            git_reset_hard_preserving_submodules "$restore_ref" >/dev/null 2>&1 || ok=false
         fi
 
         if [[ "$ok" == "true" ]]; then

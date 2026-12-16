@@ -25,6 +25,158 @@ fi
 # shellcheck disable=SC2034
 
 # ============================================================================
+# STATUS CLASSIFICATION
+# ============================================================================
+
+# Submodule gitlinks are repository relationships, not ordinary stashable
+# files. Preserve their index/worktree state and never let stash or history
+# operations treat a submodule directory as a payload file.
+git_is_submodule_path() {
+    local path="${1#./}"
+    [[ -n "$path" ]] || return 1
+
+    git ls-files --stage -- "$path" 2>/dev/null |
+        awk '$1 == "160000" { found=1 } END { exit(found ? 0 : 1) }'
+}
+
+# Populate:
+#   GIT_STATUS_STASHABLE_PATHS - tracked/untracked regular paths safe to stash
+#   GIT_STATUS_SUBMODULE_PATHS  - gitlinks/submodule worktrees to preserve
+git_collect_status_change_paths() {
+    GIT_STATUS_STASHABLE_PATHS=()
+    GIT_STATUS_SUBMODULE_PATHS=()
+
+    local -A seen=()
+    local record status_xy path source
+    while IFS= read -r -d '' record; do
+        [[ -n "$record" ]] || continue
+        status_xy="${record:0:2}"
+        path="${record:3}"
+        [[ -n "$path" ]] || continue
+
+        if [[ "$status_xy" == R? || "$status_xy" == C? ]]; then
+            IFS= read -r -d '' source
+            [[ -n "$source" ]] || source=""
+            if [[ -n "$source" && -z "${seen["s:$source"]:-}" ]]; then
+                seen["s:$source"]=1
+                if git_is_submodule_path "$source"; then
+                    GIT_STATUS_SUBMODULE_PATHS+=("$source")
+                else
+                    GIT_STATUS_STASHABLE_PATHS+=("$source")
+                fi
+            fi
+        fi
+
+        if [[ -z "${seen["p:$path"]:-}" ]]; then
+            seen["p:$path"]=1
+            if git_is_submodule_path "$path"; then
+                GIT_STATUS_SUBMODULE_PATHS+=("$path")
+            else
+                GIT_STATUS_STASHABLE_PATHS+=("$path")
+            fi
+        fi
+    done < <(git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=none 2>/dev/null)
+
+    # Git status can suppress submodule worktree/new-commit and inner dirty
+    # details depending on repository configuration. Inspect gitlinks directly
+    # so unstashable submodule state is never mistaken for a stashable file.
+    local metadata mode oid stage index_oid head_oid parent_oid submodule_dirty
+    while IFS= read -r -d '' record; do
+        [[ -n "$record" ]] || continue
+        metadata="${record%%$'\t'*}"
+        path="${record#*$'\t'}"
+        read -r mode oid stage <<<"$metadata"
+        [[ "$mode" == "160000" ]] || continue
+        [[ -n "$path" ]] || continue
+
+        index_oid="$oid"
+        head_oid=$(git -C "$path" rev-parse HEAD 2>/dev/null || true)
+        parent_oid=$(git rev-parse "HEAD:$path" 2>/dev/null || true)
+        submodule_dirty=$(git -C "$path" status --porcelain --untracked-files=all 2>/dev/null || true)
+
+        if [[ "$index_oid" != "$parent_oid" ||
+              ( -n "$head_oid" && "$head_oid" != "$index_oid" ) ||
+              -n "$submodule_dirty" ]]; then
+            if [[ -z "${seen["p:$path"]:-}" ]]; then
+                seen["p:$path"]=1
+                GIT_STATUS_SUBMODULE_PATHS+=("$path")
+            fi
+        fi
+    done < <(git ls-files --stage -z 2>/dev/null)
+}
+
+git_status_has_stashable_changes() {
+    git_collect_status_change_paths
+    [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -gt 0 ]]
+}
+
+git_status_report_submodules() {
+    local path
+    for path in "${GIT_STATUS_SUBMODULE_PATHS[@]}"; do
+        print_warning "Preserving unstashable submodule change: $path"
+    done
+}
+
+# Capture submodule gitlink and worktree state before a history rewrite.
+GIT_SUBMODULE_CAPTURED_PATHS=()
+GIT_SUBMODULE_CAPTURED_INDEX_OIDS=()
+GIT_SUBMODULE_CAPTURED_HEAD_OIDS=()
+
+git_capture_submodule_state() {
+    GIT_SUBMODULE_CAPTURED_PATHS=()
+    GIT_SUBMODULE_CAPTURED_INDEX_OIDS=()
+    GIT_SUBMODULE_CAPTURED_HEAD_OIDS=()
+
+    git_collect_status_change_paths
+    local path index_oid head_oid
+    for path in "${GIT_STATUS_SUBMODULE_PATHS[@]}"; do
+        index_oid=$(git ls-files --stage -- "$path" 2>/dev/null |
+            awk '$1 == "160000" { print $2; exit }')
+        head_oid=$(git -C "$path" rev-parse HEAD 2>/dev/null || true)
+        [[ -n "$index_oid" || -n "$head_oid" ]] || continue
+
+        GIT_SUBMODULE_CAPTURED_PATHS+=("$path")
+        GIT_SUBMODULE_CAPTURED_INDEX_OIDS+=("$index_oid")
+        GIT_SUBMODULE_CAPTURED_HEAD_OIDS+=("$head_oid")
+    done
+}
+
+# Restore submodule index/worktree anchors after a destructive reset. The
+# submodule's own tracked and untracked worktree changes are never cleaned.
+git_restore_submodule_state() {
+    local i path index_oid head_oid current_oid
+    for i in "${!GIT_SUBMODULE_CAPTURED_PATHS[@]}"; do
+        path="${GIT_SUBMODULE_CAPTURED_PATHS[$i]}"
+        index_oid="${GIT_SUBMODULE_CAPTURED_INDEX_OIDS[$i]}"
+        head_oid="${GIT_SUBMODULE_CAPTURED_HEAD_OIDS[$i]}"
+
+        if [[ -n "$index_oid" ]]; then
+            git update-index --add --cacheinfo "160000,$index_oid,$path" >/dev/null 2>&1 || true
+        fi
+
+        if [[ -d "$path/.git" || -f "$path/.git" ]]; then
+            current_oid=$(git -C "$path" rev-parse HEAD 2>/dev/null || true)
+            if [[ -n "$head_oid" && -n "$current_oid" && "$head_oid" != "$current_oid" ]]; then
+                if git -C "$path" diff --quiet 2>/dev/null &&
+                    git -C "$path" diff --cached --quiet 2>/dev/null &&
+                    [[ -z "$(git -C "$path" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+                    git -C "$path" checkout --detach -q "$head_oid" >/dev/null 2>&1 || true
+                fi
+            fi
+        fi
+    done
+}
+
+git_reset_hard_preserving_submodules() {
+    local target="$1"
+    if [[ ${#GIT_SUBMODULE_CAPTURED_PATHS[@]} -eq 0 ]]; then
+        git_capture_submodule_state
+    fi
+    git reset --hard "$target" >/dev/null 2>&1 || return 1
+    git_restore_submodule_state
+}
+
+# ============================================================================
 # WORKTREE DISCOVERY
 # ============================================================================
 

@@ -35,6 +35,7 @@ source "$SCRIPT_DIR/lib/colours.sh"
 source "$SCRIPT_DIR/lib/print.sh"
 source "$SCRIPT_DIR/lib/readme.sh"
 source "$SCRIPT_DIR/lib/git/ownerguard.sh"
+source "$SCRIPT_DIR/lib/git/worktree.sh"
 
 # CLI options
 CLI_FILES=""
@@ -46,6 +47,7 @@ DEFAULTS_ONLY=false
 BATCH_MODE=false
 REUSE_OWNER=false
 ASSUME_YES=false
+AUTO_PUSH=false
 POSITIONAL_ARGS=()
 # Update-only mode: skip dc-init, just update templates on existing repos
 UPDATE_ONLY=false
@@ -1590,6 +1592,7 @@ reconcile_codeql_default_setup() {
 #   dir_label   – directory name shown in status messages
 dc_init_commit_and_push() {
     local verb="$1" description="$2" dir_label="$3"
+    local push_requested="${4:-${AUTO_PUSH:-false}}"
 
     if git diff --cached --quiet 2>/dev/null; then
         print_info "No staged template changes for $dir_label – nothing to commit"
@@ -1603,6 +1606,13 @@ dc_init_commit_and_push() {
         printf '  - %s\n' $unmerged
         return 1
     fi
+
+    git_collect_status_change_paths
+    git_status_report_submodules
+    local submodule_path
+    for submodule_path in "${GIT_STATUS_SUBMODULE_PATHS[@]}"; do
+        git reset -q HEAD -- "$submodule_path" 2>/dev/null || true
+    done
 
     local current_branch
     current_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
@@ -1620,18 +1630,22 @@ dc_init_commit_and_push() {
         author_date=$(git show -s --format=%aD HEAD)
         GIT_COMMITTER_DATE="$author_date" git commit --amend --no-edit --date="$author_date" --quiet
         print_success "Amended dc-init commit for $dir_label"
-        if [[ "$_remote_branch_exists" == "true" ]]; then
+        if [[ "$push_requested" == "true" && "$_remote_branch_exists" == "true" ]]; then
             if ! git push --force-with-lease origin "$current_branch" --quiet 2>/dev/null; then
                 print_warning "Force-push failed for $dir_label (amended locally)"
             fi
+        elif [[ "$push_requested" != "true" ]]; then
+            print_info "Committed locally for $dir_label — use --push to push"
         fi
     else
         git commit -m "chore(dc-init): ${verb} ${description}" --quiet
         print_success "Committed template ${verb} for $dir_label"
-        if [[ "$_remote_branch_exists" == "true" ]]; then
+        if [[ "$push_requested" == "true" && "$_remote_branch_exists" == "true" ]]; then
             if ! git push origin "$current_branch" --quiet 2>/dev/null; then
                 print_warning "Push failed for $dir_label (committed locally)"
             fi
+        elif [[ "$push_requested" != "true" ]]; then
+            print_info "Committed locally for $dir_label — use --push to push"
         fi
     fi
     reconcile_codeql_default_setup
@@ -1708,9 +1722,8 @@ stash_dc_init_changes() {
     DC_INIT_STASH_CREATED=false
     DC_INIT_STASH_SHA=""
 
-    local status_output
-    status_output=$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none 2>/dev/null || true)
-    if [[ -z "$status_output" ]]; then
+    git_collect_status_change_paths
+    if [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -eq 0 && ${#GIT_STATUS_SUBMODULE_PATHS[@]} -eq 0 ]]; then
         print_info "No local changes to stash for $dir_label"
         return 0
     fi
@@ -1719,12 +1732,11 @@ stash_dc_init_changes() {
 
     local -a stash_paths=()
     local -A seen_paths=()
-    while IFS= read -r line; do
-        [[ -n "$line" ]] || continue
-        local path="${line:3}"
-        if [[ "$path" == *" -> "* ]]; then
-            path="${path##* -> }"
-        fi
+    local path
+    for path in "${GIT_STATUS_SUBMODULE_PATHS[@]}"; do
+        print_warning "Preserving unstashable submodule change: $path"
+    done
+    for path in "${GIT_STATUS_STASHABLE_PATHS[@]}"; do
         [[ -n "$path" ]] || continue
         if template_selection_is_target_path "$selection" "$path"; then
             print_info "Template target retained for commit: $path"
@@ -1734,7 +1746,7 @@ stash_dc_init_changes() {
             seen_paths[$path]=1
             stash_paths+=("$path")
         fi
-    done <<<"$status_output"
+    done
 
     if [[ ${#stash_paths[@]} -eq 0 ]]; then
         print_info "No unrelated local changes to stash for $dir_label"
@@ -1761,7 +1773,7 @@ stash_dc_init_changes() {
 
     print_warning "No stash entry was created for $dir_label"
     print_warning "The snapshot above is still in the worktree unless Git reported a stash entry. Submodule worktree or gitlink-only changes may not be stashable."
-    return 0
+    return 1
 }
 
 restore_dc_init_stash() {
@@ -1810,8 +1822,14 @@ prepare_template_load_commit() {
     if ! git rev-parse --git-dir >/dev/null 2>&1; then
         return 0
     fi
-    if [[ -n "$(git status --porcelain=v1 --untracked-files=all --ignore-submodules=none 2>/dev/null)" ]]; then
-        stash_dc_init_changes "dc-init: pre-template-load stash" "$(basename "$PWD")" "$selection"
+    git_collect_status_change_paths
+    git_status_report_submodules
+    git_capture_submodule_state
+    if [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -gt 0 ]]; then
+        if ! stash_dc_init_changes "dc-init: pre-template-load stash" "$(basename "$PWD")" "$selection"; then
+            print_error "Cannot protect stashable changes for $(basename "$PWD")"
+            return 1
+        fi
         DC_INIT_LOAD_STASHED=$DC_INIT_STASH_CREATED
     fi
 }
@@ -1972,8 +1990,16 @@ run_batch_update() {
         local current_branch
         current_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
 
-        if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
-            stash_dc_init_changes "dc-init: pre-update stash" "$d"
+        git_collect_status_change_paths
+        git_status_report_submodules
+        git_capture_submodule_state
+        if [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -gt 0 ]]; then
+            if ! stash_dc_init_changes "dc-init: pre-update stash" "$d"; then
+                print_error "Skipping $d because stashable changes could not be protected"
+                popd >/dev/null || true
+                ((skipped++)) || true
+                continue
+            fi
             had_stash=$DC_INIT_STASH_CREATED
         fi
 
@@ -1989,12 +2015,14 @@ run_batch_update() {
                     if [[ "$had_stash" == "true" ]]; then
                         restore_dc_init_stash "true" "$d"
                     fi
+                    git_restore_submodule_state
                     popd >/dev/null || true
                     ((skipped++)) || true
                     continue
                 fi
             fi
         fi
+        git_restore_submodule_state
 
         # --- Load existing repo metadata from git config ---
         get_repo_info
@@ -2018,7 +2046,7 @@ run_batch_update() {
         stage_template_paths
 
         if ! git diff --cached --quiet; then
-            dc_init_commit_and_push "update" "$choice_desc" "${_d_label}"
+            dc_init_commit_and_push "update" "$choice_desc" "${_d_label}" "true"
             ((updated++)) || true
         else
             print_info "No template changes needed for ${_d_label}"
@@ -2210,8 +2238,15 @@ run_batch_init() {
         local current_branch
         current_branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
 
-        if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then
-            stash_dc_init_changes "dc-init: pre-batch stash" "$d"
+        git_collect_status_change_paths
+        git_status_report_submodules
+        git_capture_submodule_state
+        if [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -gt 0 ]]; then
+            if ! stash_dc_init_changes "dc-init: pre-batch stash" "$d"; then
+                print_error "Skipping $d because stashable changes could not be protected"
+                popd >/dev/null || true
+                continue
+            fi
             had_stash=$DC_INIT_STASH_CREATED
         fi
 
@@ -2222,6 +2257,7 @@ run_batch_init() {
                 print_warning "Pull failed for $d (continuing anyway)"
             fi
         fi
+        git_restore_submodule_state
 
         # Reset variables for this repo iteration (prevent carryover from previous repos)
         # These must be reset AFTER check_git_repo but BEFORE get_repo_info
@@ -2294,7 +2330,7 @@ run_batch_init() {
         if ! git diff --cached --quiet 2>/dev/null; then
             local choice_desc
             choice_desc=$(describe_template_choices "${SELECTED_TEMPLATE_CHOICES}")
-            dc_init_commit_and_push "load" "$choice_desc" "$d"
+            dc_init_commit_and_push "load" "$choice_desc" "$d" "true"
         fi
 
         if [[ "$had_stash" == "true" ]]; then
@@ -2616,7 +2652,10 @@ main() {
     local selection="${SELECTED_TEMPLATE_CHOICES:-}"
 
     echo ""
-    prepare_template_load_commit "$selection"
+    if ! prepare_template_load_commit "$selection"; then
+        print_error "dc-init stopped before template installation to protect local changes"
+        exit 1
+    fi
     [[ "$CREATE_LABELS" == "true" ]] && ensure_repo_labels
     print_info "Installing templates..."
     install_templates "$selection"

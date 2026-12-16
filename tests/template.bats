@@ -294,6 +294,124 @@ teardown() {
     assert_success
 }
 
+@test "dc-init stash helper preserves submodule-only state while restoring stashable files" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        mkdir source parent
+        cd source
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        printf 'one\\n' > file.txt
+        git add file.txt
+        git commit -q -m 'source base'
+        cd ../parent
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        printf 'before\\n' > notes.txt
+        git add notes.txt
+        git commit -q -m 'parent initial'
+        git -c protocol.file.allow=always submodule add -q ../source nested
+        git commit -q -m 'add nested submodule'
+        cd ../source
+        printf 'two\\n' >> file.txt
+        git add file.txt
+        git commit -q -m 'source later'
+        later_sha=\$(git rev-parse HEAD)
+        cd ../parent/nested
+        git fetch -q origin
+        git checkout -q \"\$later_sha\"
+        cd ..
+        printf 'after\\n' > notes.txt
+        printf 'untracked\\n' > local.txt
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        stash_dc_init_changes 'dc-init: mixed stash test' 'test-repo'
+        [[ \"\$DC_INIT_STASH_CREATED\" == 'true' ]]
+        git status --porcelain | grep -q 'nested'
+        git diff --quiet -- notes.txt
+        test ! -e local.txt
+        restore_dc_init_stash 'true' 'test-repo'
+        grep -Fxq 'after' notes.txt
+        grep -Fxq 'untracked' local.txt
+        test \"\$(git -C nested rev-parse HEAD)\" = \"\$later_sha\"
+    "
+    assert_success
+}
+
+@test "history reset helper preserves submodule index and worktree state" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        mkdir source parent
+        cd source
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        printf 'one\\n' > file.txt
+        git add file.txt
+        git commit -q -m 'source base'
+        cd ../parent
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git commit --allow-empty -q -m 'parent before'
+        before_sha=\$(git rev-parse HEAD)
+        git -c protocol.file.allow=always submodule add -q ../source nested
+        git commit -q -m 'add nested submodule'
+        cd ../source
+        printf 'two\\n' >> file.txt
+        git add file.txt
+        git commit -q -m 'source later'
+        later_sha=\$(git rev-parse HEAD)
+        cd ../parent/nested
+        git fetch -q origin
+        git checkout -q \"\$later_sha\"
+        cd ..
+        source '$DC_DIR/scripts/lib/colours.sh'
+        source '$DC_DIR/scripts/lib/print.sh'
+        source '$DC_DIR/scripts/lib/git/worktree.sh'
+        git_capture_submodule_state
+        git_reset_hard_preserving_submodules \"\$before_sha\"
+        test \"\$(git -C nested rev-parse HEAD)\" = \"\$later_sha\"
+        git ls-files --stage -- nested | grep -q '^160000 '
+    "
+    assert_success
+}
+
+@test "dc-init commit helper requires explicit push" {
+    run bash -c "
+        set -e
+        cd '$WORK_DIR'
+        bare=\$(mktemp -d)
+        git init --bare -q -b main \"\$bare/remote.git\"
+        git init -q -b main local
+        cd local
+        git config user.name 'Test'
+        git config user.email 'test@example.com'
+        git commit --allow-empty -q -m 'initial'
+        git remote add origin \"\$bare/remote.git\"
+        git push -q -u origin main
+        remote_before=\$(git --git-dir=\"\$bare/remote.git\" rev-parse refs/heads/main)
+        mkdir -p .github/workflows
+        printf 'name: Test\\n' > .github/workflows/test.yml
+        git add .github/workflows/test.yml
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        AUTO_PUSH=false
+        dc_init_commit_and_push 'load' 'workflows' 'test-repo'
+        local_after=\$(git rev-parse HEAD)
+        remote_after=\$(git --git-dir=\"\$bare/remote.git\" rev-parse refs/heads/main)
+        test \"\$local_after\" != \"\$remote_before\"
+        test \"\$remote_after\" = \"\$remote_before\"
+    "
+    assert_success
+}
+
 @test "dc-init restore does not pop when no stash entry exists" {
     run bash -c "
         set -e

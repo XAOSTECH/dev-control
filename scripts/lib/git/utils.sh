@@ -19,6 +19,8 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./worktree.sh
+    source "$SCRIPT_DIR/lib/git/worktree.sh"
 fi
 
 # ============================================================================
@@ -62,7 +64,9 @@ require_git_repo() {
 require_clean_worktree() {
     local allow_prompt="${1:-false}"
 
-    if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null; then
+    git_collect_status_change_paths
+    git_status_report_submodules
+    if [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -gt 0 ]]; then
         if [[ "$allow_prompt" == "true" ]]; then
             print_warning "You have uncommitted changes."
             read -rp "Continue anyway? [y/N]: " response

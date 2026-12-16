@@ -40,6 +40,8 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/print.sh"
     # shellcheck source=./message.sh
     source "$SCRIPT_DIR/lib/git/message.sh"
+    # shellcheck source=./worktree.sh
+    source "$SCRIPT_DIR/lib/git/worktree.sh"
 fi
 
 if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
@@ -215,11 +217,15 @@ reconcile_working_tree() {
 
     # ---- Stage 5: stash unrelated changes -------------------------------
     echo ""
-    if [[ -n "$(git -C "$root" status --porcelain 2>/dev/null)" ]]; then
+    pushd "$root" >/dev/null 2>&1 || true
+    git_collect_status_change_paths
+    git_status_report_submodules
+    popd >/dev/null 2>&1 || true
+    if [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -gt 0 ]]; then
         print_step "Stage 4 — stashing unrelated changes"
         local stamp
         stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-        if git -C "$root" stash push -u -m "reconcile: unrelated changes set aside $stamp" >/dev/null 2>&1; then
+        if git -C "$root" stash push --include-untracked -m "reconcile: unrelated changes set aside $stamp" -- "${GIT_STATUS_STASHABLE_PATHS[@]}" >/dev/null 2>&1; then
             print_success "Unrelated changes stashed — restore with: git stash pop"
         else
             print_warning "Could not stash the remaining changes; review 'git status'."

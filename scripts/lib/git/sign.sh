@@ -38,6 +38,11 @@ if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
     source "$module_dir/lib/git/message.sh"
 fi
 
+if ! declare -F git_collect_status_change_paths >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/worktree.sh"
+fi
+
 # ============================================================================
 # AUTO-SIGN — detect unsigned commits and auto-configure secure signing
 # ============================================================================
@@ -532,7 +537,7 @@ recreate_sign_range_commit_tree() {
         print_error "Could not update $branch to the recreated signed history"
         return 1
     fi
-    git reset --hard "$new_tip" >/dev/null
+    git_reset_hard_preserving_submodules "$new_tip"
 
     local unsigned=0 sig_status
     if [[ "${SIGN_MODE:-false}" == "true" ]]; then
@@ -546,7 +551,7 @@ recreate_sign_range_commit_tree() {
     fi
     if [[ "$unsigned" -gt 0 ]]; then
         print_error "$unsigned recreated commit(s) did not receive a good GPG signature"
-        git reset --hard "$old_tip" >/dev/null
+        git_reset_hard_preserving_submodules "$old_tip"
         git update-ref "refs/heads/$branch" "$old_tip" "$new_tip" 2>/dev/null || true
         return 1
     fi
@@ -574,7 +579,7 @@ recreate_sign_range_commit_tree() {
         fi
 
         print_error "Remote history was pushed but GitHub rejected the signatures"
-        git reset --hard "$old_tip" >/dev/null 2>&1 || true
+        git_reset_hard_preserving_submodules "$old_tip" >/dev/null 2>&1 || true
         git update-ref "refs/heads/$branch" "$old_tip" "$new_tip" >/dev/null 2>&1 || true
         if git push --force-with-lease origin "$old_tip:refs/heads/$branch"; then
             print_success "Rolled origin/$branch back to the pre-sign backup tip"

@@ -30,6 +30,8 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./worktree.sh
+    source "$SCRIPT_DIR/lib/git/worktree.sh"
 fi
 
 # ============================================================================
@@ -56,7 +58,9 @@ harness_post_checks() {
     fi
 
     # 2) Clean working tree?
-    if [[ -n "$(git status --porcelain)" ]]; then
+    git_collect_status_change_paths
+    git_status_report_submodules
+    if [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -gt 0 ]]; then
         echo "WARNING: Working tree not clean after operation" | tee -a "$rf"
         git status --porcelain | tee -a "$rf"
         return 1
@@ -103,7 +107,8 @@ harness_restore_backup() {
     local rf="$2"
     echo "Restoring from backup bundle: $bundle" | tee -a "$rf"
     git bundle unbundle "$bundle" || true
-    git reset --hard origin/Main || git reset --hard HEAD || true
+    git_reset_hard_preserving_submodules origin/Main >/dev/null 2>&1 ||
+        git_reset_hard_preserving_submodules HEAD >/dev/null 2>&1 || true
 }
 
 # ============================================================================

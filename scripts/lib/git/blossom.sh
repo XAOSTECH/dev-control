@@ -30,6 +30,8 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/print.sh"
     # shellcheck source=./message.sh
     source "$SCRIPT_DIR/lib/git/message.sh"
+    # shellcheck source=./worktree.sh
+    source "$SCRIPT_DIR/lib/git/worktree.sh"
 fi
 
 if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
@@ -259,9 +261,11 @@ blossom_mode() {
 
     # Stash any uncommitted work (separate from the rebase machinery)
     local had_stash=false
-    if ! git diff --quiet || ! git diff --cached --quiet; then
-        print_info "Stashing uncommitted changes"
-        if git stash push -u -m "blossom-pre-rebase-$(date +%s)" --quiet; then
+    git_collect_status_change_paths
+    git_status_report_submodules
+    if [[ ${#GIT_STATUS_STASHABLE_PATHS[@]} -gt 0 ]]; then
+        print_info "Stashing stashable uncommitted changes"
+        if git stash push --include-untracked -m "blossom-pre-rebase-$(date +%s)" --quiet -- "${GIT_STATUS_STASHABLE_PATHS[@]}"; then
             had_stash=true
         else
             print_error "Stash failed; aborting"

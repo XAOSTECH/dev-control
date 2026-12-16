@@ -22,6 +22,8 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     source "$SCRIPT_DIR/lib/colours.sh"
     # shellcheck source=../print.sh
     source "$SCRIPT_DIR/lib/print.sh"
+    # shellcheck source=./worktree.sh
+    source "$SCRIPT_DIR/lib/git/worktree.sh"
 fi
 
 # ============================================================================
@@ -271,7 +273,7 @@ list_backups_and_restore() {
                     git tag -f "$TAG" refs/heads/"$target_branch" 2>/dev/null || true
                     git push origin "refs/tags/$TAG" || true
                     git checkout "$target_branch" || git checkout -b "$target_branch"
-                    git reset --hard "$restore_branch"
+                    git_reset_hard_preserving_submodules "$restore_branch"
                     git push --force-with-lease origin "$target_branch"
                     print_success "Branch $target_branch reset to $restore_branch and pushed"
                 fi
@@ -311,7 +313,7 @@ list_backups_and_restore() {
                     git tag -f "$TAG" refs/heads/"$target_branch" 2>/dev/null || true
                     git push origin "refs/tags/$TAG" || true
                     git checkout "$target_branch" || git checkout -b "$target_branch"
-                    git reset --hard "$tag_name"
+                    git_reset_hard_preserving_submodules "$tag_name"
                     git push --force-with-lease origin "$target_branch"
                     print_success "Branch $target_branch reset to $tag_name and pushed"
                 fi

@@ -195,6 +195,35 @@ EOF
     assert_equal "$(git rev-list --count "${clean_base}..HEAD")" "1"
 }
 
+@test "cc ignores submodule-only dirty state instead of prompting for a stash" {
+    run bash -c "
+        set -e
+        source_dir=\$(mktemp -d)
+        cd \"\$source_dir\"
+        git init -q -b main
+        git config user.name 'Test'
+        git config user.email 'test@example.invalid'
+        git commit --allow-empty -q -m 'submodule base'
+
+        cd '$REPO_DIR'
+        git -c protocol.file.allow=always submodule add -q \"\$source_dir\" nested
+        git commit -q -m 'add nested submodule'
+        cd \"\$source_dir\"
+        git commit --allow-empty -q -m 'submodule later'
+        later_sha=\$(git rev-parse HEAD)
+        cd '$REPO_DIR/nested'
+        git fetch -q origin
+        git checkout -q \"\$later_sha\"
+        cd ..
+
+        log=\$(mktemp)
+        bash '$FIX' --cc --dry-run --no-cleanup --range HEAD~1..HEAD -y >\"\$log\" 2>&1
+        ! grep -Fq 'Working tree has uncommitted changes' \"\$log\"
+        grep -Fq 'Preserving unstashable submodule change: nested' \"\$log\"
+    "
+    assert_success
+}
+
 @test "cc is separate from dedu and does not squash same-subject commits" {
     local cc_base
     cc_base=$(git rev-parse HEAD)

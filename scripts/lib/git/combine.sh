@@ -52,6 +52,11 @@ if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
     source "$module_dir/lib/git/message.sh"
 fi
 
+if ! declare -F git_collect_status_change_paths >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/worktree.sh"
+fi
+
 # ============================================================================
 # COMBINE MODE — fuse two adjacent commits into one, rebuild the remainder
 # ============================================================================
@@ -232,7 +237,7 @@ combine_commits() {
     fi
 
     print_info "Moving ${ORIGINAL_BRANCH} to rebuilt history..."
-    if ! git reset --hard "$new_parent"; then
+    if ! git_reset_hard_preserving_submodules "$new_parent"; then
         print_error "Failed to update branch to rebuilt history"
         exit 1
     fi

@@ -50,6 +50,11 @@ if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
     source "$module_dir/lib/git/message.sh"
 fi
 
+if ! declare -F git_collect_status_change_paths >/dev/null 2>&1; then
+    module_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    source "$module_dir/lib/git/worktree.sh"
+fi
+
 # ============================================================================
 # RECREATE HISTORY WITH CAPTURED DATES
 # ============================================================================
@@ -676,7 +681,7 @@ reconstruct_history_without_commit() {
 
             # Reset original branch to reconstructed branch and push
             git checkout "$ORIGINAL_BRANCH" 2>/dev/null || git checkout -b "$ORIGINAL_BRANCH"
-            git reset --hard "$tmp_branch"
+            git_reset_hard_preserving_submodules "$tmp_branch"
             if git push --force-with-lease origin "$ORIGINAL_BRANCH"; then
                 echo "SUCCESS: $ORIGINAL_BRANCH reset to $tmp_branch and pushed" | tee -a "$report_file"
                 # Delete the tmp branch locally
