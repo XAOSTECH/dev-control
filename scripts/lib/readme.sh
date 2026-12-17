@@ -51,6 +51,32 @@ readme_resolve_placeholder() {
     printf -v "$__outvar" '%s' "$val"
 }
 
+# Resolve the workflow and branch used by README CI status badges. Prefer the
+# repository's normal Bash lint workflow, then tests, build or CodeQL; default
+# to bash-lint for repositories that will install the standard template.
+readme_resolve_ci_badge_values() {
+    CI_WORKFLOW="bash-lint.yml"
+    CI_BRANCH="main"
+
+    if [[ -d .git ]]; then
+        local branch
+        branch=$(git branch --show-current 2>/dev/null || true)
+        if [[ "$branch" == "main" || "$branch" == "master" || "$branch" == "Main" || "$branch" == "Master" ]]; then
+            CI_BRANCH="$branch"
+        fi
+    fi
+
+    if [[ -f ".github/workflows/bash-lint.yml" ]]; then
+        CI_WORKFLOW="bash-lint.yml"
+    elif [[ -f ".github/workflows/test.yml" ]]; then
+        CI_WORKFLOW="test.yml"
+    elif [[ -f ".github/workflows/build.yml" ]]; then
+        CI_WORKFLOW="build.yml"
+    elif [[ -f ".github/workflows/codeql.yml" ]]; then
+        CI_WORKFLOW="codeql.yml"
+    fi
+}
+
 # Populate a template into a destination, resolving every discovered placeholder.
 readme_apply() {
     local template="$1" dest="$2"
@@ -61,6 +87,8 @@ readme_apply() {
     mkdir -p "$(dirname "$dest")"
 
     readme_resolve_licence_type
+
+    readme_resolve_ci_badge_values
 
     # Derive the licence badge token so {{LICENSE_TYPE_BADGE}} resolves to a static shields badge (a literal '-' must be doubled, e.g. GPL-3.0 -> GPL--3.0).
     LICENSE_TYPE_BADGE="${LICENCE_TYPE:-${LICENSE_TYPE:-}}"
@@ -195,6 +223,7 @@ readme_insert_badges() {
     local first_arg="${1:-docs/README.md}"
 
     readme_resolve_licence_type
+    readme_resolve_ci_badge_values
 
     # Patch both supported README locations only when present. Do not create a docs/README solely for a badge-only update when the repository uses root README.
     if [[ "${README_BADGES_SINGLE:-false}" != "true" ]]; then
@@ -232,12 +261,28 @@ readme_insert_badges() {
   <a href="{{REPO_URL}}/releases"><img alt="GitHub release" src="https://img.shields.io/github/v/release/{{ORG_NAME}}/{{REPO_SLUG}}?style=for-the-badge&logo=semantic-release&color=blue"></a>
   <a href="{{REPO_URL}}/blob/main/LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-{{LICENSE_TYPE_BADGE}}-green?style=for-the-badge"></a>
 </p>
+<p align="center">
+  <a href="{{REPO_URL}}/actions/workflows/{{CI_WORKFLOW}}"><img alt="CI Status" src="{{REPO_URL}}/actions/workflows/{{CI_WORKFLOW}}/badge.svg?branch={{CI_BRANCH}}"></a>
+  <a href="{{REPO_URL}}/issues"><img alt="Issues" src="https://img.shields.io/github/issues/{{ORG_NAME}}/{{REPO_SLUG}}?style=flat-square&logo=github&color=yellow"></a>
+  <a href="{{REPO_URL}}/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/{{ORG_NAME}}/{{REPO_SLUG}}?style=flat-square&logo=github&color=purple"></a>
+  <a href="{{REPO_URL}}/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/{{ORG_NAME}}/{{REPO_SLUG}}?style=flat-square&logo=github&color=gold"></a>
+</p>
+<p align="center">
+  <img alt="Last Commit" src="https://img.shields.io/github/last-commit/{{ORG_NAME}}/{{REPO_SLUG}}?style=flat-square&logo=git&colour=blue">
+  <img alt="Stability" src="https://img.shields.io/badge/stability-{{STABILITY}}-{{STABILITY_COLOR}}?style=flat-square">
+  <img alt="Maintenance" src="https://img.shields.io/maintenance/yes/{{CURRENT_YEAR}}?style=flat-square">
+</p>
 EOF
     )
     badges="${badges//\{\{REPO_URL\}\}/$REPO_URL}"
     badges="${badges//\{\{ORG_NAME\}\}/$ORG_NAME}"
     badges="${badges//\{\{REPO_SLUG\}\}/$REPO_SLUG}"
     badges="${badges//\{\{LICENSE_TYPE_BADGE\}\}/$_lic_badge}"
+    badges="${badges//\{\{CI_WORKFLOW\}\}/$CI_WORKFLOW}"
+    badges="${badges//\{\{CI_BRANCH\}\}/$CI_BRANCH}"
+    badges="${badges//\{\{STABILITY\}\}/${STABILITY:-experimental}}"
+    badges="${badges//\{\{STABILITY_COLOR\}\}/${STABILITY_COLOR:-orange}}"
+    badges="${badges//\{\{CURRENT_YEAR\}\}/$(date +%Y)}"
 
     if [[ ! -f "$readme_path" ]]; then
         mkdir -p "$(dirname "$readme_path")"
@@ -264,7 +309,7 @@ EOF
     # First <p> after H1: read it fully, keep it only if it is NOT the badge block.
     checking_first_p==1 {
         p_buf = p_buf $0 "\n"
-        if (/"GitHub repo"/) is_badge_p=1
+        if (/GitHub repo|CI Status|Issues|Pull Requests|Stars|Last Commit|Stability|Maintenance|Shell/) is_badge_p=1
         if (/<\/p>/) {
             checking_first_p=0
             if (!is_badge_p) printf "%s", p_buf
@@ -276,7 +321,7 @@ EOF
     # Subsequent <p> blocks: keep unless they are a duplicate badge block.
     checking_p==1 {
         p_buf = p_buf $0 "\n"
-        if (/"GitHub repo"/) is_badge_p=1
+        if (/GitHub repo|CI Status|Issues|Pull Requests|Stars|Last Commit|Stability|Maintenance|Shell/) is_badge_p=1
         if (/<\/p>/) {
             checking_p=0
             if (!is_badge_p) { printf "%s", pending; printf "%s", p_buf }
@@ -294,7 +339,7 @@ EOF
         if (/^[[:space:]]*$/ || /^<!--/) { next }
         if (/^<p /) {
             p_buf = $0 "\n"; is_badge_p = 0
-            if (/"GitHub repo"/) is_badge_p = 1
+            if (/GitHub repo|CI Status|Issues|Pull Requests|Stars|Last Commit|Stability|Maintenance|Shell/) is_badge_p = 1
             if (/<\/p>/) {
                 if (!is_badge_p) printf "%s", p_buf
                 else skip_one_blank=1
@@ -318,7 +363,7 @@ EOF
         if (/^<!--/) { next }
         if (/^<p /) {
             p_buf = $0 "\n"; is_badge_p = 0
-            if (/"GitHub repo"/) is_badge_p = 1
+            if (/GitHub repo|CI Status|Issues|Pull Requests|Stars|Last Commit|Stability|Maintenance|Shell/) is_badge_p = 1
             if (/<\/p>/) {
                 if (!is_badge_p) { printf "%s", pending; printf "%s", p_buf }
                 pending = ""; p_buf = ""; is_badge_p = 0

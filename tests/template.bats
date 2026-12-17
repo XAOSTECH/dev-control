@@ -239,6 +239,39 @@ teardown() {
     assert_success
 }
 
+@test "README templates and badge insertion include CI, issues, PR and stars" {
+    run bash -c "
+        set -e
+        main() { :; }
+        DEV_CONTROL_DIR=\"$DC_DIR\"
+        source \"$LOADER\"
+        source \"$DC_DIR/scripts/lib/readme.sh\"
+        cd '$WORK_DIR'
+        mkdir -p .github/workflows docs
+        printf 'name: Tests\\n' > .github/workflows/test.yml
+        LICENCE_TYPE='GPL-3.0'
+        LICENSE_TYPE=''
+        ORG_NAME='XAOSTECH'
+        REPO_SLUG='Example'
+        REPO_URL='https://github.com/XAOSTECH/Example'
+        STABILITY='experimental'
+        STABILITY_COLOR='orange'
+        readme_resolve_ci_badge_values
+        test \"\$CI_WORKFLOW\" = 'test.yml'
+        test \"\$CI_BRANCH\" = 'main'
+        readme_apply '$DC_DIR/docs-templates/README.md' docs/README.md
+        grep -Fq 'actions/workflows/test.yml/badge.svg?branch=main' docs/README.md
+        grep -Fq 'github/issues/XAOSTECH/Example' docs/README.md
+        grep -Fq 'github/issues-pr/XAOSTECH/Example' docs/README.md
+        grep -Fq 'github/stars/XAOSTECH/Example' docs/README.md
+        cp docs/README.md README.md
+        readme_insert_badges README.md
+        test \$(grep -Fc 'alt=\"GitHub repo\"' README.md) -eq 1
+        test \$(grep -Fc 'CI Status' README.md) -ge 1
+    "
+    assert_success
+}
+
 @test "dc-init stash helper creates a restoreable stash for untracked files" {
     run bash -c "
         set -e

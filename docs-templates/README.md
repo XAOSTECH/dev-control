@@ -7,6 +7,13 @@
 </p>
 
 <p align="center">
+  <a href="{{REPO_URL}}/actions/workflows/{{CI_WORKFLOW}}"><img alt="CI Status" src="{{REPO_URL}}/actions/workflows/{{CI_WORKFLOW}}/badge.svg?branch={{CI_BRANCH}}"></a>
+  <a href="{{REPO_URL}}/issues"><img alt="Issues" src="https://img.shields.io/github/issues/{{ORG_NAME}}/{{REPO_SLUG}}?style=flat-square&logo=github&color=yellow"></a>
+  <a href="{{REPO_URL}}/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/{{ORG_NAME}}/{{REPO_SLUG}}?style=flat-square&logo=github&color=purple"></a>
+  <a href="{{REPO_URL}}/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/{{ORG_NAME}}/{{REPO_SLUG}}?style=flat-square&logo=github&color=gold"></a>
+</p>
+
+<p align="center">
   <img alt="Stability" src="https://img.shields.io/badge/stability-{{STABILITY}}-{{STABILITY_COLOR}}?style=flat-square">
   <img alt="Maintenance" src="https://img.shields.io/maintenance/yes/{{CURRENT_YEAR}}?style=flat-square">
   <img alt="Last commit" src="https://img.shields.io/github/last-commit/{{ORG_NAME}}/{{REPO_SLUG}}?style=flat-square&logo=git">

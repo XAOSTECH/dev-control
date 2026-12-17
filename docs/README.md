@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/xaostech/dev-control/actions/workflows/bash-lint.yml"><img alt="CI Status" src="https://github.com/xaostech/dev-control/actions/workflows/bash-lint.yml/badge.svg?branch=Main"></a>
+  <a href="https://github.com/xaostech/dev-control/actions/workflows/bash-lint.yml"><img alt="CI Status" src="https://github.com/xaostech/dev-control/actions/workflows/bash-lint.yml/badge.svg?branch=main"></a>
   <a href="https://github.com/xaostech/dev-control/issues"><img alt="Issues" src="https://img.shields.io/github/issues/xaostech/dev-control?style=flat-square&logo=github&color=yellow"></a>
   <a href="https://github.com/xaostech/dev-control/pulls"><img alt="Pull Requests" src="https://img.shields.io/github/issues-pr/xaostech/dev-control?style=flat-square&logo=github&color=purple"></a>
   <a href="https://github.com/xaostech/dev-control/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/xaostech/dev-control?style=flat-square&logo=github&color=gold"></a>
