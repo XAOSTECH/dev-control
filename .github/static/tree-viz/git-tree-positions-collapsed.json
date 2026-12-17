@@ -3,20 +3,20 @@
     "repository": "dev-control",
     "current_branch": "main",
     "repo_url": "https://github.com/XAOSTECH/dev-control",
-    "generated": "2026-12-13T13:57:39Z",
+    "generated": "2026-12-17T14:43:59Z",
     "max_commits": 500
   },
   "commits": [
     {
-      "sha": "cf31e8a33a3c85ad2e3753df69e554457ab08072",
-      "short": "cf31e8a",
-      "parents": "a50a33654e0ff046e4e88ab1139d867eff1437e9",
-      "author": "xaoscience",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-12-13T13:57:39Z",
-      "timestamp": 1797170259,
-      "subject": "feat(security-autofix): route xaos-bot issue assignments",
-      "refs": "HEAD -> main, origin/main",
+      "sha": "8cd7746ffd16e6c41ab3ae78aa751f9bf94433f3",
+      "short": "8cd7746",
+      "parents": "a12927a7ee93acc2b812849634e841eccda3391b",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-17T14:41:34Z",
+      "timestamp": 1797518494,
+      "subject": "chore: humanise hard-wrapped comments and prose",
+      "refs": "origin/humanise/20261217-144134",
       "position": {
         "x": 600,
         "y": 60,
@@ -29,21 +29,642 @@
       }
     },
     {
-      "sha": "a50a33654e0ff046e4e88ab1139d867eff1437e9",
-      "short": "a50a336",
-      "parents": "f844f88ec63a14a9bded09bdb97aae53c32aeb71",
+      "sha": "cd87bd98d295c9195a2d6e43ea5721a509a8d23c",
+      "short": "cd87bd9",
+      "parents": "a12927a7ee93acc2b812849634e841eccda3391b",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-17T14:41:34Z",
+      "timestamp": 1797518494,
+      "subject": "chore: humanise hard-wrapped comments and prose",
+      "refs": "HEAD -> main, origin/main",
+      "position": {
+        "x": 720,
+        "y": 100,
+        "lane": 1,
+        "radius": 6,
+        "depth": 1,
+        "is_trunk": false,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "a12927a7ee93acc2b812849634e841eccda3391b",
+      "short": "a12927a",
+      "parents": "collapsed:709f12824aaf2a4d83dc2d87a7d74cb789fe766f:51686c8dac3feea77c90dff4149ff19c275608c0",
       "author": "xaoscience",
       "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-12-13T13:41:03Z",
-      "timestamp": 1797169263,
-      "subject": "feat(security-autofix): add fallback reruns and agent routing",
+      "date": "2026-12-17T14:19:07Z",
+      "timestamp": 1797517147,
+      "subject": "feat(readme): add CI issues PR and stars badges",
       "refs": "",
       "position": {
         "x": 600,
-        "y": 100,
+        "y": 180,
+        "lane": 0,
+        "radius": 9,
+        "depth": 2,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": true
+      }
+    },
+    {
+      "sha": "collapsed:709f12824aaf2a4d83dc2d87a7d74cb789fe766f:51686c8dac3feea77c90dff4149ff19c275608c0",
+      "short": "3",
+      "parents": "0862f256fc5f6c423a69390ddcfd5a275f6f088a",
+      "author": "",
+      "email": "",
+      "date": "2026-12-17T14:13:50Z",
+      "timestamp": 1797516830,
+      "subject": "3 commits",
+      "refs": "",
+      "collapsed": true,
+      "count": 3,
+      "position": {
+        "x": 600,
+        "y": 220,
         "lane": 0,
         "radius": 6,
-        "depth": 1,
+        "depth": 3,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "0862f256fc5f6c423a69390ddcfd5a275f6f088a",
+      "short": "0862f25",
+      "parents": "71b2327bc11884f9bef792c7095e60d493ac00c9",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-17T13:46:10Z",
+      "timestamp": 1797515170,
+      "subject": "chore: update CHANGELOG for v0.5.24 (re-release)",
+      "refs": "tag: v0.5.24, tag: latest",
+      "position": {
+        "x": 600,
+        "y": 260,
+        "lane": 0,
+        "radius": 6,
+        "depth": 4,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "b842a618b8152b090425dfff07f51c3462435844",
+      "short": "b842a61",
+      "parents": "e9877de2c6605c8921cfa61ced0533467e2714fe",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-17T13:37:06Z",
+      "timestamp": 1797514626,
+      "subject": "chore: humanise hard-wrapped comments and prose",
+      "refs": "origin/humanise/20261217-133706",
+      "position": {
+        "x": 480,
+        "y": 300,
+        "lane": -1,
+        "radius": 6,
+        "depth": 5,
+        "is_trunk": false,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "71b2327bc11884f9bef792c7095e60d493ac00c9",
+      "short": "71b2327",
+      "parents": "e9877de2c6605c8921cfa61ced0533467e2714fe",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-17T13:37:06Z",
+      "timestamp": 1797514626,
+      "subject": "chore: humanise hard-wrapped comments and prose",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 380,
+        "lane": 0,
+        "radius": 6,
+        "depth": 6,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "e9877de2c6605c8921cfa61ced0533467e2714fe",
+      "short": "e9877de",
+      "parents": "collapsed:775ffb9bd4844c6b1cf6b88c2983c1ad3ac2e349:924fc652f1dd9f05f5dd463dcfce663ce0fcdcad",
+      "author": "xaoscience",
+      "email": "69734795+xaoscience@users.noreply.github.com",
+      "date": "2026-12-17T13:34:04Z",
+      "timestamp": 1797514444,
+      "subject": "refactor(release): remove re-release labels",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 420,
+        "lane": 0,
+        "radius": 9,
+        "depth": 7,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": true
+      }
+    },
+    {
+      "sha": "collapsed:775ffb9bd4844c6b1cf6b88c2983c1ad3ac2e349:924fc652f1dd9f05f5dd463dcfce663ce0fcdcad",
+      "short": "2",
+      "parents": "b7a8872aeca485a8d3f92d30cd6e807bbd8e09f2",
+      "author": "",
+      "email": "",
+      "date": "2026-12-17T13:06:50Z",
+      "timestamp": 1797512810,
+      "subject": "2 commits",
+      "refs": "",
+      "collapsed": true,
+      "count": 2,
+      "position": {
+        "x": 600,
+        "y": 460,
+        "lane": 0,
+        "radius": 6,
+        "depth": 8,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "2a830deae35daba307db7bb691b2d335c05f7d32",
+      "short": "2a830de",
+      "parents": "b7a8872aeca485a8d3f92d30cd6e807bbd8e09f2",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-17T12:37:21Z",
+      "timestamp": 1797511041,
+      "subject": "chore(workflows): update source-resolved action dependencies",
+      "refs": "origin/chore/update-actions-20261217-123721",
+      "position": {
+        "x": 840,
+        "y": 500,
+        "lane": 2,
+        "radius": 6,
+        "depth": 9,
+        "is_trunk": false,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "b7a8872aeca485a8d3f92d30cd6e807bbd8e09f2",
+      "short": "b7a8872",
+      "parents": "collapsed:49356e738923400ddefa74d52941f78a65c09bdb:abb2b057b900009ecd0ffb38bd5471a82004b4d9",
+      "author": "xaoscience",
+      "email": "69734795+xaoscience@users.noreply.github.com",
+      "date": "2026-12-17T12:34:01Z",
+      "timestamp": 1797510841,
+      "subject": "fix(codeql): sync pinned action dependencies",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 580,
+        "lane": 0,
+        "radius": 9,
+        "depth": 10,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": true
+      }
+    },
+    {
+      "sha": "collapsed:49356e738923400ddefa74d52941f78a65c09bdb:abb2b057b900009ecd0ffb38bd5471a82004b4d9",
+      "short": "3",
+      "parents": "b5ff35dc75b4897d4d3f43fc37239a4a91f56569",
+      "author": "",
+      "email": "",
+      "date": "2026-12-17T12:20:47Z",
+      "timestamp": 1797510047,
+      "subject": "3 commits",
+      "refs": "",
+      "collapsed": true,
+      "count": 3,
+      "position": {
+        "x": 600,
+        "y": 620,
+        "lane": 0,
+        "radius": 6,
+        "depth": 11,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "5f423f40f3993aebb0a607aa11c1245d4806bef9",
+      "short": "5f423f4",
+      "parents": "b5ff35dc75b4897d4d3f43fc37239a4a91f56569",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-16T11:39:18Z",
+      "timestamp": 1797421158,
+      "subject": "chore: humanise hard-wrapped comments and prose",
+      "refs": "origin/humanise/20261216-113918",
+      "position": {
+        "x": 360,
+        "y": 660,
+        "lane": -2,
+        "radius": 6,
+        "depth": 12,
+        "is_trunk": false,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "4b5f2277bfd11afa951657e7827167edd6864737",
+      "short": "4b5f227",
+      "parents": "01dc1d4639296848f1f3517e00404283f6c82110",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-16T09:43:24Z",
+      "timestamp": 1797414204,
+      "subject": "fix(lint): apply ShellCheck and shfmt remediation",
+      "refs": "origin/fix/auto-remediate-20261216-094323",
+      "position": {
+        "x": 960,
+        "y": 740,
+        "lane": 3,
+        "radius": 6,
+        "depth": 13,
+        "is_trunk": false,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "b5ff35dc75b4897d4d3f43fc37239a4a91f56569",
+      "short": "b5ff35d",
+      "parents": "01dc1d4639296848f1f3517e00404283f6c82110",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-16T09:43:24Z",
+      "timestamp": 1797414204,
+      "subject": "fix(lint): apply ShellCheck and shfmt remediation",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 820,
+        "lane": 0,
+        "radius": 9,
+        "depth": 14,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": true
+      }
+    },
+    {
+      "sha": "01dc1d4639296848f1f3517e00404283f6c82110",
+      "short": "01dc1d4",
+      "parents": "a2591162f38c09d11e0b128b5ec7900eecdc8c14",
+      "author": "xaoscience",
+      "email": "69734795+xaoscience@users.noreply.github.com",
+      "date": "2026-12-16T09:38:53Z",
+      "timestamp": 1797413933,
+      "subject": "fix(git): preserve submodule and stash state",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 860,
+        "lane": 0,
+        "radius": 9,
+        "depth": 15,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": true
+      }
+    },
+    {
+      "sha": "37c7a38c3e2914e10740f09244b0befdf40defb5",
+      "short": "37c7a38",
+      "parents": "cc3a902297c7c75c5dd1ed4246e87e026ee745b5",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-15T16:56:11Z",
+      "timestamp": 1797353771,
+      "subject": "chore: convert American spellings to British English",
+      "refs": "origin/anglicise/20261215-165611",
+      "position": {
+        "x": 240,
+        "y": 900,
+        "lane": -3,
+        "radius": 6,
+        "depth": 16,
+        "is_trunk": false,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "a2591162f38c09d11e0b128b5ec7900eecdc8c14",
+      "short": "a259116",
+      "parents": "cc3a902297c7c75c5dd1ed4246e87e026ee745b5",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-15T16:56:11Z",
+      "timestamp": 1797353771,
+      "subject": "chore: convert American spellings to British English",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 980,
+        "lane": 0,
+        "radius": 6,
+        "depth": 17,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "cc3a902297c7c75c5dd1ed4246e87e026ee745b5",
+      "short": "cc3a902",
+      "parents": "collapsed:438cb5e53a10dcc736541206e938d499e4565095:56c632a31bb911372881487d9644f0d91888cb2e",
+      "author": "xaoscience",
+      "email": "69734795+xaoscience@users.noreply.github.com",
+      "date": "2026-12-15T16:11:42Z",
+      "timestamp": 1797351102,
+      "subject": "fix(maintenance): preserve identifiers and maintenance failures",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 1020,
+        "lane": 0,
+        "radius": 9,
+        "depth": 18,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": true
+      }
+    },
+    {
+      "sha": "collapsed:438cb5e53a10dcc736541206e938d499e4565095:56c632a31bb911372881487d9644f0d91888cb2e",
+      "short": "5",
+      "parents": "946190407d970cbea2455300d78bccdd7d597334",
+      "author": "",
+      "email": "",
+      "date": "2026-12-15T15:39:36Z",
+      "timestamp": 1797349176,
+      "subject": "5 commits",
+      "refs": "",
+      "collapsed": true,
+      "count": 5,
+      "position": {
+        "x": 600,
+        "y": 1060,
+        "lane": 0,
+        "radius": 6,
+        "depth": 19,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "27170a776b5f2f509efc611615a32be5527a023a",
+      "short": "27170a7",
+      "parents": "946190407d970cbea2455300d78bccdd7d597334",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-15T14:27:47Z",
+      "timestamp": 1797344867,
+      "subject": "chore: humanise hard-wrapped comments and prose",
+      "refs": "origin/humanise/20261215-142747",
+      "position": {
+        "x": 1080,
+        "y": 1100,
+        "lane": 4,
+        "radius": 6,
+        "depth": 20,
+        "is_trunk": false,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "ed7266e2d407e1cca1a483aff799d5fed66b11b4",
+      "short": "ed7266e",
+      "parents": "4ab7e24d2dabd5eb5e9cca93a04ab972fadd6157",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-14T17:17:24Z",
+      "timestamp": 1797268644,
+      "subject": "fix(lint): apply ShellCheck and shfmt remediation",
+      "refs": "origin/fix/auto-remediate-20261214-171723",
+      "position": {
+        "x": 120,
+        "y": 1180,
+        "lane": -4,
+        "radius": 6,
+        "depth": 21,
+        "is_trunk": false,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "946190407d970cbea2455300d78bccdd7d597334",
+      "short": "9461904",
+      "parents": "4ab7e24d2dabd5eb5e9cca93a04ab972fadd6157",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-14T17:17:24Z",
+      "timestamp": 1797268644,
+      "subject": "fix(lint): apply ShellCheck and shfmt remediation",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 1260,
+        "lane": 0,
+        "radius": 9,
+        "depth": 22,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": true
+      }
+    },
+    {
+      "sha": "4ab7e24d2dabd5eb5e9cca93a04ab972fadd6157",
+      "short": "4ab7e24",
+      "parents": "collapsed:99efae98cc0bafd02444108c417f8c5bd26285bd:4edf5a980b969bcf716d3fb5e2367354a560a314",
+      "author": "xaoscience",
+      "email": "69734795+xaoscience@users.noreply.github.com",
+      "date": "2026-12-14T17:07:15Z",
+      "timestamp": 1797268035,
+      "subject": "feat(history): add standalone commit-message cleaning",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 1300,
+        "lane": 0,
+        "radius": 9,
+        "depth": 23,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": true
+      }
+    },
+    {
+      "sha": "collapsed:99efae98cc0bafd02444108c417f8c5bd26285bd:4edf5a980b969bcf716d3fb5e2367354a560a314",
+      "short": "2",
+      "parents": "59a97906f57031eb152bd193fa93415f92fa349e",
+      "author": "",
+      "email": "",
+      "date": "2026-12-14T15:57:08Z",
+      "timestamp": 1797263828,
+      "subject": "2 commits",
+      "refs": "",
+      "collapsed": true,
+      "count": 2,
+      "position": {
+        "x": 600,
+        "y": 1340,
+        "lane": 0,
+        "radius": 6,
+        "depth": 24,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "ded7fd8ae6e085c55a999bb0e57dc8caffeb2d8d",
+      "short": "ded7fd8",
+      "parents": "59a97906f57031eb152bd193fa93415f92fa349e",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-14T15:30:42Z",
+      "timestamp": 1797262242,
+      "subject": "fix(lint): apply ShellCheck and shfmt remediation",
+      "refs": "origin/fix/auto-remediate-20261214-153039",
+      "position": {
+        "x": 1200,
+        "y": 1380,
+        "lane": 5,
+        "radius": 6,
+        "depth": 25,
+        "is_trunk": false,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "59a97906f57031eb152bd193fa93415f92fa349e",
+      "short": "59a9790",
+      "parents": "4dbad370659dfe4156ced30a0528558fff6f6479",
+      "author": "xaoscience",
+      "email": "69734795+xaoscience@users.noreply.github.com",
+      "date": "2026-12-14T14:34:37Z",
+      "timestamp": 1797258877,
+      "subject": "feat(history): add clean commit message mode",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 1460,
+        "lane": 0,
+        "radius": 9,
+        "depth": 26,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": true
+      }
+    },
+    {
+      "sha": "7b867a5428ee2c3397fdf0eee2ad9d0963b89b36",
+      "short": "7b867a5",
+      "parents": "fc7de51013b2d45e2c2baebc601e8a2925ee9a30",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-14T14:17:41Z",
+      "timestamp": 1797257861,
+      "subject": "fix(lint): apply ShellCheck and shfmt remediation",
+      "refs": "origin/fix/auto-remediate-20261214-141737",
+      "position": {
+        "x": 0,
+        "y": 1500,
+        "lane": -5,
+        "radius": 6,
+        "depth": 27,
+        "is_trunk": false,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "4dbad370659dfe4156ced30a0528558fff6f6479",
+      "short": "4dbad37",
+      "parents": "fc7de51013b2d45e2c2baebc601e8a2925ee9a30",
+      "author": "xaos-bot",
+      "email": "262248812+xaos-bot@users.noreply.github.com",
+      "date": "2026-12-14T14:17:41Z",
+      "timestamp": 1797257861,
+      "subject": "fix(lint): apply ShellCheck and shfmt remediation",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 1580,
+        "lane": 0,
+        "radius": 6,
+        "depth": 28,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": false
+      }
+    },
+    {
+      "sha": "fc7de51013b2d45e2c2baebc601e8a2925ee9a30",
+      "short": "fc7de51",
+      "parents": "collapsed:f8e122974ba24c09083d3e07a2fc24d161b36cb7:a50a33654e0ff046e4e88ab1139d867eff1437e9",
+      "author": "xaoscience",
+      "email": "69734795+xaoscience@users.noreply.github.com",
+      "date": "2026-12-14T14:14:53Z",
+      "timestamp": 1797257693,
+      "subject": "fix(history): simplify commit message cleaner CLI",
+      "refs": "",
+      "position": {
+        "x": 600,
+        "y": 1620,
+        "lane": 0,
+        "radius": 9,
+        "depth": 29,
+        "is_trunk": true,
+        "is_merge": false,
+        "is_fork": true
+      }
+    },
+    {
+      "sha": "collapsed:f8e122974ba24c09083d3e07a2fc24d161b36cb7:a50a33654e0ff046e4e88ab1139d867eff1437e9",
+      "short": "6",
+      "parents": "f844f88ec63a14a9bded09bdb97aae53c32aeb71",
+      "author": "",
+      "email": "",
+      "date": "2026-12-14T13:48:11Z",
+      "timestamp": 1797256091,
+      "subject": "6 commits",
+      "refs": "",
+      "collapsed": true,
+      "count": 6,
+      "position": {
+        "x": 600,
+        "y": 1660,
+        "lane": 0,
+        "radius": 6,
+        "depth": 30,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -58,13 +679,13 @@
       "date": "2026-12-12T20:55:19Z",
       "timestamp": 1797108919,
       "subject": "chore: update CHANGELOG for v0.5.23",
-      "refs": "tag: v0.5.23, tag: latest",
+      "refs": "tag: v0.5.23",
       "position": {
         "x": 600,
-        "y": 140,
+        "y": 1700,
         "lane": 0,
         "radius": 6,
-        "depth": 2,
+        "depth": 31,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -81,11 +702,11 @@
       "subject": "chore: humanise hard-wrapped comments and prose chore: humanise hard-wrapped comments and prose",
       "refs": "origin/humanise/20261212-205110",
       "position": {
-        "x": 720,
-        "y": 180,
-        "lane": 1,
+        "x": 1320,
+        "y": 1740,
+        "lane": 6,
         "radius": 6,
-        "depth": 3,
+        "depth": 32,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -103,10 +724,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 260,
+        "y": 1820,
         "lane": 0,
         "radius": 6,
-        "depth": 4,
+        "depth": 33,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -124,10 +745,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 300,
+        "y": 1860,
         "lane": 0,
         "radius": 9,
-        "depth": 5,
+        "depth": 34,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -147,10 +768,10 @@
       "count": 15,
       "position": {
         "x": 600,
-        "y": 340,
+        "y": 1900,
         "lane": 0,
         "radius": 6,
-        "depth": 6,
+        "depth": 35,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -167,11 +788,11 @@
       "subject": "fix(security): resolve CodeQL alert #60",
       "refs": "origin/fix/security-autofix-20261212-105127",
       "position": {
-        "x": 480,
-        "y": 380,
-        "lane": -1,
+        "x": -120,
+        "y": 1940,
+        "lane": -6,
         "radius": 6,
-        "depth": 7,
+        "depth": 36,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -189,10 +810,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 460,
+        "y": 2020,
         "lane": 0,
         "radius": 6,
-        "depth": 8,
+        "depth": 37,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -211,11 +832,11 @@
       "collapsed": true,
       "count": 2,
       "position": {
-        "x": 840,
-        "y": 500,
-        "lane": 2,
+        "x": 1440,
+        "y": 2060,
+        "lane": 7,
         "radius": 6,
-        "depth": 9,
+        "depth": 38,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -233,10 +854,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 580,
+        "y": 2140,
         "lane": 0,
         "radius": 6,
-        "depth": 10,
+        "depth": 39,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -254,10 +875,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 620,
+        "y": 2180,
         "lane": 0,
         "radius": 6,
-        "depth": 11,
+        "depth": 40,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -274,11 +895,11 @@
       "subject": "fix(security-autofix): chain closed bundle jq filters",
       "refs": "origin/fix/security-autofix-20261212-100259",
       "position": {
-        "x": 360,
-        "y": 660,
-        "lane": -2,
+        "x": -240,
+        "y": 2220,
+        "lane": -7,
         "radius": 6,
-        "depth": 12,
+        "depth": 41,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -296,10 +917,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 740,
+        "y": 2300,
         "lane": 0,
         "radius": 6,
-        "depth": 13,
+        "depth": 42,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -316,11 +937,11 @@
       "subject": "fix(security-autofix): bundle fixes and wait for automerge",
       "refs": "",
       "position": {
-        "x": 960,
-        "y": 780,
-        "lane": 3,
+        "x": 1560,
+        "y": 2340,
+        "lane": 8,
         "radius": 6,
-        "depth": 14,
+        "depth": 43,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -338,10 +959,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 860,
+        "y": 2420,
         "lane": 0,
         "radius": 9,
-        "depth": 15,
+        "depth": 44,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -361,10 +982,10 @@
       "count": 5,
       "position": {
         "x": 600,
-        "y": 900,
+        "y": 2460,
         "lane": 0,
         "radius": 6,
-        "depth": 16,
+        "depth": 45,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -381,11 +1002,11 @@
       "subject": "fix(security): apply ShellCheck, shfmt and CodeQL remediation",
       "refs": "origin/fix/auto-remediate-20261211-194307",
       "position": {
-        "x": 240,
-        "y": 940,
-        "lane": -3,
+        "x": -360,
+        "y": 2500,
+        "lane": -8,
         "radius": 6,
-        "depth": 17,
+        "depth": 46,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -394,7 +1015,7 @@
     {
       "sha": "d33521fd2d8a1b7cdeaca93768c974c2d2369a5e",
       "short": "d33521f",
-      "parents": "collapsed:093490b9fb5973313eabcb8623082183bcaed349:451ba3b5113c52dac6672fd82dbcfa9f533fa647",
+      "parents": "collapsed:093490b9fb5973313eabcb8623082183bcaed349:94865ea242b48c4c13abc05f019d2d04a8eb280c",
       "author": "xaoscience",
       "email": "69734795+xaoscience@users.noreply.github.com",
       "date": "2026-12-11T19:35:11Z",
@@ -403,270 +1024,33 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 1020,
+        "y": 2580,
         "lane": 0,
         "radius": 9,
-        "depth": 18,
+        "depth": 47,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
       }
     },
     {
-      "sha": "collapsed:093490b9fb5973313eabcb8623082183bcaed349:451ba3b5113c52dac6672fd82dbcfa9f533fa647",
-      "short": "5",
-      "parents": "558361f8d0415e0e694c46e11415479414821973",
+      "sha": "collapsed:093490b9fb5973313eabcb8623082183bcaed349:94865ea242b48c4c13abc05f019d2d04a8eb280c",
+      "short": "48",
+      "parents": "bad38d25b48424e461a94479615231e8431e8815",
       "author": "",
       "email": "",
       "date": "2026-12-11T19:30:50Z",
       "timestamp": 1797017450,
-      "subject": "5 commits",
+      "subject": "48 commits",
       "refs": "",
       "collapsed": true,
-      "count": 5,
+      "count": 48,
       "position": {
         "x": 600,
-        "y": 1060,
+        "y": 2620,
         "lane": 0,
         "radius": 6,
-        "depth": 19,
-        "is_trunk": true,
-        "is_merge": false,
-        "is_fork": false
-      }
-    },
-    {
-      "sha": "c8dc3e9427e98f4e4f74bb719101b4a1ca72120a",
-      "short": "c8dc3e9",
-      "parents": "558361f8d0415e0e694c46e11415479414821973",
-      "author": "xaos-bot",
-      "email": "262248812+xaos-bot@users.noreply.github.com",
-      "date": "2026-12-11T18:33:46Z",
-      "timestamp": 1797014026,
-      "subject": "fix(security): apply ShellCheck, shfmt and CodeQL remediation",
-      "refs": "origin/fix/auto-remediate-20261211-183344",
-      "position": {
-        "x": 1080,
-        "y": 1100,
-        "lane": 4,
-        "radius": 6,
-        "depth": 20,
-        "is_trunk": false,
-        "is_merge": false,
-        "is_fork": false
-      }
-    },
-    {
-      "sha": "558361f8d0415e0e694c46e11415479414821973",
-      "short": "558361f",
-      "parents": "68f18c94a75b2d728c640d031aacd47425300b1c",
-      "author": "xaoscience",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-12-11T18:30:28Z",
-      "timestamp": 1797013828,
-      "subject": "fix(fix-history): sign commits with matching identities",
-      "refs": "",
-      "position": {
-        "x": 600,
-        "y": 1180,
-        "lane": 0,
-        "radius": 9,
-        "depth": 21,
-        "is_trunk": true,
-        "is_merge": false,
-        "is_fork": true
-      }
-    },
-    {
-      "sha": "cc3e3845a0914f2f98e91d3fcfc42285931bff26",
-      "short": "cc3e384",
-      "parents": "68f18c94a75b2d728c640d031aacd47425300b1c",
-      "author": "xaos-bot",
-      "email": "262248812+xaos-bot@users.noreply.github.com",
-      "date": "2026-12-11T18:17:51Z",
-      "timestamp": 1797013071,
-      "subject": "fix(security): apply ShellCheck, shfmt and CodeQL remediation",
-      "refs": "origin/fix/auto-remediate-20261211-181750",
-      "position": {
-        "x": 120,
-        "y": 1220,
-        "lane": -4,
-        "radius": 6,
-        "depth": 22,
-        "is_trunk": false,
-        "is_merge": false,
-        "is_fork": false
-      }
-    },
-    {
-      "sha": "68f18c94a75b2d728c640d031aacd47425300b1c",
-      "short": "68f18c9",
-      "parents": "collapsed:66859aead020bee3e5d5a4c12a4df28300b99b52:173a05bea749fdf9c978692eb3c264bb68fde6b4",
-      "author": "xaoscience",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-12-11T18:15:06Z",
-      "timestamp": 1797012906,
-      "subject": "fix(fix-history): preserve identity and restore backup refs",
-      "refs": "",
-      "position": {
-        "x": 600,
-        "y": 1300,
-        "lane": 0,
-        "radius": 9,
-        "depth": 23,
-        "is_trunk": true,
-        "is_merge": false,
-        "is_fork": true
-      }
-    },
-    {
-      "sha": "collapsed:66859aead020bee3e5d5a4c12a4df28300b99b52:173a05bea749fdf9c978692eb3c264bb68fde6b4",
-      "short": "12",
-      "parents": "a8bc3e9498ea4e36e6e08e4677470d191b43fade",
-      "author": "",
-      "email": "",
-      "date": "2026-12-11T18:15:02Z",
-      "timestamp": 1797012902,
-      "subject": "12 commits",
-      "refs": "",
-      "collapsed": true,
-      "count": 12,
-      "position": {
-        "x": 600,
-        "y": 1340,
-        "lane": 0,
-        "radius": 6,
-        "depth": 24,
-        "is_trunk": true,
-        "is_merge": false,
-        "is_fork": false
-      }
-    },
-    {
-      "sha": "ad771b3fc8571189c41d118d431ff92a8eaac13c",
-      "short": "ad771b3",
-      "parents": "a8bc3e9498ea4e36e6e08e4677470d191b43fade",
-      "author": "xaos-bot",
-      "email": "262248812+xaos-bot@users.noreply.github.com",
-      "date": "2026-12-11T14:43:00Z",
-      "timestamp": 1797000180,
-      "subject": "fix(security): apply ShellCheck, shfmt and CodeQL remediation",
-      "refs": "origin/fix/auto-remediate-20261211-144259",
-      "position": {
-        "x": 1200,
-        "y": 1380,
-        "lane": 5,
-        "radius": 6,
-        "depth": 25,
-        "is_trunk": false,
-        "is_merge": false,
-        "is_fork": false
-      }
-    },
-    {
-      "sha": "a8bc3e9498ea4e36e6e08e4677470d191b43fade",
-      "short": "a8bc3e9",
-      "parents": "collapsed:b06271aabef11494a946da1e9c04ee21c128d783:9209076dc990eb0ca2ea8354a82f655958e8d986",
-      "author": "xaoscience",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-12-11T14:40:50Z",
-      "timestamp": 1797000050,
-      "subject": "fix(template-loading): retain selected template targets before stash",
-      "refs": "",
-      "position": {
-        "x": 600,
-        "y": 1460,
-        "lane": 0,
-        "radius": 9,
-        "depth": 26,
-        "is_trunk": true,
-        "is_merge": false,
-        "is_fork": true
-      }
-    },
-    {
-      "sha": "collapsed:b06271aabef11494a946da1e9c04ee21c128d783:9209076dc990eb0ca2ea8354a82f655958e8d986",
-      "short": "3",
-      "parents": "c99f68b4fd90fc3d60154bacdccc718b21b2216a",
-      "author": "",
-      "email": "",
-      "date": "2026-12-11T14:35:27Z",
-      "timestamp": 1796999727,
-      "subject": "3 commits",
-      "refs": "",
-      "collapsed": true,
-      "count": 3,
-      "position": {
-        "x": 600,
-        "y": 1500,
-        "lane": 0,
-        "radius": 6,
-        "depth": 27,
-        "is_trunk": true,
-        "is_merge": false,
-        "is_fork": false
-      }
-    },
-    {
-      "sha": "514c31d61fea8c369f6af74e2ab902d80a5698b5",
-      "short": "514c31d",
-      "parents": "c99f68b4fd90fc3d60154bacdccc718b21b2216a",
-      "author": "xaos-bot",
-      "email": "262248812+xaos-bot@users.noreply.github.com",
-      "date": "2026-12-10T19:33:01Z",
-      "timestamp": 1796931181,
-      "subject": "fix(security): apply ShellCheck, shfmt and CodeQL remediation",
-      "refs": "origin/fix/auto-remediate-20261210-193301",
-      "position": {
-        "x": 0,
-        "y": 1540,
-        "lane": -5,
-        "radius": 6,
-        "depth": 28,
-        "is_trunk": false,
-        "is_merge": false,
-        "is_fork": false
-      }
-    },
-    {
-      "sha": "c99f68b4fd90fc3d60154bacdccc718b21b2216a",
-      "short": "c99f68b",
-      "parents": "collapsed:a8eb6be18a6addd5c01f3e1e85122b0382f1b268:94865ea242b48c4c13abc05f019d2d04a8eb280c",
-      "author": "xaoscience",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-12-10T19:30:43Z",
-      "timestamp": 1796931043,
-      "subject": "fix(template-loading): restore discovery and unavailable remote guards",
-      "refs": "",
-      "position": {
-        "x": 600,
-        "y": 1620,
-        "lane": 0,
-        "radius": 9,
-        "depth": 29,
-        "is_trunk": true,
-        "is_merge": false,
-        "is_fork": true
-      }
-    },
-    {
-      "sha": "collapsed:a8eb6be18a6addd5c01f3e1e85122b0382f1b268:94865ea242b48c4c13abc05f019d2d04a8eb280c",
-      "short": "24",
-      "parents": "bad38d25b48424e461a94479615231e8431e8815",
-      "author": "",
-      "email": "",
-      "date": "2026-12-10T19:18:20Z",
-      "timestamp": 1796930300,
-      "subject": "24 commits",
-      "refs": "",
-      "collapsed": true,
-      "count": 24,
-      "position": {
-        "x": 600,
-        "y": 1660,
-        "lane": 0,
-        "radius": 6,
-        "depth": 30,
+        "depth": 48,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -684,10 +1068,10 @@
       "refs": "tag: v0.5.22",
       "position": {
         "x": 600,
-        "y": 1700,
+        "y": 2660,
         "lane": 0,
         "radius": 6,
-        "depth": 31,
+        "depth": 49,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -707,10 +1091,10 @@
       "count": 2,
       "position": {
         "x": 600,
-        "y": 1740,
+        "y": 2700,
         "lane": 0,
         "radius": 6,
-        "depth": 32,
+        "depth": 50,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -728,10 +1112,10 @@
       "refs": "tag: v0.5.21",
       "position": {
         "x": 600,
-        "y": 1780,
+        "y": 2740,
         "lane": 0,
         "radius": 6,
-        "depth": 33,
+        "depth": 51,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -751,10 +1135,10 @@
       "count": 35,
       "position": {
         "x": 600,
-        "y": 1820,
+        "y": 2780,
         "lane": 0,
         "radius": 6,
-        "depth": 34,
+        "depth": 52,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -772,10 +1156,10 @@
       "refs": "tag: v0.5.20",
       "position": {
         "x": 600,
-        "y": 1860,
+        "y": 2820,
         "lane": 0,
         "radius": 6,
-        "depth": 35,
+        "depth": 53,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -795,10 +1179,10 @@
       "count": 13,
       "position": {
         "x": 600,
-        "y": 1900,
+        "y": 2860,
         "lane": 0,
         "radius": 6,
-        "depth": 36,
+        "depth": 54,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -816,10 +1200,10 @@
       "refs": "tag: v0.5.19",
       "position": {
         "x": 600,
-        "y": 1940,
+        "y": 2900,
         "lane": 0,
         "radius": 6,
-        "depth": 37,
+        "depth": 55,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -839,10 +1223,10 @@
       "count": 21,
       "position": {
         "x": 600,
-        "y": 1980,
+        "y": 2940,
         "lane": 0,
         "radius": 6,
-        "depth": 38,
+        "depth": 56,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -860,10 +1244,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 2020,
+        "y": 2980,
         "lane": 0,
         "radius": 10,
-        "depth": 39,
+        "depth": 57,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -880,11 +1264,11 @@
       "subject": "chore: humanise hard-wrapped comments and prose",
       "refs": "",
       "position": {
-        "x": 1320,
-        "y": 2060,
-        "lane": 6,
+        "x": 1680,
+        "y": 3020,
+        "lane": 9,
         "radius": 6,
-        "depth": 40,
+        "depth": 58,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -902,10 +1286,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 2140,
+        "y": 3100,
         "lane": 0,
         "radius": 10,
-        "depth": 41,
+        "depth": 59,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": true
@@ -925,10 +1309,10 @@
       "count": 5,
       "position": {
         "x": 600,
-        "y": 2180,
+        "y": 3140,
         "lane": 0,
         "radius": 6,
-        "depth": 42,
+        "depth": 60,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -946,10 +1330,10 @@
       "refs": "tag: v0.5.18",
       "position": {
         "x": 600,
-        "y": 2220,
+        "y": 3180,
         "lane": 0,
         "radius": 6,
-        "depth": 43,
+        "depth": 61,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -967,10 +1351,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 2260,
+        "y": 3220,
         "lane": 0,
         "radius": 6,
-        "depth": 44,
+        "depth": 62,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -988,10 +1372,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 2300,
+        "y": 3260,
         "lane": 0,
         "radius": 10,
-        "depth": 45,
+        "depth": 63,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1008,11 +1392,11 @@
       "subject": "chore(deps)(deps): bump XAOSTECH/dev-control/.github/actions/identity",
       "refs": "",
       "position": {
-        "x": -120,
-        "y": 2340,
-        "lane": -6,
+        "x": -480,
+        "y": 3300,
+        "lane": -9,
         "radius": 6,
-        "depth": 46,
+        "depth": 64,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1030,10 +1414,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 2420,
+        "y": 3380,
         "lane": 0,
         "radius": 9,
-        "depth": 47,
+        "depth": 65,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -1053,10 +1437,10 @@
       "count": 8,
       "position": {
         "x": 600,
-        "y": 2460,
+        "y": 3420,
         "lane": 0,
         "radius": 6,
-        "depth": 48,
+        "depth": 66,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -1074,10 +1458,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 2500,
+        "y": 3460,
         "lane": 0,
         "radius": 10,
-        "depth": 49,
+        "depth": 67,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1094,11 +1478,11 @@
       "subject": "fix(security): apply ShellCheck, shfmt and CodeQL remediation",
       "refs": "",
       "position": {
-        "x": 1440,
-        "y": 2540,
-        "lane": 7,
+        "x": 1800,
+        "y": 3500,
+        "lane": 10,
         "radius": 6,
-        "depth": 50,
+        "depth": 68,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1116,10 +1500,10 @@
       "refs": "tag: v0.5.17",
       "position": {
         "x": 600,
-        "y": 2620,
+        "y": 3580,
         "lane": 0,
         "radius": 9,
-        "depth": 51,
+        "depth": 69,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -1137,10 +1521,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 2660,
+        "y": 3620,
         "lane": 0,
         "radius": 6,
-        "depth": 52,
+        "depth": 70,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -1158,10 +1542,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 2700,
+        "y": 3660,
         "lane": 0,
         "radius": 10,
-        "depth": 53,
+        "depth": 71,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1178,11 +1562,11 @@
       "subject": "chore(deps)(deps): bump XAOSTECH/dev-control/.github/actions/identity",
       "refs": "",
       "position": {
-        "x": -240,
-        "y": 2740,
-        "lane": -7,
+        "x": -600,
+        "y": 3700,
+        "lane": -10,
         "radius": 6,
-        "depth": 54,
+        "depth": 72,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1200,10 +1584,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 2820,
+        "y": 3780,
         "lane": 0,
         "radius": 9,
-        "depth": 55,
+        "depth": 73,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -1223,10 +1607,10 @@
       "count": 3,
       "position": {
         "x": 600,
-        "y": 2860,
+        "y": 3820,
         "lane": 0,
         "radius": 6,
-        "depth": 56,
+        "depth": 74,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -1244,10 +1628,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 2900,
+        "y": 3860,
         "lane": 0,
         "radius": 10,
-        "depth": 57,
+        "depth": 75,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1264,11 +1648,11 @@
       "subject": "chore: humanise hard-wrapped comments and prose",
       "refs": "",
       "position": {
-        "x": 1560,
-        "y": 2940,
-        "lane": 8,
+        "x": 1920,
+        "y": 3900,
+        "lane": 11,
         "radius": 6,
-        "depth": 58,
+        "depth": 76,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1286,10 +1670,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 3020,
+        "y": 3980,
         "lane": 0,
         "radius": 9,
-        "depth": 59,
+        "depth": 77,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -1306,11 +1690,11 @@
       "subject": "chore(deps)(deps): bump actions/github-script from 6 to 9",
       "refs": "",
       "position": {
-        "x": -360,
-        "y": 3060,
-        "lane": -8,
+        "x": -720,
+        "y": 4020,
+        "lane": -11,
         "radius": 6,
-        "depth": 60,
+        "depth": 78,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1328,10 +1712,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 3140,
+        "y": 4100,
         "lane": 0,
         "radius": 10,
-        "depth": 61,
+        "depth": 79,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": true
@@ -1348,11 +1732,11 @@
       "subject": "chore: humanise hard-wrapped comments and prose",
       "refs": "",
       "position": {
-        "x": 1680,
-        "y": 3180,
-        "lane": 9,
+        "x": 2040,
+        "y": 4140,
+        "lane": 12,
         "radius": 6,
-        "depth": 62,
+        "depth": 80,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1370,10 +1754,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 3260,
+        "y": 4220,
         "lane": 0,
         "radius": 9,
-        "depth": 63,
+        "depth": 81,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -1391,10 +1775,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 3300,
+        "y": 4260,
         "lane": 0,
         "radius": 10,
-        "depth": 64,
+        "depth": 82,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1412,10 +1796,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 3340,
+        "y": 4300,
         "lane": 0,
         "radius": 10,
-        "depth": 65,
+        "depth": 83,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1435,10 +1819,10 @@
       "count": 2,
       "position": {
         "x": 600,
-        "y": 3380,
+        "y": 4340,
         "lane": 0,
         "radius": 6,
-        "depth": 66,
+        "depth": 84,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -1455,11 +1839,11 @@
       "subject": "fix(security): apply ShellCheck, shfmt and CodeQL remediation",
       "refs": "",
       "position": {
-        "x": -480,
-        "y": 3420,
-        "lane": -9,
+        "x": -840,
+        "y": 4380,
+        "lane": -12,
         "radius": 6,
-        "depth": 67,
+        "depth": 85,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1476,11 +1860,11 @@
       "subject": "chore: humanise hard-wrapped comments and prose",
       "refs": "",
       "position": {
-        "x": 1800,
-        "y": 3500,
-        "lane": 10,
+        "x": 2160,
+        "y": 4460,
+        "lane": 13,
         "radius": 6,
-        "depth": 68,
+        "depth": 86,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1498,10 +1882,10 @@
       "refs": "tag: v0.5.16",
       "position": {
         "x": 600,
-        "y": 3580,
+        "y": 4540,
         "lane": 0,
         "radius": 9,
-        "depth": 69,
+        "depth": 87,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -1521,10 +1905,10 @@
       "count": 35,
       "position": {
         "x": 600,
-        "y": 3620,
+        "y": 4580,
         "lane": 0,
         "radius": 6,
-        "depth": 70,
+        "depth": 88,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -1542,10 +1926,10 @@
       "refs": "tag: v0.5.15",
       "position": {
         "x": 600,
-        "y": 3660,
+        "y": 4620,
         "lane": 0,
         "radius": 6,
-        "depth": 71,
+        "depth": 89,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -1565,10 +1949,10 @@
       "count": 22,
       "position": {
         "x": 600,
-        "y": 3700,
+        "y": 4660,
         "lane": 0,
         "radius": 6,
-        "depth": 72,
+        "depth": 90,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -1586,10 +1970,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 3740,
+        "y": 4700,
         "lane": 0,
         "radius": 10,
-        "depth": 73,
+        "depth": 91,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1606,11 +1990,11 @@
       "subject": "chore: humanise hard-wrapped comments and prose",
       "refs": "",
       "position": {
-        "x": -600,
-        "y": 3780,
-        "lane": -10,
+        "x": -960,
+        "y": 4740,
+        "lane": -13,
         "radius": 6,
-        "depth": 74,
+        "depth": 92,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1628,10 +2012,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 3860,
+        "y": 4820,
         "lane": 0,
         "radius": 9,
-        "depth": 75,
+        "depth": 93,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -1651,10 +2035,10 @@
       "count": 7,
       "position": {
         "x": 600,
-        "y": 3900,
+        "y": 4860,
         "lane": 0,
         "radius": 6,
-        "depth": 76,
+        "depth": 94,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -1672,10 +2056,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 3940,
+        "y": 4900,
         "lane": 0,
         "radius": 10,
-        "depth": 77,
+        "depth": 95,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1692,11 +2076,11 @@
       "subject": "fix(security): apply ShellCheck, shfmt and CodeQL remediation",
       "refs": "",
       "position": {
-        "x": 1920,
-        "y": 3980,
-        "lane": 11,
+        "x": 2280,
+        "y": 4940,
+        "lane": 14,
         "radius": 6,
-        "depth": 78,
+        "depth": 96,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1714,10 +2098,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 4060,
+        "y": 5020,
         "lane": 0,
         "radius": 9,
-        "depth": 79,
+        "depth": 97,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -1737,10 +2121,10 @@
       "count": 6,
       "position": {
         "x": 600,
-        "y": 4100,
+        "y": 5060,
         "lane": 0,
         "radius": 6,
-        "depth": 80,
+        "depth": 98,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -1758,10 +2142,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 4140,
+        "y": 5100,
         "lane": 0,
         "radius": 10,
-        "depth": 81,
+        "depth": 99,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1779,10 +2163,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 4180,
+        "y": 5140,
         "lane": 0,
         "radius": 10,
-        "depth": 82,
+        "depth": 100,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1799,11 +2183,11 @@
       "subject": "chore(deps)(deps): bump actions/checkout from 6 to 7",
       "refs": "",
       "position": {
-        "x": -720,
-        "y": 4220,
-        "lane": -11,
+        "x": -1080,
+        "y": 5180,
+        "lane": -14,
         "radius": 6,
-        "depth": 83,
+        "depth": 101,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1820,11 +2204,11 @@
       "subject": "chore(deps)(deps): bump dotenv from 16.6.1 to 18.0.9 in /github-app",
       "refs": "",
       "position": {
-        "x": 2040,
-        "y": 4300,
-        "lane": 12,
+        "x": 2400,
+        "y": 5260,
+        "lane": 15,
         "radius": 6,
-        "depth": 84,
+        "depth": 102,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -1842,10 +2226,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 4380,
+        "y": 5340,
         "lane": 0,
         "radius": 10,
-        "depth": 85,
+        "depth": 103,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": true
@@ -1863,10 +2247,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 4420,
+        "y": 5380,
         "lane": 0,
         "radius": 10,
-        "depth": 86,
+        "depth": 104,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1884,10 +2268,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 4460,
+        "y": 5420,
         "lane": 0,
         "radius": 10,
-        "depth": 87,
+        "depth": 105,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1905,10 +2289,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 4500,
+        "y": 5460,
         "lane": 0,
         "radius": 10,
-        "depth": 88,
+        "depth": 106,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1926,10 +2310,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 4540,
+        "y": 5500,
         "lane": 0,
         "radius": 10,
-        "depth": 89,
+        "depth": 107,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1947,10 +2331,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 4580,
+        "y": 5540,
         "lane": 0,
         "radius": 10,
-        "depth": 90,
+        "depth": 108,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1968,10 +2352,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 4620,
+        "y": 5580,
         "lane": 0,
         "radius": 10,
-        "depth": 91,
+        "depth": 109,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -1989,10 +2373,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 4660,
+        "y": 5620,
         "lane": 0,
         "radius": 10,
-        "depth": 92,
+        "depth": 110,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -2009,11 +2393,11 @@
       "subject": "fix(security): apply automated ShellCheck and CodeQL remediation",
       "refs": "",
       "position": {
-        "x": -840,
-        "y": 4700,
-        "lane": -12,
+        "x": -1200,
+        "y": 5660,
+        "lane": -15,
         "radius": 6,
-        "depth": 93,
+        "depth": 111,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -2030,11 +2414,11 @@
       "subject": "chore(deps)(deps): bump actions/upload-pages-artifact from 3 to 5",
       "refs": "",
       "position": {
-        "x": 2160,
-        "y": 4780,
-        "lane": 13,
+        "x": 2520,
+        "y": 5740,
+        "lane": 16,
         "radius": 6,
-        "depth": 94,
+        "depth": 112,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -2051,11 +2435,11 @@
       "subject": "chore(deps)(deps): bump actions/deploy-pages from 4 to 5",
       "refs": "",
       "position": {
-        "x": -960,
-        "y": 4860,
-        "lane": -13,
+        "x": -1320,
+        "y": 5820,
+        "lane": -16,
         "radius": 6,
-        "depth": 95,
+        "depth": 113,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -2072,11 +2456,11 @@
       "subject": "chore(deps)(deps): bump actions/github-script from 6 to 9",
       "refs": "",
       "position": {
-        "x": 2280,
-        "y": 4940,
-        "lane": 14,
+        "x": 2640,
+        "y": 5900,
+        "lane": 17,
         "radius": 6,
-        "depth": 96,
+        "depth": 114,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -2093,11 +2477,11 @@
       "subject": "chore(deps)(deps): bump actions/configure-pages from 5 to 6",
       "refs": "",
       "position": {
-        "x": -1080,
-        "y": 5020,
-        "lane": -14,
+        "x": -1440,
+        "y": 5980,
+        "lane": -17,
         "radius": 6,
-        "depth": 97,
+        "depth": 115,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -2114,11 +2498,11 @@
       "subject": "chore(deps)(deps-dev): bump @types/node in /github-app",
       "refs": "",
       "position": {
-        "x": 2400,
-        "y": 5100,
-        "lane": 15,
+        "x": 2760,
+        "y": 6060,
+        "lane": 18,
         "radius": 6,
-        "depth": 98,
+        "depth": 116,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -2135,11 +2519,11 @@
       "subject": "chore(deps)(deps): bump octokit from 4.1.4 to 5.0.5 in /github-app",
       "refs": "",
       "position": {
-        "x": -1200,
-        "y": 5180,
-        "lane": -15,
+        "x": -1560,
+        "y": 6140,
+        "lane": -18,
         "radius": 6,
-        "depth": 99,
+        "depth": 117,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -2156,11 +2540,11 @@
       "subject": "chore(deps)(deps-dev): bump typescript in /github-app",
       "refs": "",
       "position": {
-        "x": 2520,
-        "y": 5260,
-        "lane": 16,
+        "x": 2880,
+        "y": 6220,
+        "lane": 19,
         "radius": 6,
-        "depth": 100,
+        "depth": 118,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -2178,10 +2562,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 5340,
+        "y": 6300,
         "lane": 0,
         "radius": 9,
-        "depth": 101,
+        "depth": 119,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -2201,10 +2585,10 @@
       "count": 10,
       "position": {
         "x": 600,
-        "y": 5380,
+        "y": 6340,
         "lane": 0,
         "radius": 6,
-        "depth": 102,
+        "depth": 120,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2222,10 +2606,10 @@
       "refs": "tag: v0.5.14",
       "position": {
         "x": 600,
-        "y": 5420,
+        "y": 6380,
         "lane": 0,
         "radius": 6,
-        "depth": 103,
+        "depth": 121,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2245,10 +2629,10 @@
       "count": 7,
       "position": {
         "x": 600,
-        "y": 5460,
+        "y": 6420,
         "lane": 0,
         "radius": 6,
-        "depth": 104,
+        "depth": 122,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2266,10 +2650,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 5500,
+        "y": 6460,
         "lane": 0,
         "radius": 10,
-        "depth": 105,
+        "depth": 123,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -2286,11 +2670,11 @@
       "subject": "chore: humanise hard-wrapped comments and prose",
       "refs": "",
       "position": {
-        "x": -1320,
-        "y": 5540,
-        "lane": -16,
+        "x": -1680,
+        "y": 6500,
+        "lane": -19,
         "radius": 6,
-        "depth": 106,
+        "depth": 124,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -2308,10 +2692,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 5620,
+        "y": 6580,
         "lane": 0,
         "radius": 9,
-        "depth": 107,
+        "depth": 125,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -2331,10 +2715,10 @@
       "count": 4,
       "position": {
         "x": 600,
-        "y": 5660,
+        "y": 6620,
         "lane": 0,
         "radius": 6,
-        "depth": 108,
+        "depth": 126,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2352,10 +2736,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 5700,
+        "y": 6660,
         "lane": 0,
         "radius": 10,
-        "depth": 109,
+        "depth": 127,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -2372,11 +2756,11 @@
       "subject": "chore: humanise hard-wrapped comments and prose",
       "refs": "",
       "position": {
-        "x": 2640,
-        "y": 5740,
-        "lane": 17,
+        "x": 3000,
+        "y": 6700,
+        "lane": 20,
         "radius": 6,
-        "depth": 110,
+        "depth": 128,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -2394,10 +2778,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 5820,
+        "y": 6780,
         "lane": 0,
         "radius": 9,
-        "depth": 111,
+        "depth": 129,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -2417,10 +2801,10 @@
       "count": 14,
       "position": {
         "x": 600,
-        "y": 5860,
+        "y": 6820,
         "lane": 0,
         "radius": 6,
-        "depth": 112,
+        "depth": 130,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2438,10 +2822,10 @@
       "refs": "tag: v0.5.13",
       "position": {
         "x": 600,
-        "y": 5900,
+        "y": 6860,
         "lane": 0,
         "radius": 6,
-        "depth": 113,
+        "depth": 131,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2459,10 +2843,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 5940,
+        "y": 6900,
         "lane": 0,
         "radius": 10,
-        "depth": 114,
+        "depth": 132,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -2479,11 +2863,11 @@
       "subject": "chore: humanise hard-wrapped comments and prose",
       "refs": "",
       "position": {
-        "x": -1440,
-        "y": 5980,
-        "lane": -17,
+        "x": -1800,
+        "y": 6940,
+        "lane": -20,
         "radius": 6,
-        "depth": 115,
+        "depth": 133,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -2501,10 +2885,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6060,
+        "y": 7020,
         "lane": 0,
         "radius": 9,
-        "depth": 116,
+        "depth": 134,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
@@ -2524,10 +2908,10 @@
       "count": 37,
       "position": {
         "x": 600,
-        "y": 6100,
+        "y": 7060,
         "lane": 0,
         "radius": 6,
-        "depth": 117,
+        "depth": 135,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2545,10 +2929,10 @@
       "refs": "tag: v0.5.12",
       "position": {
         "x": 600,
-        "y": 6140,
+        "y": 7100,
         "lane": 0,
         "radius": 6,
-        "depth": 118,
+        "depth": 136,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2566,10 +2950,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6180,
+        "y": 7140,
         "lane": 0,
         "radius": 6,
-        "depth": 119,
+        "depth": 137,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2587,10 +2971,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6220,
+        "y": 7180,
         "lane": 0,
         "radius": 6,
-        "depth": 120,
+        "depth": 138,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2608,10 +2992,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6260,
+        "y": 7220,
         "lane": 0,
         "radius": 6,
-        "depth": 121,
+        "depth": 139,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2629,10 +3013,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6300,
+        "y": 7260,
         "lane": 0,
         "radius": 6,
-        "depth": 122,
+        "depth": 140,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2650,10 +3034,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6340,
+        "y": 7300,
         "lane": 0,
         "radius": 6,
-        "depth": 123,
+        "depth": 141,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2671,10 +3055,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6380,
+        "y": 7340,
         "lane": 0,
         "radius": 6,
-        "depth": 124,
+        "depth": 142,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2692,10 +3076,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6420,
+        "y": 7380,
         "lane": 0,
         "radius": 6,
-        "depth": 125,
+        "depth": 143,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2713,10 +3097,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6460,
+        "y": 7420,
         "lane": 0,
         "radius": 6,
-        "depth": 126,
+        "depth": 144,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2734,10 +3118,10 @@
       "refs": "tag: v0.5.11",
       "position": {
         "x": 600,
-        "y": 6500,
+        "y": 7460,
         "lane": 0,
         "radius": 6,
-        "depth": 127,
+        "depth": 145,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2755,10 +3139,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6540,
+        "y": 7500,
         "lane": 0,
         "radius": 6,
-        "depth": 128,
+        "depth": 146,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2776,10 +3160,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6580,
+        "y": 7540,
         "lane": 0,
         "radius": 6,
-        "depth": 129,
+        "depth": 147,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2797,10 +3181,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6620,
+        "y": 7580,
         "lane": 0,
         "radius": 6,
-        "depth": 130,
+        "depth": 148,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2818,10 +3202,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6660,
+        "y": 7620,
         "lane": 0,
         "radius": 6,
-        "depth": 131,
+        "depth": 149,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2839,10 +3223,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6700,
+        "y": 7660,
         "lane": 0,
         "radius": 6,
-        "depth": 132,
+        "depth": 150,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2860,10 +3244,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6740,
+        "y": 7700,
         "lane": 0,
         "radius": 6,
-        "depth": 133,
+        "depth": 151,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2881,10 +3265,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6780,
+        "y": 7740,
         "lane": 0,
         "radius": 6,
-        "depth": 134,
+        "depth": 152,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2902,10 +3286,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6820,
+        "y": 7780,
         "lane": 0,
         "radius": 6,
-        "depth": 135,
+        "depth": 153,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2925,10 +3309,10 @@
       "count": 4,
       "position": {
         "x": 600,
-        "y": 6860,
+        "y": 7820,
         "lane": 0,
         "radius": 6,
-        "depth": 136,
+        "depth": 154,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2946,10 +3330,10 @@
       "refs": "tag: v0.5.10",
       "position": {
         "x": 600,
-        "y": 6900,
+        "y": 7860,
         "lane": 0,
         "radius": 6,
-        "depth": 137,
+        "depth": 155,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2969,10 +3353,10 @@
       "count": 36,
       "position": {
         "x": 600,
-        "y": 6940,
+        "y": 7900,
         "lane": 0,
         "radius": 6,
-        "depth": 138,
+        "depth": 156,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -2990,10 +3374,10 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 6980,
+        "y": 7940,
         "lane": 0,
         "radius": 10,
-        "depth": 139,
+        "depth": 157,
         "is_trunk": true,
         "is_merge": true,
         "is_fork": false
@@ -3012,11 +3396,11 @@
       "collapsed": true,
       "count": 2,
       "position": {
-        "x": 2760,
-        "y": 7020,
-        "lane": 18,
+        "x": 3120,
+        "y": 7980,
+        "lane": 21,
         "radius": 6,
-        "depth": 140,
+        "depth": 158,
         "is_trunk": false,
         "is_merge": false,
         "is_fork": false
@@ -3025,7 +3409,7 @@
     {
       "sha": "7d0441d6e3e6ca0c507608b3870dfc1659e824cd",
       "short": "7d0441d",
-      "parents": "collapsed:977cb0f5583d7a453af1a8d96b68ece92f463716:3fd8dac77a00fc1aaeb55a365b632cf5250e5f13",
+      "parents": "collapsed:977cb0f5583d7a453af1a8d96b68ece92f463716:fbfaa98fa687a5099e0016b461df98135e990a81",
       "author": "χαος",
       "email": "69734795+xaoscience@users.noreply.github.com",
       "date": "2026-08-23T07:05:32+02:00",
@@ -3034,121 +3418,33 @@
       "refs": "",
       "position": {
         "x": 600,
-        "y": 7100,
+        "y": 8060,
         "lane": 0,
         "radius": 9,
-        "depth": 141,
+        "depth": 159,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": true
       }
     },
     {
-      "sha": "collapsed:977cb0f5583d7a453af1a8d96b68ece92f463716:3fd8dac77a00fc1aaeb55a365b632cf5250e5f13",
-      "short": "17",
-      "parents": "b15b3ac4b256fa57c8d6c95be9fdfbc287b4ab03",
+      "sha": "collapsed:977cb0f5583d7a453af1a8d96b68ece92f463716:fbfaa98fa687a5099e0016b461df98135e990a81",
+      "short": "6",
+      "parents": "44238b2efd2536304cb88134ffbfca43974e4b9d",
       "author": "",
       "email": "",
       "date": "2026-08-23T05:00:40Z",
       "timestamp": 1787461240,
-      "subject": "17 commits",
+      "subject": "6 commits",
       "refs": "",
       "collapsed": true,
-      "count": 17,
+      "count": 6,
       "position": {
         "x": 600,
-        "y": 7140,
+        "y": 8100,
         "lane": 0,
         "radius": 6,
-        "depth": 142,
-        "is_trunk": true,
-        "is_merge": false,
-        "is_fork": false
-      }
-    },
-    {
-      "sha": "b15b3ac4b256fa57c8d6c95be9fdfbc287b4ab03",
-      "short": "b15b3ac",
-      "parents": "d393987c090432c5cf557e1b829b616663b4f3fc collapsed:27e627e83e992fa80951761ed9bb85c8586461d7:196bf76c5f9de6ade113bfe711ac9d7b4212de16",
-      "author": "χαος",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-07-02T19:27:04+02:00",
-      "timestamp": 1783013224,
-      "subject": "Merge pull request #99 from XAOSTECH/copilot/fix-container-startup-issues",
-      "refs": "",
-      "position": {
-        "x": 600,
-        "y": 7180,
-        "lane": 0,
-        "radius": 10,
-        "depth": 143,
-        "is_trunk": true,
-        "is_merge": true,
-        "is_fork": false
-      }
-    },
-    {
-      "sha": "collapsed:27e627e83e992fa80951761ed9bb85c8586461d7:196bf76c5f9de6ade113bfe711ac9d7b4212de16",
-      "short": "4",
-      "parents": "d393987c090432c5cf557e1b829b616663b4f3fc",
-      "author": "",
-      "email": "",
-      "date": "2026-07-02T16:01:40Z",
-      "timestamp": 1783008100,
-      "subject": "4 commits",
-      "refs": "",
-      "collapsed": true,
-      "count": 4,
-      "position": {
-        "x": -1560,
-        "y": 7220,
-        "lane": -18,
-        "radius": 6,
-        "depth": 144,
-        "is_trunk": false,
-        "is_merge": false,
-        "is_fork": false
-      }
-    },
-    {
-      "sha": "d393987c090432c5cf557e1b829b616663b4f3fc",
-      "short": "d393987",
-      "parents": "collapsed:21f1de6de76086f5f4d260717de9f33a9a3246c9:bffdc5e6882ef0d1481957a297a1c5479da32366",
-      "author": "xaoscience",
-      "email": "69734795+xaoscience@users.noreply.github.com",
-      "date": "2026-07-01T02:09:00+02:00",
-      "timestamp": 1782864540,
-      "subject": "feat(github-app): scaffold Dev-Control GitHub App; feat(fix-history): --drop accepts multiple commits",
-      "refs": "",
-      "position": {
-        "x": 600,
-        "y": 7300,
-        "lane": 0,
-        "radius": 9,
-        "depth": 145,
-        "is_trunk": true,
-        "is_merge": false,
-        "is_fork": true
-      }
-    },
-    {
-      "sha": "collapsed:21f1de6de76086f5f4d260717de9f33a9a3246c9:bffdc5e6882ef0d1481957a297a1c5479da32366",
-      "short": "23",
-      "parents": "bba725f6e817f4f2795fb58a453790ed94fcdab8",
-      "author": "",
-      "email": "",
-      "date": "2026-07-01T00:10:26+02:00",
-      "timestamp": 1782857426,
-      "subject": "23 commits",
-      "refs": "",
-      "collapsed": true,
-      "count": 23,
-      "position": {
-        "x": 600,
-        "y": 7340,
-        "lane": 0,
-        "radius": 6,
-        "depth": 146,
+        "depth": 160,
         "is_trunk": true,
         "is_merge": false,
         "is_fork": false
@@ -3157,7 +3453,7 @@
   ],
   "branches": [
     {
-      "name": "cf31e8a33a3c85ad2e3753df69e554457ab08072 feat(security-autofix): route xaos-bot issue assignments",
+      "name": "cd87bd98d295c9195a2d6e43ea5721a509a8d23c chore: humanise hard-wrapped comments and prose",
       "sha": "*",
       "current": false,
       "merged": false
@@ -3166,7 +3462,7 @@
   "tags": [
     {
       "name": "latest",
-      "sha": "2b68c7328aad1ecc0d33cedfeba3f3a1adca8cfc"
+      "sha": "401adea8f3754fc4e2a208c54fb7a69ef44c26fc"
     },
     {
       "name": "v0.1.0",
@@ -3259,6 +3555,10 @@
     {
       "name": "v0.5.23",
       "sha": "089533c070e9199189313b6b6ea28f00c43d5a51"
+    },
+    {
+      "name": "v0.5.24",
+      "sha": "4b366701317429ca3dfa438457afdaa89113eabe"
     },
     {
       "name": "v0.5.3",
