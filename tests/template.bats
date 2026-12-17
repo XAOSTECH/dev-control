@@ -2192,6 +2192,59 @@ PY
     done
 }
 
+@test "live and template action pins sync and retain live-only template boundaries" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/sign-artifacts.yml" \
+        "$DC_DIR/workflows-templates/sign-artifacts.yml"; do
+        run grep -F 'signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3' "$workflow"
+        assert_success
+    done
+
+    run bash -c "
+        set -e
+        root=\$(mktemp -d)
+        cd \"\$root\"
+        mkdir -p .github/workflows workflows-templates actions-templates .github/actions
+        printf '%s\n' 'uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3' > .github/workflows/sign-artifacts.yml
+        printf '%s\n' 'uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2' > workflows-templates/sign-artifacts.yml
+        awk '
+            /- name: Sync live and template action pins/ { found=1 }
+            found && /run: \|/ { script=1; next }
+            script && /^      - name:/ { exit }
+            script { sub(/^          /, \"\"); print }
+        ' '$DC_DIR/.github/workflows/codeql.yml' > sync-pins.sh
+        : > output
+        GITHUB_OUTPUT=output GITHUB_STEP_SUMMARY=summary bash sync-pins.sh
+        grep -Fx 'changed=true' output
+        grep -Fq 'f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3' .github/workflows/sign-artifacts.yml
+        grep -Fq 'f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3' workflows-templates/sign-artifacts.yml
+        : > output
+        GITHUB_OUTPUT=output GITHUB_STEP_SUMMARY=summary bash sync-pins.sh
+        grep -Fx 'changed=false' output
+        rm -rf \"\$root\"
+    "
+    assert_success
+
+    run grep -F 'find workflows-templates -maxdepth 1' "$DC_DIR/.github/workflows/codeql.yml"
+    assert_success
+    run grep -F 'find actions-templates -type f' "$DC_DIR/.github/workflows/codeql.yml"
+    assert_success
+    run grep -F 'Sync live and template action pins' "$DC_DIR/.github/workflows/codeql.yml"
+    assert_success
+    run grep -F 'SYNC_CHANGED: ${{ steps.sync_pins.outputs.changed }}' "$DC_DIR/.github/workflows/codeql.yml"
+    assert_success
+    run grep -F 'sync-templates:' "$DC_DIR/.github/workflows/codeql.yml"
+    assert_failure
+    run grep -F 'SYNC_CHANGED:' "$DC_DIR/workflows-templates/codeql.yml"
+    assert_failure
+    run grep -F 'find workflows-templates -maxdepth 1' "$DC_DIR/workflows-templates/codeql.yml"
+    assert_failure
+    run grep -F 'find actions-templates -type f' "$DC_DIR/workflows-templates/codeql.yml"
+    assert_failure
+    run grep -F 'find .github/actions -type f' "$DC_DIR/workflows-templates/codeql.yml"
+    assert_success
+}
+
 @test "update release checks reject API error objects and missing tags" {
     for workflow in \
         "$DC_DIR/.github/workflows/update.yml" \

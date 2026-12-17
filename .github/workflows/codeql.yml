@@ -261,126 +261,6 @@ jobs:
             echo "Review findings in the [code-scanning alerts](../../security/code-scanning)."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  sync-templates:
-    name: Sync action versions to templates
-    runs-on: ubuntu-latest
-    needs: [preflight]
-    if: >-
-      needs.preflight.outputs.should_run == 'true'
-      && (github.event_name == 'workflow_dispatch'
-          || (github.event_name == 'push'
-              && (github.ref == 'refs/heads/main'
-                  || github.ref == 'refs/heads/master')))
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - name: Generate App Token
-        id: app_token
-        uses: actions/create-github-app-token@v3
-        with:
-          client-id: ${{ secrets['XB_CI'] }}
-          private-key: ${{ secrets['XB_PK'] }}
-
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          token: ${{ steps.app_token.outputs.token }}
-
-      # Author and GPG-sign the sync commit as the bot, matching every other commit-creating workflow, for a unified and verified history. The push uses the bot app token and never targets main directly.
-      - name: Setup bot identity
-        id: bot_identity
-        uses: XAOSTECH/dev-control/.github/actions/identity@824a7cebefde5f038e811c92249ada1748382bd1 # v2.0.0
-        with:
-          gpg-private-key: ${{ secrets['XB_GK'] }}
-          gpg-passphrase: ${{ secrets['XB_GP'] }}
-          user-token: ${{ secrets['XB_UT'] }}
-          bot-name: ${{ vars.BOT_NAME || 'xaos-bot' }}
-
-      - name: Sync action versions in both workflow directions
-        env:
-          GH_TOKEN: ${{ steps.app_token.outputs.token }}
-          BOT_IDENTITY_OUTCOME: ${{ steps.bot_identity.outputs.gpg-outcome }}
-        run: |
-          set -euo pipefail
-          changed=()
-          while IFS= read -r template; do
-            filename=$(basename "$template")
-            live=".github/workflows/$filename"
-            [[ -f "$live" ]] || continue
-
-            cp "$live" "$live.bak"
-            cp "$template" "$template.bak"
-            declare -A highest=()
-            for file in "$live" "$template"; do
-              while IFS= read -r line; do
-                if [[ "$line" =~ ^[[:space:]]*uses:[[:space:]]*([^@[:space:]]+)@v([0-9]+)([[:space:]#]|$) ]]; then
-                  action="${BASH_REMATCH[1]}"
-                  version="${BASH_REMATCH[2]}"
-                  if [[ -z "${highest[$action]:-}" ]] || (( 10#${highest[$action]} < 10#$version)); then
-                    highest["$action"]="$version"
-                  fi
-                fi
-              done < "$file"
-            done
-
-            for action in "${!highest[@]}"; do
-              version="${highest[$action]}"
-              sed -i "s|uses: ${action}@[^[:space:]#]*|uses: ${action}@v${version}|g" "$live" "$template"
-            done
-
-            if ! diff -q "$live.bak" "$live" >/dev/null 2>&1 || \
-               ! diff -q "$template.bak" "$template" >/dev/null 2>&1; then
-              changed+=("$live" "$template")
-              diff -u "$live.bak" "$live" || true
-              diff -u "$template.bak" "$template" || true
-            fi
-            rm "$live.bak" "$template.bak"
-          done < <(find workflows-templates -name '*.yml' -type f | sort)
-          if [[ ${#changed[@]} -eq 0 ]]; then
-            echo "Live workflows and templates already in sync" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          echo "Updated ${#changed[@]} workflow file(s):" >> "$GITHUB_STEP_SUMMARY"
-          printf '  - %s\n' "${changed[@]}" | sort -u >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$BOT_IDENTITY_OUTCOME" != "success" ]]; then
-            echo "::error::Bot GPG identity is required for protected-branch pull requests"
-            exit 1
-          fi
-          BRANCH_NAME="chore/sync-workflows-$(date -u +%Y%m%d-%H%M%S)"
-          git checkout -b "$BRANCH_NAME"
-          git add .github/workflows/ workflows-templates/
-          git commit -S -m "chore(workflows): sync action versions bidirectionally"
-          git push origin "$BRANCH_NAME"
-          gh label create dependencies --description "Dependency update" --color "0075CA" 2>/dev/null || true
-          gh label create automerge --description "Automatically merge this PR" --color "3BEF67" 2>/dev/null || true
-          PR_URL=$(gh pr create \
-            --repo "${{ github.repository }}" \
-            --title "chore: Sync workflow action versions" \
-            --body "Automated action-version synchronisation across live workflows and workflow templates. The bot-signed branch ran through the normal pull request and CodeQL status gates." \
-            --base "${{ github.ref_name }}" \
-            --head "$BRANCH_NAME" \
-            --label "dependencies,automerge")
-          PR_NUMBER=${PR_URL##*/}
-          PROVENANCE_MESSAGE=$(mktemp)
-          git show -s --format=%B HEAD | awk '
-            {
-              lower=tolower($0)
-              if (lower ~ /^[[:space:]]*(pr|tracking issue|codeql alert|copilot commit|workflow run|codeql alert set):/) next
-              if (lower ~ /^[[:space:]]*-[[:space:]]*(alert|tracking issue|copilot commit|workflow run):/) next
-              if ($0 != "" && $0 == previous) next
-              previous=$0
-              print
-            }
-          ' >"$PROVENANCE_MESSAGE"
-          printf '\nPR: #%s\nWorkflow run: %s/%s/actions/runs/%s\n' \
-            "$PR_NUMBER" "${{ github.server_url }}" "${{ github.repository }}" "${{ github.run_id }}" >>"$PROVENANCE_MESSAGE"
-          git commit --amend -F "$PROVENANCE_MESSAGE"
-          rm -f "$PROVENANCE_MESSAGE"
-          git push origin "$BRANCH_NAME" --force-with-lease
-          echo "Pull request: $PR_URL" >> "$GITHUB_STEP_SUMMARY"
-
   action-dependencies:
     name: Update pinned action dependencies
     runs-on: ubuntu-latest
@@ -417,10 +297,117 @@ jobs:
           user-token: ${{ secrets['XB_UT'] }}
           bot-name: ${{ vars.BOT_NAME || 'xaos-bot' }}
 
+      - name: Sync live and template action pins
+        id: sync_pins
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          set -euo pipefail
+
+          extract_action_version() {
+            local ref="$1"
+            local suffix="$2"
+            local version=""
+
+            if [[ "$suffix" =~ v?([0-9]+([.][0-9]+){0,2}) ]]; then
+              version="${BASH_REMATCH[1]}"
+            elif [[ "$ref" =~ ^v?([0-9]+([.][0-9]+){0,2})$ ]]; then
+              version="${BASH_REMATCH[1]}"
+            fi
+            printf '%s' "$version"
+          }
+
+          sync_pair() {
+            local live="$1"
+            local template="$2"
+            [[ -f "$live" && -f "$template" ]] || return 0
+
+            cp "$live" "$live.sync-bak"
+            cp "$template" "$template.sync-bak"
+            declare -A highest_ref=() highest_suffix=() highest_version=() highest_pinned=()
+
+            for file in "$live" "$template"; do
+              while IFS= read -r line || [[ -n "$line" ]]; do
+                if [[ "$line" =~ ^([[:space:]]*uses:[[:space:]]*)([^@[:space:]#]+)@([^[:space:]#]+)([[:space:]]*#[[:space:]]*.*)?$ ]]; then
+                  action="${BASH_REMATCH[2]}"
+                  ref="${BASH_REMATCH[3]}"
+                  suffix="${BASH_REMATCH[4]:-}"
+                  version=$(extract_action_version "$ref" "$suffix")
+                  [[ -n "$version" ]] || continue
+
+                  pinned=false
+                  [[ "$ref" =~ ^[0-9A-Fa-f]{40}$ ]] && pinned=true
+                  choose=false
+                  if [[ -z "${highest_version[$action]+x}" ]]; then
+                    choose=true
+                  else
+                    higher=$(printf '%s\n%s\n' "$version" "${highest_version[$action]}" | sort -V | tail -1)
+                    if [[ "$higher" == "$version" && "$higher" != "${highest_version[$action]}" ]]; then
+                      choose=true
+                    elif [[ "$higher" == "$version" && "$pinned" == "true" && "${highest_pinned[$action]:-false}" != "true" ]]; then
+                      choose=true
+                    fi
+                  fi
+
+                  if [[ "$choose" == "true" ]]; then
+                    highest_ref["$action"]="$ref"
+                    highest_suffix["$action"]="$suffix"
+                    highest_version["$action"]="$version"
+                    highest_pinned["$action"]="$pinned"
+                  fi
+                fi
+              done < "$file"
+            done
+
+            for file in "$live" "$template"; do
+              tmp_file=$(mktemp)
+              while IFS= read -r line || [[ -n "$line" ]]; do
+                if [[ "$line" =~ ^([[:space:]]*uses:[[:space:]]*)([^@[:space:]#]+)@([^[:space:]#]+)([[:space:]]*#[[:space:]]*.*)?$ ]]; then
+                  prefix="${BASH_REMATCH[1]}"
+                  action="${BASH_REMATCH[2]}"
+                  if [[ -n "${highest_ref[$action]+x}" ]]; then
+                    printf '%s%s@%s%s\n' "$prefix" "$action" "${highest_ref[$action]}" "${highest_suffix[$action]:-}" >> "$tmp_file"
+                    continue
+                  fi
+                fi
+                printf '%s\n' "$line" >> "$tmp_file"
+              done < "$file"
+              mv "$tmp_file" "$file"
+            done
+
+            if ! diff -q "$live.sync-bak" "$live" >/dev/null 2>&1 || \
+               ! diff -q "$template.sync-bak" "$template" >/dev/null 2>&1; then
+              sync_changed=true
+              diff -u "$live.sync-bak" "$live" || true
+              diff -u "$template.sync-bak" "$template" || true
+            fi
+            rm -f "$live.sync-bak" "$template.sync-bak"
+          }
+
+          sync_changed=false
+          while IFS= read -r template; do
+            filename=$(basename "$template")
+            sync_pair ".github/workflows/$filename" "$template"
+          done < <(find workflows-templates -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
+
+          while IFS= read -r template; do
+            relative="${template#actions-templates/}"
+            sync_pair ".github/actions/$relative" "$template"
+          done < <(find actions-templates -type f \( -name 'action.yml' -o -name 'action.yaml' \) | sort)
+
+          if [[ "$sync_changed" == "true" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Synchronised live workflow/action pins with the highest matching template pin" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Live workflows/actions and templates already match at the highest pinned version" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Resolve and update action dependencies
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           BOT_IDENTITY_OUTCOME: ${{ steps.bot_identity.outputs.gpg-outcome }}
+          SYNC_CHANGED: ${{ steps.sync_pins.outputs.changed }}
         run: |
           set -euo pipefail
           if [[ -n "${GITHUB_REF_NAME:-}" ]]; then
@@ -431,8 +418,10 @@ jobs:
           declare -A latest_tag_cache latest_sha_cache
           changed=()
           mapfile -t workflow_files < <({
-            find .github/workflows -maxdepth 1 -type f -name '*.yml' -print
-            find workflows-templates -maxdepth 1 -type f -name '*.yml' -print
+            find .github/workflows -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) -print
+            find workflows-templates -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) -print
+            find .github/actions -type f \( -name 'action.yml' -o -name 'action.yaml' \) -print
+            find actions-templates -type f \( -name 'action.yml' -o -name 'action.yaml' \) -print
           } | sort -u)
 
           resolve_latest_tag() {
@@ -599,20 +588,25 @@ jobs:
             rm -f "$file.bak"
           done
 
-          if [[ ${#changed[@]} -eq 0 ]]; then
+          if [[ ${#changed[@]} -eq 0 && "${SYNC_CHANGED:-false}" != "true" ]]; then
             echo "Action dependencies are already on source-resolved latest stable tags" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
-          echo "Updated source-resolved action dependencies in:" >> "$GITHUB_STEP_SUMMARY"
-          printf '  - %s\n' "${changed[@]}" | sort -u >> "$GITHUB_STEP_SUMMARY"
+          if [[ ${#changed[@]} -gt 0 ]]; then
+            echo "Updated source-resolved action dependencies in:" >> "$GITHUB_STEP_SUMMARY"
+            printf '  - %s\n' "${changed[@]}" | sort -u >> "$GITHUB_STEP_SUMMARY"
+          fi
           if [[ "$BOT_IDENTITY_OUTCOME" != "success" ]]; then
             echo "::error::Bot GPG identity is required for protected-branch pull requests"
             exit 1
           fi
           BRANCH_NAME="chore/update-actions-$(date -u +%Y%m%d-%H%M%S)"
           git checkout -b "$BRANCH_NAME"
-          git add .github/workflows/ workflows-templates/
+          git add .github/workflows/
+          [[ -d workflows-templates ]] && git add workflows-templates/
+          [[ -d .github/actions ]] && git add .github/actions/
+          [[ -d actions-templates ]] && git add actions-templates/
           git commit -S -m "chore(workflows): update source-resolved action dependencies"
           git push origin "$BRANCH_NAME"
           gh label create dependencies --description "Dependency update" --color "0075CA" 2>/dev/null || true
