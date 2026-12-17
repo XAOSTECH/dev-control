@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.5.24] - 2026-12-16 (re-release)
+## [0.5.24] - 2026-12-17 (re-release)
 
 ### Added
 - order and group commit notes (including rereleases)
@@ -10,6 +10,8 @@
 - route xaos-bot issue assignments
 
 ### Fixed
+- refresh changelog and defer codeql
+- sync pinned action dependencies
 - apply ShellCheck and shfmt remediation
 - preserve submodule and stash state
 - preserve identifiers and maintenance failures
@@ -21,6 +23,9 @@
 
 ### Changed
 - chore: humanise hard-wrapped comments and prose
+- refactor(release): remove re-release labels
+- chore(workflows): update source-resolved action dependencies
+- chore(template-loading): modify filestate
 - chore: convert American spellings to British English
 
 ## [0.5.23] - 2026-12-12
