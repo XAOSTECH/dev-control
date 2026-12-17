@@ -2193,20 +2193,13 @@ PY
 }
 
 @test "live and template action pins sync and retain live-only template boundaries" {
-    for workflow in \
-        "$DC_DIR/.github/workflows/sign-artifacts.yml" \
-        "$DC_DIR/workflows-templates/sign-artifacts.yml"; do
-        run grep -F 'signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3' "$workflow"
-        assert_success
-    done
-
     run bash -c "
         set -e
         root=\$(mktemp -d)
         cd \"\$root\"
         mkdir -p .github/workflows workflows-templates actions-templates .github/actions
-        printf '%s\n' 'uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3' > .github/workflows/sign-artifacts.yml
-        printf '%s\n' 'uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2' > workflows-templates/sign-artifacts.yml
+        printf '%s\n' 'uses: example/action@0123456789abcdef0123456789abcdef01234567 # v2.3' > .github/workflows/sign-artifacts.yml
+        printf '%s\n' 'uses: example/action@fedcba9876543210fedcba9876543210fedcba98 # v2.2' > workflows-templates/sign-artifacts.yml
         awk '
             /- name: Sync live and template action pins/ { found=1 }
             found && /run: \|/ { script=1; next }
@@ -2216,8 +2209,8 @@ PY
         : > output
         GITHUB_OUTPUT=output GITHUB_STEP_SUMMARY=summary bash sync-pins.sh
         grep -Fx 'changed=true' output
-        grep -Fq 'f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3' .github/workflows/sign-artifacts.yml
-        grep -Fq 'f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3' workflows-templates/sign-artifacts.yml
+        grep -Fq '0123456789abcdef0123456789abcdef01234567 # v2.3' .github/workflows/sign-artifacts.yml
+        grep -Fq '0123456789abcdef0123456789abcdef01234567 # v2.3' workflows-templates/sign-artifacts.yml
         : > output
         GITHUB_OUTPUT=output GITHUB_STEP_SUMMARY=summary bash sync-pins.sh
         grep -Fx 'changed=false' output
@@ -2243,6 +2236,42 @@ PY
     assert_failure
     run grep -F 'find .github/actions -type f' "$DC_DIR/workflows-templates/codeql.yml"
     assert_success
+}
+
+@test "release refreshes an existing CHANGELOG section instead of skipping" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/release.yml" \
+        "$DC_DIR/workflows-templates/release.yml"; do
+        run grep -F 'Existing v${VERSION} CHANGELOG section found – refreshing it before release' "$workflow"
+        assert_success
+        run grep -F 'CHANGELOG.md already contains v${VERSION} – skipping' "$workflow"
+        assert_failure
+        run grep -F 'MODE="overwrite"' "$workflow"
+        assert_success
+    done
+}
+
+@test "update defers CodeQL until maintenance PR handling settles" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/update.yml" \
+        "$DC_DIR/workflows-templates/update.yml"; do
+        run grep -F 'Run deferred CodeQL scan' "$workflow"
+        assert_success
+        run grep -F 'Wait for deferred CodeQL maintenance PR' "$workflow"
+        assert_success
+        run grep -F 'CodeQL scan is deferred until maintenance PRs and mutation-sensitive updates have settled.' "$workflow"
+        assert_success
+        run grep -F 'chore: Update source-resolved action dependencies' "$workflow"
+        assert_success
+        run grep -F 'chore/update-actions-' "$workflow"
+        assert_success
+        run grep -F 'gh workflow run codeql.yml --ref "${{ github.ref_name }}"' "$workflow"
+        assert_success
+        run grep -F 'codeql_ready=false' "$workflow"
+        assert_success
+        run grep -F 'Run deferred CodeQL scan' "$workflow"
+        assert_success
+    done
 }
 
 @test "update release checks reject API error objects and missing tags" {

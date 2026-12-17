@@ -148,7 +148,7 @@ on:
         type: boolean
         default: true
       run_codeql:
-        description: 'Run a fresh CodeQL scan before release and update actions'
+        description: 'Run one deferred CodeQL scan after maintenance PRs settle and before release/update actions'
         required: false
         type: boolean
         default: true
@@ -273,15 +273,7 @@ jobs:
             return 1
           }
 
-          if [[ "$RUN_CODEQL" == "true" ]]; then
-            before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-            gh workflow run codeql.yml --ref "${{ github.ref_name }}"
-            if ! wait_for_run "codeql.yml" "$before" "CodeQL"; then
-              security_ready=false
-            fi
-          else
-            echo "CodeQL dispatch disabled by input." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "CodeQL scan is deferred until maintenance PRs and mutation-sensitive updates have settled." >> "$GITHUB_STEP_SUMMARY"
 
           if [[ "$security_ready" == "true" && "$RUN_AUTO_REMEDIATE" == "true" ]]; then
             before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -966,7 +958,7 @@ jobs:
           for _i in $(seq 1 40); do
             open_prs=$(gh pr list --repo "${{ github.repository }}" --state open --limit 100 \
               --json number,title,headRefName,mergeable,mergeStateStatus \
-              --jq '.[] | select(.title=="Auto-Remediation: Security and Lint Fixes" or .title=="chore: Humanise hard-wrapped comments and prose" or .title=="chore: Convert American spellings to British English" or (.headRefName|startswith("chore/update-submodules-")) or (.headRefName|startswith("chore/update-dependencies-"))) | @json' 2>/dev/null || true)
+              --jq '.[] | select(.title=="Auto-Remediation: Security and Lint Fixes" or .title=="chore: Humanise hard-wrapped comments and prose" or .title=="chore: Convert American spellings to British English" or .title=="chore: Update source-resolved action dependencies" or (.headRefName|startswith("chore/update-submodules-")) or (.headRefName|startswith("chore/update-dependencies-")) or (.headRefName|startswith("chore/update-actions-"))) | @json' 2>/dev/null || true)
 
             if [[ -n "$open_prs" ]]; then
               while IFS= read -r pr; do
@@ -1017,9 +1009,110 @@ jobs:
           submodules: false
           token: ${{ steps.app_token.outputs.token }}
 
+      - name: Run deferred CodeQL scan
+        id: deferred_codeql
+        if: ${{ github.event.inputs.run_codeql != 'false' && steps.all_maintenance_gate.outputs.maintenance_ready == 'true' && github.event.inputs.dry_run != 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          echo "## 🔒 Deferred CodeQL" >> "$GITHUB_STEP_SUMMARY"
+          before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run codeql.yml --ref "${{ github.ref_name }}"
+
+          run_id=""
+          for _i in $(seq 1 24); do
+            sleep 15
+            run_id=$(gh run list --workflow codeql.yml --limit 10 \
+              --json databaseId,createdAt \
+              --jq "[.[] | select(.createdAt >= \"$before\") | .databaseId][0]" 2>/dev/null || true)
+            [[ -n "$run_id" && "$run_id" != "null" ]] && break
+          done
+
+          if [[ -z "$run_id" || "$run_id" == "null" ]]; then
+            echo "⚠️ Could not locate the deferred CodeQL run – release/update actions are blocked until it is rerun." >> "$GITHUB_STEP_SUMMARY"
+            echo "codeql_ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/$run_id"
+          if gh run watch "$run_id" --exit-status 2>/dev/null; then
+            echo "✅ [Deferred CodeQL run $run_id]($run_url) completed after maintenance changes." >> "$GITHUB_STEP_SUMMARY"
+            echo "codeql_ready=true" >> "$GITHUB_OUTPUT"
+            echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          else
+            echo "❌ [Deferred CodeQL run $run_id]($run_url) failed – release/update actions are blocked." >> "$GITHUB_STEP_SUMMARY"
+            echo "codeql_ready=false" >> "$GITHUB_OUTPUT"
+            echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wait for deferred CodeQL maintenance PR
+        id: deferred_codeql_gate
+        if: ${{ github.event.inputs.run_codeql != 'false' && steps.deferred_codeql.outputs.codeql_ready == 'true' && github.event.inputs.dry_run != 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+        run: |
+          set -euo pipefail
+          codeql_ready=true
+          seen_number=""
+
+          echo "## 🔍 Deferred CodeQL Maintenance Gate" >> "$GITHUB_STEP_SUMMARY"
+          for _i in $(seq 1 40); do
+            open_pr=$(gh pr list --repo "${{ github.repository }}" --state open --limit 100 \
+              --json number,title,headRefName,mergeable,mergeStateStatus \
+              --jq '.[] | select(.title=="chore: Update source-resolved action dependencies" or (.headRefName|startswith("chore/update-actions-"))) | @json' 2>/dev/null || true)
+
+            if [[ -n "$open_pr" ]]; then
+              seen_number=$(printf '%s' "$open_pr" | jq -r '.number // ""')
+              merge_state=$(printf '%s' "$open_pr" | jq -r '.mergeStateStatus // ""')
+              mergeable=$(printf '%s' "$open_pr" | jq -r '.mergeable // ""')
+              if [[ "$merge_state" == "DIRTY" || "$mergeable" == "CONFLICTING" ]]; then
+                codeql_ready=false
+                pr_url="${{ github.server_url }}/${{ github.repository }}/pull/$seen_number"
+                echo "Deferred CodeQL [PR #$seen_number]($pr_url) has conflicts – release/update actions are blocked." >> "$GITHUB_STEP_SUMMARY"
+                break
+              fi
+            else
+              if [[ -n "$seen_number" ]]; then
+                pr_state=$(gh pr view "$seen_number" --repo "${{ github.repository }}" --json state,mergedAt \
+                  --jq '(.state // "") + ":" + (.mergedAt // "")' 2>/dev/null || true)
+                if [[ "$pr_state" == MERGED:* ]]; then
+                  pr_url="${{ github.server_url }}/${{ github.repository }}/pull/$seen_number"
+                  echo "✅ Deferred CodeQL [PR #$seen_number]($pr_url) merged." >> "$GITHUB_STEP_SUMMARY"
+                  seen_number=""
+                  codeql_ready=true
+                else
+                  codeql_ready=false
+                  pr_url="${{ github.server_url }}/${{ github.repository }}/pull/$seen_number"
+                  echo "Deferred CodeQL [PR #$seen_number]($pr_url) closed without merging – release/update actions are blocked." >> "$GITHUB_STEP_SUMMARY"
+                  break
+                fi
+              elif [[ "$_i" -ge 6 ]]; then
+                echo "No deferred CodeQL maintenance PR remains open." >> "$GITHUB_STEP_SUMMARY"
+                codeql_ready=true
+                break
+              fi
+            fi
+            sleep 15
+          done
+
+          if [[ -n "$seen_number" ]]; then
+            pr_url="${{ github.server_url }}/${{ github.repository }}/pull/$seen_number"
+            codeql_ready=false
+            echo "Timed out waiting for deferred CodeQL [PR #$seen_number]($pr_url) – release/update actions are blocked." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "codeql_ready=$codeql_ready" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout post-deferred-CodeQL state
+        if: ${{ (github.event.inputs.run_codeql == 'false' || steps.deferred_codeql_gate.outputs.codeql_ready == 'true') && steps.all_maintenance_gate.outputs.maintenance_ready == 'true' && github.event.inputs.dry_run != 'true' }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: false
+          token: ${{ steps.app_token.outputs.token }}
+
       - name: Check post-maintenance release trigger
         id: post_maintenance_release
-        if: ${{ github.event.inputs.check_release != 'false' && steps.all_maintenance_gate.outputs.maintenance_ready == 'true' && github.event.inputs.dry_run != 'true' }}
+        if: ${{ github.event.inputs.check_release != 'false' && steps.all_maintenance_gate.outputs.maintenance_ready == 'true' && (github.event.inputs.run_codeql == 'false' || steps.deferred_codeql_gate.outputs.codeql_ready == 'true') && github.event.inputs.dry_run != 'true' }}
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           RELEASE_THRESHOLD: ${{ github.event.inputs.release_threshold || '5' }}
@@ -1051,7 +1144,7 @@ jobs:
           fi
 
       - name: Deferred release workflow
-        if: steps.post_maintenance_release.outputs.trigger_release == 'true' && steps.all_maintenance_gate.outputs.maintenance_ready == 'true' && github.event.inputs.dry_run != 'true'
+        if: steps.post_maintenance_release.outputs.trigger_release == 'true' && steps.all_maintenance_gate.outputs.maintenance_ready == 'true' && (github.event.inputs.run_codeql == 'false' || steps.deferred_codeql_gate.outputs.codeql_ready == 'true') && github.event.inputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           NEW_RELEASE_THRESHOLD: ${{ github.event.inputs.new_release_threshold || '30' }}

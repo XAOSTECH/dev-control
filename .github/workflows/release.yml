@@ -517,14 +517,16 @@ jobs:
               echo "🔄 Re-release: no existing section found – prepending"
             fi
           else
-            # Normal release: skip if version already documented
-            if grep -q "^## \[${VERSION}\]" CHANGELOG.md 2>/dev/null || \
-               grep -q "^## ${VERSION}" CHANGELOG.md 2>/dev/null; then
-              echo "✅ CHANGELOG.md already contains v${VERSION} – skipping"
-              exit 0
-            fi
+            # A normal release may replace stale content for the same version,
+            # for example after a deleted/tag-cleaned vX.Y.Z release.
+            ENTRY_LINE=$(grep -n "^## \[${VERSION}\]\|^## ${VERSION}" CHANGELOG.md 2>/dev/null | head -1 | cut -d: -f1)
             HEADING="## [${VERSION}] - ${TODAY}"
-            MODE="prepend"
+            if [[ -n "$ENTRY_LINE" ]]; then
+              MODE="overwrite"
+              echo "♻️ Existing v${VERSION} CHANGELOG section found – refreshing it before release"
+            else
+              MODE="prepend"
+            fi
           fi
 
           # Build the new entry
