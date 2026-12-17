@@ -43,6 +43,11 @@ on:
         required: false
         type: boolean
         default: false
+      skip_codeql:
+        description: 'Skip PR/push CodeQL verification for this maintenance workflow'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
