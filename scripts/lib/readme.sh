@@ -51,9 +51,7 @@ readme_resolve_placeholder() {
     printf -v "$__outvar" '%s' "$val"
 }
 
-# Resolve the workflow and branch used by README CI status badges. Prefer the
-# repository's normal Bash lint workflow, then tests, build or CodeQL; default
-# to bash-lint for repositories that will install the standard template.
+# Resolve the workflow and branch used by README CI status badges. Prefer the repository's normal Bash lint workflow, then tests, build or CodeQL; default to bash-lint for repositories that will install the standard template.
 readme_resolve_ci_badge_values() {
     CI_WORKFLOW="bash-lint.yml"
     CI_BRANCH="main"
