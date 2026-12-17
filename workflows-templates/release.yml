@@ -526,8 +526,7 @@ jobs:
               echo "🔄 Re-release: no existing section found – prepending"
             fi
           else
-            # A normal release may replace stale content for the same version,
-            # for example after a deleted/tag-cleaned vX.Y.Z release.
+            # A normal release may replace stale content for the same version, for example after a deleted/tag-cleaned vX.Y.Z release.
             ENTRY_LINE=$(grep -n "^## \[${VERSION}\]\|^## ${VERSION}" CHANGELOG.md 2>/dev/null | head -1 | cut -d: -f1)
             HEADING="## [${VERSION}] - ${TODAY}"
             if [[ -n "$ENTRY_LINE" ]]; then
