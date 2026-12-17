@@ -1159,39 +1159,24 @@ jobs:
                   if (subject == "") next
                   key=subject
                   display=subject
-                  rerelease=""
                   if (subject ~ / \(re-release([[:space:]]+[0-9]+)?\)$/) {
                     base=subject
                     sub(/ \(re-release([[:space:]]+[0-9]+)?\)$/, "", base)
                     key=base
                     display=base
-                    if (subject ~ / \(re-release[[:space:]]+[0-9]+\)$/) {
-                      rerelease=subject
-                      sub(/^.* \(re-release[[:space:]]+/, "", rerelease)
-                      sub(/\)$/, "", rerelease)
-                    } else {
-                      rerelease=sprintf("%d", ++bare_releases[key])
-                    }
                   }
                   if (!(key in seen)) {
                     seen[key]=1
                     order[++count]=key
                   }
                   link="[" short "](" server "/" repo "/commit/" full ")"
-                  if (rerelease != "") {
-                    rerelease_links[key]=rerelease_links[key] (rerelease_links[key]=="" ? "" : ", ") "re-release " rerelease " " link
-                  } else {
-                    plain_links[key]=plain_links[key] (plain_links[key]=="" ? "" : ", ") link
-                  }
+                  plain_links[key]=plain_links[key] (plain_links[key]=="" ? "" : ", ") link
                   display_subject[key]=display
                 }
                 END {
                   for (i=1; i<=count; i++) {
                     key=order[i]
                     parts=plain_links[key]
-                    if (rerelease_links[key] != "") {
-                      parts=parts (parts=="" ? "" : ", ") rerelease_links[key]
-                    }
                     escaped=display_subject[key]
                     gsub(/</, "\\<", escaped)
                     gsub(/>/, "\\>", escaped)
@@ -1630,39 +1615,24 @@ jobs:
                   if (subject == "") next
                   key=subject
                   display=subject
-                  rerelease=""
                   if (subject ~ / \(re-release([[:space:]]+[0-9]+)?\)$/) {
                     base=subject
                     sub(/ \(re-release([[:space:]]+[0-9]+)?\)$/, "", base)
                     key=base
                     display=base
-                    if (subject ~ / \(re-release[[:space:]]+[0-9]+\)$/) {
-                      rerelease=subject
-                      sub(/^.* \(re-release[[:space:]]+/, "", rerelease)
-                      sub(/\)$/, "", rerelease)
-                    } else {
-                      rerelease=sprintf("%d", ++bare_releases[key])
-                    }
                   }
                   if (!(key in seen)) {
                     seen[key]=1
                     order[++count]=key
                   }
                   link="[" short "](" server "/" repo "/commit/" full ")"
-                  if (rerelease != "") {
-                    rerelease_links[key]=rerelease_links[key] (rerelease_links[key]=="" ? "" : ", ") "re-release " rerelease " " link
-                  } else {
-                    plain_links[key]=plain_links[key] (plain_links[key]=="" ? "" : ", ") link
-                  }
+                  plain_links[key]=plain_links[key] (plain_links[key]=="" ? "" : ", ") link
                   display_subject[key]=display
                 }
                 END {
                   for (i=1; i<=count; i++) {
                     key=order[i]
                     parts=plain_links[key]
-                    if (rerelease_links[key] != "") {
-                      parts=parts (parts=="" ? "" : ", ") rerelease_links[key]
-                    }
                     escaped=display_subject[key]
                     gsub(/</, "\\<", escaped)
                     gsub(/>/, "\\>", escaped)

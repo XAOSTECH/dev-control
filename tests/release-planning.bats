@@ -161,7 +161,7 @@ EOF
     test "$lint_position" -lt "$unique_position"
 }
 
-@test "release notes group re-release variants under their base subject" {
+@test "release notes group re-release variants as plain commit links" {
     git -C "$REPO" config user.name fixture
     git -C "$REPO" config user.email fixture@example.invalid
 
@@ -200,7 +200,7 @@ EOF
         bash "$FIXTURE/render-notes.sh" "v0.5.21..v9.9.9"
 
     assert_success
-    assert_output --partial "- chore: update CHANGELOG for v9.9.9 ([${base_short}](https://github.com/owner/repo/commit/${base}), re-release 1 [${rer1_short}](https://github.com/owner/repo/commit/${rer1}), re-release 2 [${rer2_short}](https://github.com/owner/repo/commit/${rer2}))"
+    assert_output --partial "- chore: update CHANGELOG for v9.9.9 ([${base_short}](https://github.com/owner/repo/commit/${base}), [${rer1_short}](https://github.com/owner/repo/commit/${rer1}), [${rer2_short}](https://github.com/owner/repo/commit/${rer2}))"
     assert_equal "$(printf '%s\n' "$output" | grep -Fc 'chore: update CHANGELOG for v9.9.9' | tr -d ' ')" "1"
 }
 

@@ -2138,8 +2138,8 @@ PY
         assert_success
         run grep -F 'plain_links[key]=plain_links[key] (plain_links[key]=="" ? "" : ", ") link' "$workflow"
         assert_success
-        run grep -F 're-release " rerelease " " link' "$workflow"
-        assert_success
+        run grep -F 'rerelease_links' "$workflow"
+        assert_failure
         run grep -F 'render_commit_notes "${PREV_TAG}..${TAG_NAME}" >> "$NOTES_FILE"' "$workflow"
         assert_success
         run grep -F 'render_commit_notes "$TAG_NAME" >> "$NOTES_FILE"' "$workflow"
