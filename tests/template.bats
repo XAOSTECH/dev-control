@@ -2161,6 +2161,16 @@ PY
         assert_success
         run grep -F 'needs.analyze.result' "$workflow"
         assert_success
+        run grep -F 'skip-maintenance' "$workflow"
+        assert_success
+        run grep -F 'PR_HEAD_REF' "$workflow"
+        assert_success
+        run grep -F 'PUSH_COMMIT_MESSAGE' "$workflow"
+        assert_success
+        run grep -F 'skip_action_updates' "$workflow"
+        assert_success
+        run grep -F 'final_gate' "$workflow"
+        assert_success
     done
 
     for workflow in \
@@ -2174,21 +2184,30 @@ PY
         assert_success
         run grep -F 'Found UK spelling in workflow functional identifiers; aborting.' "$workflow"
         assert_failure
+        run grep -F 'skip_codeql:' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/humanise.yml" \
+        "$DC_DIR/workflows-templates/humanise.yml"; do
+        run grep -F 'skip_codeql:' "$workflow"
+        assert_success
     done
 
     for workflow in \
         "$DC_DIR/.github/workflows/update.yml" \
         "$DC_DIR/workflows-templates/update.yml"; do
-        run grep -F '[Humanise run $run_id]($run_url) failed' "$workflow"
+        run grep -F 'pre_security_humanise' "$workflow"
         assert_success
-        run grep -F '[Anglicise run $run_id]($run_url) failed' "$workflow"
+        run grep -F 'pre_security_anglicise' "$workflow"
         assert_success
-        run grep -F 'Humanise or Anglicise failed - release and update actions are blocked.' "$workflow"
+        run grep -F 'pre_security_maintenance' "$workflow"
+        assert_success
+        run grep -F 'Run final consolidated CodeQL' "$workflow"
+        assert_success
+        run grep -F 'deferred_codeql' "$workflow"
         assert_failure
-        run grep -F 'this does not block the update or release' "$workflow"
-        assert_success
-        run grep -F 'run_id=$run_id' "$workflow"
-        assert_success
     done
 }
 
@@ -2251,26 +2270,24 @@ PY
     done
 }
 
-@test "update defers CodeQL until maintenance PR handling settles" {
+@test "update runs one final consolidated CodeQL after maintenance handling" {
     for workflow in \
         "$DC_DIR/.github/workflows/update.yml" \
         "$DC_DIR/workflows-templates/update.yml"; do
-        run grep -F 'Run deferred CodeQL scan' "$workflow"
+        run grep -F 'Run final consolidated CodeQL' "$workflow"
         assert_success
-        run grep -F 'Wait for deferred CodeQL maintenance PR' "$workflow"
+        run grep -F 'final_gate=true' "$workflow"
         assert_success
-        run grep -F 'CodeQL scan is deferred until maintenance PRs and mutation-sensitive updates have settled.' "$workflow"
+        run grep -F 'skip_action_updates=true' "$workflow"
         assert_success
-        run grep -F 'chore: Update source-resolved action dependencies' "$workflow"
+        run grep -F 'pre_security_humanise' "$workflow"
         assert_success
-        run grep -F 'chore/update-actions-' "$workflow"
+        run grep -F 'pre_security_anglicise' "$workflow"
         assert_success
-        run grep -F 'gh workflow run codeql.yml --ref "${{ github.ref_name }}"' "$workflow"
+        run grep -F 'pre_security_maintenance' "$workflow"
         assert_success
-        run grep -F 'codeql_ready=false' "$workflow"
-        assert_success
-        run grep -F 'Run deferred CodeQL scan' "$workflow"
-        assert_success
+        run grep -F 'deferred_codeql' "$workflow"
+        assert_failure
     done
 }
 
