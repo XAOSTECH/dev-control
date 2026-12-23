@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 #
-# Dev-Control Shared Library: Replace – repository-wide text replacement across
-# commit history in a single rebase pass.
+# Dev-Control Shared Library: Replace – repository-wide text replacement across commit history in a single rebase pass.
 #
-# Instead of hunting a string through an array of manual rebases (stop, amend,
-# continue, conflict, amend, continue ...), this module:
+# Instead of hunting a string through an array of manual rebases (stop, amend, continue, conflict, amend, continue ...), this module:
 #   1. Scans the selected range once and reports every commit/file that carries
 #      the search text (the preliminary location ledger).
 #   2. Drives ONE `git rebase --rebase-merges --exec` over the range. The exec
@@ -15,9 +13,7 @@
 #      drives the whole history to completion rather than N separate rebases.
 #   4. Records each handled commit/file to a ledger used for the final summary.
 #
-# The per-commit pass is invoked as a subprocess by `git rebase --exec` (the
-# same self-executing pattern used by message.sh --clean-current), so the file
-# is both sourced (library functions) and directly executable (--pass/--scan).
+# The per-commit pass is invoked as a subprocess by `git rebase --exec` (the same self-executing pattern used by message.sh --clean-current), so the file is both sourced (library functions) and directly executable (--pass/--scan).
 #
 # Required from the caller when sourced (set by fix-history.sh):
 #   - print.sh / colours.sh sourced (print_info/print_success/print_warning/
@@ -37,14 +33,11 @@
 # SPDX-Licence-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2025-2026 xaoscience
 
-# Absolute path to this module, captured at source time so the rebase exec hook
-# can re-invoke it as a subprocess regardless of the caller's working directory.
+# Absolute path to this module, captured at source time so the rebase exec hook can re-invoke it as a subprocess regardless of the caller's working directory.
 REPLACE_MODULE_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 
 # Dual-mode bootstrap. When executed directly (the rebase exec hook runs
-# `bash replace.sh --pass`), enable strict mode and pull in the shared
-# colour/print libs. When sourced by a master, skip this block – the parent
-# owns those globals.
+# `bash replace.sh --pass`), enable strict mode and pull in the shared colour/print libs. When sourced by a master, skip this block – the parent owns those globals.
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     set -euo pipefail
     SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -61,9 +54,7 @@ fi
 # ============================================================================
 
 # Apply the replacement to a single file, writing the result to stdout.
-# Literal mode uses awk with ENVIRON values (no regex, no escaping – safe for
-# any metacharacters including . / & | \ ). Regex mode uses sed with a NUL-ish
-# control-character delimiter so the pattern/replacement may contain / or |.
+# Literal mode uses awk with ENVIRON values (no regex, no escaping – safe for any metacharacters including . / & | \ ). Regex mode uses sed with a NUL-ish control-character delimiter so the pattern/replacement may contain / or |.
 # Returns 0 and emits the transformed file on stdout.
 replace_transform_file() {
     local search="$1" replace="$2" literal="$3" file="$4"
@@ -88,8 +79,7 @@ replace_transform_file() {
     fi
 }
 
-# Replace across the current worktree's tracked files that carry the search
-# text. Emits the relative path of every changed file on stdout (one per line);
+# Replace across the current worktree's tracked files that carry the search text. Emits the relative path of every changed file on stdout (one per line);
 # returns 0 if at least one file changed, 1 otherwise.
 # Config comes from the RH_* environment so the rebase exec hook can call it.
 replace_apply_worktree() {
@@ -133,10 +123,7 @@ replace_apply_worktree() {
 # PER-COMMIT PASS (rebase --exec hook; runs as a subprocess)
 # ============================================================================
 
-# Re-apply the replacement to the just-replayed commit and amend it in place,
-# preserving the author identity/date (the committer naturally refreshes, as in
-# any rebase). Records handled commit/file pairs to RH_LEDGER. Always exits 0
-# unless the amend itself fails, so the rebase is never aborted by a clean pass.
+# Re-apply the replacement to the just-replayed commit and amend it in place, preserving the author identity/date (the committer naturally refreshes, as in any rebase). Records handled commit/file pairs to RH_LEDGER. Always exits 0 unless the amend itself fails, so the rebase is never aborted by a clean pass.
 replace_pass_cli() {
     local changed
     changed=$(replace_apply_worktree) || true
@@ -216,10 +203,7 @@ replace_scan_occurrences() {
 # CONFLICT LOOP – accept incoming (theirs) then re-run the replacement pass
 # ============================================================================
 
-# Drive the rebase to completion. After a conflict, stage the incoming version
-# of every conflicted path (theirs), then continue; the pending exec re-applies
-# the replacement to the resolved tree. Loops until the rebase finishes or an
-# unrecoverable state is reached.
+# Drive the rebase to completion. After a conflict, stage the incoming version of every conflicted path (theirs), then continue; the pending exec re-applies the replacement to the resolved tree. Loops until the rebase finishes or an unrecoverable state is reached.
 replace_drive_rebase() {
     local git_dir
     git_dir=$(git rev-parse --git-dir)
@@ -285,8 +269,7 @@ replace_history_mode() {
         exit 1
     fi
 
-    # Resolve the rebase base from the normalised RANGE (<base>..HEAD). When the
-    # base is the repository root, rewrite everything including root via --root.
+    # Resolve the rebase base from the normalised RANGE (<base>..HEAD). When the base is the repository root, rewrite everything including root via --root.
     local root_commit
     root_commit=$(git rev-list --max-parents=0 HEAD | head -1)
     REPLACE_BASE=$(git rev-parse --verify --quiet "${RANGE%%..*}^{commit}" 2>/dev/null || echo "")

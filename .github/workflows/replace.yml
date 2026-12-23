@@ -175,9 +175,7 @@ jobs:
           RANGE="${HISTORY_RANGE:-HEAD=all}"
 
           # Use the in-repo script only when the replace module is also present.
-          # Otherwise fetch the complete dev-control script tree – a standalone
-          # replace.sh download is insufficient because fix-history sources many
-          # shared git modules.
+          # Otherwise fetch the complete dev-control script tree – a standalone replace.sh download is insufficient because fix-history sources many shared git modules.
           if [[ -x scripts/fix-history.sh && -f scripts/lib/git/replace.sh ]]; then
             FIX="scripts/fix-history.sh"
           else
