@@ -254,8 +254,8 @@ replace_drive_rebase() {
 
         if ! GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true git rebase --continue >/dev/null 2>&1; then
             # Either a fresh conflict (loop re-checks) or a stalled continue.
-            if [[ -z "$(git diff --name-only --diff-filter=U 2>/dev/null || true)" ]] &&
-                { [[ -d "$git_dir/rebase-merge" ]] || [[ -d "$git_dir/rebase-apply" ]]; }; then
+            if [[ -z "$(git diff --name-only --diff-filter=U 2>/dev/null || true)" ]] \
+                && { [[ -d "$git_dir/rebase-merge" ]] || [[ -d "$git_dir/rebase-apply" ]]; }; then
                 print_error "Rebase could not continue and no conflicts remain"
                 return 1
             fi
