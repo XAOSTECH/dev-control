@@ -468,6 +468,14 @@ jobs:
             latest_sha_cache["$cache_key"]="$LATEST_SHA"
           }
 
+          is_self_dependency() {
+            local action="${1,,}"
+            local repository="${GITHUB_REPOSITORY:-}"
+            [[ -z "$repository" ]] && return 1
+            repository="${repository,,}"
+            [[ "$action" == "$repository" || "$action" == "$repository/"* ]]
+          }
+
           for file in "${workflow_files[@]}"; do
             cp "$file" "$file.bak"
             tmp_file=$(mktemp)
@@ -478,6 +486,11 @@ jobs:
                 action="${BASH_REMATCH[2]}"
                 ref="${BASH_REMATCH[3]}"
                 suffix="${BASH_REMATCH[4]:-}"
+
+                  is_self_dependency "$action" && {
+                    printf '%s\n' "$line" >> "$tmp_file"
+                    continue
+                  }
 
                 [[ "$action" == ./* || "$action" == docker://* ]] && {
                   printf '%s\n' "$line" >> "$tmp_file"
