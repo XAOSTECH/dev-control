@@ -57,6 +57,7 @@ source "$SCRIPT_DIR/lib/git/dedu.sh"
 source "$SCRIPT_DIR/lib/git/combine.sh"
 source "$SCRIPT_DIR/lib/git/batch-restore.sh"
 source "$SCRIPT_DIR/lib/git/reconcile.sh"
+source "$SCRIPT_DIR/lib/git/replace.sh"
 
 # Configuration
 RANGE="HEAD=10"
@@ -116,6 +117,15 @@ RESTORE_MODE=false
 RESTORE_ARG=""
 RESTORE_LIST_N=10
 RESTORE_AUTO=false
+
+# Replace options: repository-wide text replacement across commit history.
+REPLACE_MODE=false
+REPLACE_SEARCH=""
+REPLACE_REPLACE=""
+REPLACE_LITERAL=true # literal substring by default; --regex switches to sed -E
+# Tracks whether the user supplied an explicit --range so replace can default
+# to the whole history when none was given.
+RANGE_EXPLICIT=false
 
 # Reconstruction metadata (populated when fallback runs)
 LAST_RECONSTRUCT_BRANCH=""
@@ -316,6 +326,23 @@ Options:
                              be duplicates. Honours --dry-run, --sign, --no-cleanup.
                              Example: --combine abc1234 def5678
 
+  --replace SEARCH REPLACE  Replace text across every commit in the range in a
+                             single rebase pass, instead of hunting the string
+                             through an array of manual rebases. Scans the range
+                             first and reports every commit/file carrying SEARCH,
+                             then drives one `git rebase --rebase-merges --exec`
+                             that re-applies the replacement to each replayed
+                             commit and amends it (author identity/date preserved).
+                             On every conflict it accepts the incoming commit
+                             (theirs), re-replaces the resolved tree and continues,
+                             so one invocation finishes the whole history. SEARCH is
+                             a literal substring by default; add --regex to treat it
+                             as a sed -E pattern. Defaults to the entire history when
+                             no --range is given. Honours --range, --dry-run, --sign,
+                             -y and --no-cleanup.
+                             Example: --replace "old.example.com" "new.example.com"
+                                      --replace 'v[0-9]+\.[0-9]+' 'vX.Y' --regex --range HEAD=20
+
   --harness-drop <commit>    Run a minimal harness that drops a commit in a temporary branch,
                              creates a backup bundle and performs post-checks (safe wrapper)
   --harness-sign <range>     Run a minimal harness that re-signs commits in a range (requires GPG)
@@ -368,6 +395,8 @@ Examples:
   ./scripts/fix-history.sh --blossom                 # Same, but prompts for the target commit
   ./scripts/fix-history.sh --range main..HEAD        # Fix commits between main and HEAD
   ./scripts/fix-history.sh --cc --range HEAD=20     # Clean duplicate text in commit messages only
+  ./scripts/fix-history.sh --replace "old.example.com" "new.example.com"   # Replace text across all history
+  ./scripts/fix-history.sh --replace "foo" "bar" --range HEAD=20 --sign    # Replace in the last 20 commits and re-sign
   ./scripts/fix-history.sh --full-fix                # Dedup + GPG-sign last 20 commits
   ./scripts/fix-history.sh --full-fix 30 -y          # Same for 30 commits, no prompts (batch-safe)
   ./scripts/fix-history.sh -ff --batch               # Dedup + sign last 20 commits in every sub-repo
@@ -393,6 +422,7 @@ parse_args() {
         case "$1" in
             -r | --range)
                 RANGE="$2"
+                RANGE_EXPLICIT=true
                 shift 2
                 ;;
             -a | --amend)
@@ -542,6 +572,18 @@ parse_args() {
                 COMBINE_A="${2:-}"
                 COMBINE_B="${3:-}"
                 if [[ $# -ge 3 ]]; then shift 3; elif [[ $# -ge 2 ]]; then shift 2; else shift; fi
+                ;;
+            --replace)
+                # Repository-wide replacement across history: --replace <search> <replace>
+                REPLACE_MODE=true
+                REPLACE_SEARCH="${2-}"
+                REPLACE_REPLACE="${3-}"
+                if [[ $# -ge 3 ]]; then shift 3; elif [[ $# -ge 2 ]]; then shift 2; else shift; fi
+                ;;
+            --regex)
+                # Modifier for --replace: treat the search as a sed -E regex.
+                REPLACE_LITERAL=false
+                shift
                 ;;
             --drop)
                 # Accept one or more commits: --drop <A> [B ...]
@@ -1795,6 +1837,13 @@ main() {
         fi
     fi
 
+    # Replace mode defaults to the whole history when no explicit --range was
+    # given (the common "replace a string everywhere" case), before RANGE is
+    # normalised below.
+    if [[ "$REPLACE_MODE" == "true" && "$RANGE_EXPLICIT" != "true" ]]; then
+        RANGE="HEAD=all"
+    fi
+
     # Normalise RANGE syntax EARLY: support 'HEAD=all' and 'HEAD=N' forms
     # This must happen before any function (like sign_mode) uses RANGE
     if [[ -n "$RANGE" ]]; then
@@ -2066,6 +2115,23 @@ main() {
     if [[ "$COMBINE_MODE" == "true" ]]; then
         combine_commits
         exit 0
+    fi
+
+    # Handle replace mode (repository-wide text replacement across history)
+    if [[ "$REPLACE_MODE" == "true" ]]; then
+        if [[ "$BATCH_MODE" == "true" ]]; then
+            print_error "--replace is currently a single-repository operation"
+            exit 1
+        fi
+        if [[ "$DEDUP_MODE" == "true" || "$FULL_FIX_MODE" == "true" || "$COMBINE_MODE" == "true"
+            || "$REAUTHOR_MODE" == "true" || "$AMEND_MODE" == "true" || "$BLOSSOM_MODE" == "true"
+            || "$RESTORE_MODE" == "true" || "$RECONCILE_MODE" == "true" || "$CLEAN_COMMITS_MODE" == "true"
+            || ${#DROP_COMMITS[@]} -gt 0 ]]; then
+            print_error "--replace is standalone and cannot be combined with dedup, reauthor, combine, drop, amend, blossom, full-fix, clean-commits, reconcile or restore (--sign is allowed)"
+            exit 1
+        fi
+        replace_history_mode
+        exit $?
     fi
 
     # Handle drop-commit mode (surgically remove one or more commits)
