@@ -123,8 +123,7 @@ REPLACE_MODE=false
 REPLACE_SEARCH=""
 REPLACE_REPLACE=""
 REPLACE_LITERAL=true # literal substring by default; --regex switches to sed -E
-# Tracks whether the user supplied an explicit --range so replace can default
-# to the whole history when none was given.
+# Tracks whether the user supplied an explicit --range so replace can default to the whole history when none was given.
 RANGE_EXPLICIT=false
 
 # Reconstruction metadata (populated when fallback runs)
@@ -1837,9 +1836,7 @@ main() {
         fi
     fi
 
-    # Replace mode defaults to the whole history when no explicit --range was
-    # given (the common "replace a string everywhere" case), before RANGE is
-    # normalised below.
+    # Replace mode defaults to the whole history when no explicit --range was given (the common "replace a string everywhere" case), before RANGE is normalised below.
     if [[ "$REPLACE_MODE" == "true" && "$RANGE_EXPLICIT" != "true" ]]; then
         RANGE="HEAD=all"
     fi
