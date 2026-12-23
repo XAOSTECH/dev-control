@@ -58,9 +58,10 @@ jobs:
             const title = pr.title || '';
             const authorAssociation = pr.author_association || '';
             const isDraft = pr.draft === true;
+            const repositoryName = `${owner}/${repo}`.toLowerCase();
             const isRepositoryDependency =
-              /bump\s+XAOSTECH\/dev-control\//i.test(title) ||
-              /^dependabot\/github_actions\/XAOSTECH\/dev-control\//i.test(headRef);
+              title.toLowerCase().includes(`bump ${repositoryName}/`) ||
+              headRef.toLowerCase().includes(`/github_actions/${repositoryName}/`);
             
             // Validation logic (same as automerge guard)
             const isBotAuthor = (login) => {
