@@ -1867,8 +1867,7 @@ main() {
         fi
     fi
 
-    # Capture the branch tip before any rewrite starts. The shared push helper
-    # can use this as the manual one-shot rollback target if no backup tag exists.
+    # Capture the branch tip before any rewrite starts. The shared push helper can use this as the manual one-shot rollback target if no backup tag exists.
     FIX_HISTORY_PRE_PUSH_HEAD=$(git rev-parse HEAD 2>/dev/null || true)
 
     # Replace mode defaults to the whole history when no explicit --range was given (the common "replace a string everywhere" case), before RANGE is normalised below.
