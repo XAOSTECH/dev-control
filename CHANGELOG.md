@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.25] - 2026-12-23
+
+### Added
+- add history scope to replace workflow
+- add history-wide text replacement
+- add CI issues PR and stars badges
+
+### Fixed
+- verify fallback script modules
+- apply ShellCheck and shfmt remediation
+- preserve external action updates
+- reject repository-owned bumps
+- ignore repository-owned actions
+- revalidate labelled PRs
+- remove duplicate maintenance gate
+- run final consolidated codeql
+
+### Changed
+- chore: humanise hard-wrapped comments and prose
+
 ## [0.5.24] - 2026-12-17 (re-release)
 
 ### Added
