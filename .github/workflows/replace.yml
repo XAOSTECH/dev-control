@@ -33,6 +33,11 @@ on:
         required: false
         default: false
         type: boolean
+      dev_control_ref:
+        description: 'dev-control branch or tag used for the history replacement script'
+        required: false
+        default: 'main'
+        type: string
 
 permissions:
   contents: write
@@ -160,6 +165,7 @@ jobs:
           REPLACE_TEXT: ${{ inputs.replace_text }}
           HISTORY_RANGE: ${{ inputs.history_range }}
           SIGN_HISTORY: ${{ inputs.sign_history }}
+          DEV_CONTROL_REF: ${{ inputs.dev_control_ref }}
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           SERVER_URL: ${{ github.server_url }}
           TARGET_REF: ${{ github.ref_name }}
@@ -168,15 +174,26 @@ jobs:
 
           RANGE="${HISTORY_RANGE:-HEAD=all}"
 
-          # Use the in-repo script when present; otherwise fetch the dev-control
-          # script blob rather than re-implementing the rebase/replace logic here.
-          if [[ -x scripts/fix-history.sh ]]; then
+          # Use the in-repo script only when the replace module is also present.
+          # Otherwise fetch the complete dev-control script tree – a standalone
+          # replace.sh download is insufficient because fix-history sources many
+          # shared git modules.
+          if [[ -x scripts/fix-history.sh && -f scripts/lib/git/replace.sh ]]; then
             FIX="scripts/fix-history.sh"
           else
-            DC="${RUNNER_TEMP}/dev-control"
-            rm -rf "$DC"
-            git clone --depth 1 "${SERVER_URL}/XAOSTECH/dev-control" "$DC"
+            DEV_CONTROL_REF="${DEV_CONTROL_REF:-main}"
+            DC="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/dev-control-${GITHUB_RUN_ID:-$$}"
+            git clone --depth 1 --branch "$DEV_CONTROL_REF" \
+              "${SERVER_URL}/XAOSTECH/dev-control.git" "$DC"
             FIX="${DC}/scripts/fix-history.sh"
+            if [[ ! -x "$FIX" ]]; then
+              echo "::error::dev-control ref ${DEV_CONTROL_REF} does not contain scripts/fix-history.sh"
+              exit 1
+            fi
+            if [[ ! -f "$DC/scripts/lib/git/replace.sh" ]]; then
+              echo "::error::dev-control ref ${DEV_CONTROL_REF} does not contain scripts/lib/git/replace.sh"
+              exit 1
+            fi
           fi
 
           SIGN_ARGS=()

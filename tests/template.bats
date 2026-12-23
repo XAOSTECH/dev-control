@@ -1060,6 +1060,32 @@ EOF
     assert_failure
 }
 
+@test "replace history scope fetches complete dev-control script tree" {
+    for workflow in \
+        "$DC_DIR/.github/workflows/replace.yml" \
+        "$DC_DIR/workflows-templates/replace.yml"; do
+        run grep -F 'dev_control_ref:' "$workflow"
+        assert_success
+        run grep -F 'DEV_CONTROL_REF="${DEV_CONTROL_REF:-main}"' "$workflow"
+        assert_success
+        run grep -F 'git clone --depth 1 --branch "$DEV_CONTROL_REF"' "$workflow"
+        assert_success
+        run grep -F '${SERVER_URL}/XAOSTECH/dev-control.git' "$workflow"
+        assert_success
+        run grep -F 'scripts/lib/git/replace.sh' "$workflow"
+        assert_success
+        run grep -F 'does not contain scripts/fix-history.sh' "$workflow"
+        assert_success
+        run grep -F 'does not contain scripts/lib/git/replace.sh' "$workflow"
+        assert_success
+        run grep -F 'rm -rf "$DC"' "$workflow"
+        assert_failure
+    done
+
+    run test -f "$DC_DIR/scripts/lib/git/replace.sh"
+    assert_success
+}
+
 @test "workflows-templates/ contains validate-pr.yml" {
     run bash -c "ls '$DC_DIR/workflows-templates/'"
     assert_success
