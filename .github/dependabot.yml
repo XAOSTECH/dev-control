@@ -15,6 +15,8 @@ updates:
       - "dependencies"
       - "automated"
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "XAOSTECH/dev-control/*"
     groups:
       all-actions:
         applies-to: version-updates

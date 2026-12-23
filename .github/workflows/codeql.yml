@@ -405,6 +405,14 @@ jobs:
             printf '%s' "$version"
           }
 
+          is_self_dependency() {
+            local action="${1,,}"
+            local repository="${GITHUB_REPOSITORY:-}"
+            [[ -z "$repository" ]] && return 1
+            repository="${repository,,}"
+            [[ "$action" == "$repository" || "$action" == "$repository/"* ]]
+          }
+
           sync_pair() {
             local live="$1"
             local template="$2"
@@ -420,6 +428,7 @@ jobs:
                   action="${BASH_REMATCH[2]}"
                   ref="${BASH_REMATCH[3]}"
                   suffix="${BASH_REMATCH[4]:-}"
+                  is_self_dependency "$action" && continue
                   version=$(extract_action_version "$ref" "$suffix")
                   [[ -n "$version" ]] || continue
 
@@ -584,6 +593,11 @@ jobs:
                 action="${BASH_REMATCH[2]}"
                 ref="${BASH_REMATCH[3]}"
                 suffix="${BASH_REMATCH[4]:-}"
+
+                is_self_dependency "$action" && {
+                  printf '%s\n' "$line" >> "$tmp_file"
+                  continue
+                }
 
                 [[ "$action" == ./* || "$action" == docker://* ]] && {
                   printf '%s\n' "$line" >> "$tmp_file"

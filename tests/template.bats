@@ -998,6 +998,22 @@ EOF
     assert_success
 }
 
+@test "repository-owned action dependencies are excluded from automated bumps" {
+    run grep -F 'dependency-name: "XAOSTECH/dev-control/*"' "$DC_DIR/.github/dependabot.yml"
+    assert_success
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/codeql.yml" \
+        "$DC_DIR/workflows-templates/codeql.yml"; do
+        run grep -F 'is_self_dependency "$action"' "$workflow"
+        assert_success
+        run grep -F 'local repository="${GITHUB_REPOSITORY:-}"' "$workflow"
+        assert_success
+        run grep -F '[[ "$action" == "$repository" || "$action" == "$repository/"* ]]' "$workflow"
+        assert_success
+    done
+}
+
 @test "workflows-templates/ contains validate-pr.yml" {
     run bash -c "ls '$DC_DIR/workflows-templates/'"
     assert_success
