@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.5.25] - 2026-12-23
+## [0.5.25] - 2026-12-23 (re-release)
 
 ### Added
 - add history scope to replace workflow
