@@ -980,6 +980,16 @@ EOF
         assert_success
         run grep -F 'gh pr review "$PR_NUMBER"' "$workflow"
         assert_success
+        run grep -F 'actions: write' "$workflow"
+        assert_success
+        run grep -F 'gh workflow run validate-pr.yml' "$workflow"
+        assert_success
+        run grep -F 'pull_number=$PR_NUMBER' "$workflow"
+        assert_success
+        run grep -F 'did not receive the automerge label' "$workflow"
+        assert_success
+        run grep -F 'Could not dispatch Validate PR revalidation' "$workflow"
+        assert_success
     done
 
     run grep -F '"github-actions:2088ff:GitHub Actions dependency update"' "$DC_DIR/scripts/template-loading.sh"

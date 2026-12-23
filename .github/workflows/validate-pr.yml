@@ -45,11 +45,7 @@ jobs:
               core.setFailed('A numeric pull_number is required for workflow_dispatch revalidation');
               return;
             }
-            let pr = context.payload.pull_request || null;
-            if (!pr) {
-              const response = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
-              pr = response.data;
-            }
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
             const author = pr.user.login;
             const labels = pr.labels.map(l => l.name);
             const headRef = pr.head.ref || '';
