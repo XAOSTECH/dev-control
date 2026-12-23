@@ -200,6 +200,9 @@ amend_mode() {
             return 1
         }
         print_success "Pushed"
+        if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+            mark_fix_history_push_succeeded "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+        fi
     else
         print_info "Ready to push when you are: ${CYAN}git push --force-with-lease${NC}"
     fi

@@ -53,6 +53,37 @@ teardown() {
     assert [ "$(git tag --list 'backup/main-pre-sign-*' | wc -l | tr -d ' ')" -eq 1 ]
 }
 
+@test "post-push interrupts do not trigger automatic rollback" {
+    run bash -c "
+        cd '$TEST_REPO'
+        source '$COLOURS'
+        source '$PRINT'
+        source '$BATS_TEST_DIRNAME/../scripts/lib/git/drop.sh'
+        FIX_HISTORY_PRE_PUSH_HEAD=\$(git rev-parse HEAD)
+        mark_fix_history_push_succeeded main backup/main-pre-drop-20261223T173115Z
+        [[ \"\$FIX_HISTORY_PUSH_SUCCEEDED\" == 'true' ]]
+        [[ \"\$FIX_HISTORY_PUSH_BRANCH\" == 'main' ]]
+        [[ \"\$FIX_HISTORY_BACKUP_TAG\" == 'backup/main-pre-drop-20261223T173115Z' ]]
+    "
+    assert_success
+    assert_output --partial 'interrupts will not trigger automatic rollback'
+    assert_output --partial 'git fetch origin'
+    assert_output --partial 'refs/tags/backup/main-pre-drop-20261223T173115Z'
+}
+
+@test "fix-history defaults to retaining backup refs and suppressing cleanup" {
+    run grep -F 'NO_CLEANUP=true' "$BATS_TEST_DIRNAME/../scripts/fix-history.sh"
+    assert_success
+    run grep -F 'if [[ "${FIX_HISTORY_PUSH_SUCCEEDED:-false}" == "true" ]]' "$BATS_TEST_DIRNAME/../scripts/fix-history.sh"
+    assert_success
+    run grep -F 'automatic rollback disabled' "$BATS_TEST_DIRNAME/../scripts/fix-history.sh"
+    assert_success
+    run grep -F 'refs/tags/${_restore_tag}' "$BATS_TEST_DIRNAME/../scripts/fix-history.sh"
+    assert_success
+    run grep -F -- '--cleanup' "$BATS_TEST_DIRNAME/../scripts/fix-history.sh"
+    assert_success
+}
+
 @test "history restore resolver accepts full, short and timestamp backup tag forms" {
     git tag "backup/main-pre-sign-20261211T174943Z"
 

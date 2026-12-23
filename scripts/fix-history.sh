@@ -22,7 +22,8 @@
 #
 # Cleaning and harness helpers:
 #   ./scripts/fix-history.sh --only-cleanup      # Only cleanup tmp/backup tags and branches
-#   ./scripts/fix-history.sh --no-cleanup ...    # Skip cleanup prompt at end of run
+#   ./scripts/fix-history.sh --cleanup ...       # Explicitly offer cleanup at end of run
+#   ./scripts/fix-history.sh --no-cleanup ...    # Skip cleanup prompt (the default)
 #
 # Environment variables can be used in place of flags when applicable (examples: PRESERVE_TOPOLOGY, UPDATE_WORKTREES, NO_EDIT_MODE, AUTO_FIX_REBASE, RECONSTRUCT_AUTO)
 # For advanced non-interactive runs consider setting env vars and using --sign / --atomic-preserve flags.
@@ -71,6 +72,10 @@ FORCE_REPAIR=false
 BATCH_MODE=false
 FIX_HISTORY_STASH_RESTORE_ON_EXIT=false
 FIX_HISTORY_STASH_SHA=""
+FIX_HISTORY_PUSH_SUCCEEDED=false
+FIX_HISTORY_PUSH_BRANCH=""
+FIX_HISTORY_BACKUP_TAG=""
+FIX_HISTORY_PRE_PUSH_HEAD=""
 BATCH_ONLINE=true
 BATCH_REFRESH_CACHE=false
 DIAGNOSE_MODE=false
@@ -84,7 +89,7 @@ AMEND_COMMIT=""
 BLOSSOM_MODE=false
 BLOSSOM_COMMIT=""
 NO_EDIT_MODE=false
-NO_CLEANUP=false
+NO_CLEANUP=true
 CLEANUP_ONLY=false
 SIGN_MODE=false
 TIMED_SIGN_MODE=false # Space out PR signing by minute boundaries
@@ -351,6 +356,7 @@ Options:
                              is byte-identical before/after (Honours global ${CYAN}--dry-run${NC} flag)
   --harness-no-cleanup       Keep temporary branch after running the harness for inspection
   --no-cleanup               Skip cleanup prompt at end of operation; do not offer to delete tmp/backup refs
+  --cleanup                  Explicitly offer cleanup prompt at end of operation (disabled by default)
   --only-cleanup             Only cleanup tmp/backup tags and branches (no other operations).
                              Supports --batch to sweep all sub-repos at once; uses a single
                              consolidated confirmation (auto-confirmed with -y / --batch).
@@ -463,6 +469,10 @@ parse_args() {
                 ;;
             --no-cleanup)
                 NO_CLEANUP=true
+                shift
+                ;;
+            --cleanup)
+                NO_CLEANUP=false
                 shift
                 ;;
             --only-cleanup)
@@ -1197,6 +1207,10 @@ cleanup() {
             else
                 FIX_HISTORY_STASH_RESTORE_ON_EXIT=false
                 FIX_HISTORY_STASH_SHA=""
+                FIX_HISTORY_PUSH_SUCCEEDED=false
+                FIX_HISTORY_PUSH_BRANCH=""
+                FIX_HISTORY_BACKUP_TAG=""
+                FIX_HISTORY_PRE_PUSH_HEAD=""
             fi
         else
             print_warning "Pre-fix stash chain changed; refusing to pop an unrelated stash"
@@ -1205,6 +1219,23 @@ cleanup() {
 }
 
 rollback_on_cancel() {
+    if [[ "${FIX_HISTORY_PUSH_SUCCEEDED:-false}" == "true" ]]; then
+        print_error "Script interrupted after a successful force-push - automatic rollback disabled"
+        local _restore_branch="${FIX_HISTORY_PUSH_BRANCH:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)}"
+        local _restore_tag="${FIX_HISTORY_BACKUP_TAG:-}"
+        if [[ -n "$_restore_tag" ]]; then
+            print_info "One-shot restore command:"
+            echo "  git fetch origin \"refs/tags/${_restore_tag}\" && git reset --hard \"refs/tags/${_restore_tag}\" && git push --force-with-lease origin \"${_restore_branch}\""
+        elif [[ -n "${FIX_HISTORY_PRE_PUSH_HEAD:-}" ]]; then
+            print_info "One-shot restore command:"
+            echo "  git reset --hard \"${FIX_HISTORY_PRE_PUSH_HEAD}\" && git push --force-with-lease origin \"${_restore_branch}\""
+        elif [[ -n "${TEMP_BACKUP:-}" && -f "$TEMP_BACKUP" ]]; then
+            print_info "Restore this operation from its bundle with:"
+            echo "  dc-fix --restore \"${TEMP_BACKUP}\""
+        fi
+        exit 130
+    fi
+
     print_error "Script interrupted - rolling back to backup..."
     FIX_HISTORY_STASH_RESTORE_ON_EXIT=false
 
@@ -1836,6 +1867,10 @@ main() {
         fi
     fi
 
+    # Capture the branch tip before any rewrite starts. The shared push helper
+    # can use this as the manual one-shot rollback target if no backup tag exists.
+    FIX_HISTORY_PRE_PUSH_HEAD=$(git rev-parse HEAD 2>/dev/null || true)
+
     # Replace mode defaults to the whole history when no explicit --range was given (the common "replace a string everywhere" case), before RANGE is normalised below.
     if [[ "$REPLACE_MODE" == "true" && "$RANGE_EXPLICIT" != "true" ]]; then
         RANGE="HEAD=all"
@@ -1951,6 +1986,9 @@ main() {
                         git_reset_hard_preserving_submodules "$RESTORE_RESOLVED_REF"
                         if git push --force-with-lease origin "$TARGET_BRANCH"; then
                             print_success "$TARGET_BRANCH reset to $RESTORE_RESOLVED_REF and pushed"
+                            if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                                mark_fix_history_push_succeeded "$TARGET_BRANCH" "$TAG"
+                            fi
                         else
                             print_error "Failed to push $TARGET_BRANCH to origin"
                             exit 1
@@ -2017,6 +2055,9 @@ main() {
                         git_reset_hard_preserving_submodules "$local_restore"
                         if git push --force-with-lease origin "$TARGET_BRANCH"; then
                             print_success "$TARGET_BRANCH reset to $local_restore and pushed"
+                            if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                                mark_fix_history_push_succeeded "$TARGET_BRANCH" "$TAG"
+                            fi
                         else
                             print_error "Failed to push $TARGET_BRANCH to origin"
                             exit 1
@@ -2172,6 +2213,9 @@ main() {
                 return 1
             }
             print_success "Pushed"
+            if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                mark_fix_history_push_succeeded "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+            fi
         fi
 
         exit 0
@@ -2333,6 +2377,9 @@ REBASE_EOF
             print_info "Pushing with force-with-lease..."
             git push --force-with-lease --quiet
             print_success "Pushed to remote"
+            if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                mark_fix_history_push_succeeded "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+            fi
         else
             print_info "Changes ready. Run when ready: ${CYAN}git push --force-with-lease${NC}"
         fi

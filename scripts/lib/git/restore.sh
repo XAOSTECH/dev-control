@@ -274,7 +274,11 @@ list_backups_and_restore() {
                     git push origin "refs/tags/$TAG" || true
                     git checkout "$target_branch" || git checkout -b "$target_branch"
                     git_reset_hard_preserving_submodules "$restore_branch"
-                    git push --force-with-lease origin "$target_branch"
+                    if git push --force-with-lease origin "$target_branch"; then
+                        if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                            mark_fix_history_push_succeeded "$target_branch" "$TAG"
+                        fi
+                    fi
                     print_success "Branch $target_branch reset to $restore_branch and pushed"
                 fi
             else
@@ -314,7 +318,11 @@ list_backups_and_restore() {
                     git push origin "refs/tags/$TAG" || true
                     git checkout "$target_branch" || git checkout -b "$target_branch"
                     git_reset_hard_preserving_submodules "$tag_name"
-                    git push --force-with-lease origin "$target_branch"
+                    if git push --force-with-lease origin "$target_branch"; then
+                        if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                            mark_fix_history_push_succeeded "$target_branch" "$TAG"
+                        fi
+                    fi
                     print_success "Branch $target_branch reset to $tag_name and pushed"
                 fi
             else

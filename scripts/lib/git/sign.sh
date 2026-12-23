@@ -564,6 +564,9 @@ recreate_sign_range_commit_tree() {
 
     print_info "Auto-pushing recreated signed commits to origin/$branch"
     if git push --force-with-lease origin "$branch"; then
+        if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+            mark_fix_history_push_succeeded "$branch" "${FIX_HISTORY_BACKUP_TAG:-}"
+        fi
         local -a github_entries=()
         for c in "${commits[@]}"; do
             local signing_kind=""
@@ -583,6 +586,9 @@ recreate_sign_range_commit_tree() {
         git update-ref "refs/heads/$branch" "$old_tip" "$new_tip" >/dev/null 2>&1 || true
         if git push --force-with-lease origin "$old_tip:refs/heads/$branch"; then
             print_success "Rolled origin/$branch back to the pre-sign backup tip"
+            if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                mark_fix_history_push_succeeded "$branch" "${FIX_HISTORY_BACKUP_TAG:-}"
+            fi
         else
             print_warning "Automatic remote rollback failed; use backup tag $old_tip"
         fi
@@ -612,6 +618,7 @@ sign_mode() {
     local _btag
     _btag=$(create_backup_tag "${ORIGINAL_BRANCH}-pre-sign" "backup" "HEAD") || true
     if [[ -n "$_btag" ]] && git remote get-url origin &>/dev/null 2>&1; then
+        FIX_HISTORY_BACKUP_TAG="$_btag"
         push_backup_tag "$_btag" || print_warning "Could not push backup tag (local tag $_btag retained)"
     fi
 
@@ -755,6 +762,9 @@ sign_mode() {
                     print_info "Auto-pushing signed commits to origin/${_pb}"
                     if git push --force-with-lease origin "$_pb"; then
                         print_success "Successfully pushed signed commits to origin/${_pb}"
+                        if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                            mark_fix_history_push_succeeded "$_pb" "${FIX_HISTORY_BACKUP_TAG:-}"
+                        fi
                     else
                         print_warning "Force-push failed; you may need to push manually with: git push --force-with-lease"
                     fi
@@ -970,6 +980,9 @@ sign_mode() {
             print_info "Auto-pushing signed commits to origin/${current_branch}"
             if git push --force-with-lease origin "$current_branch"; then
                 print_success "Successfully pushed signed commits to origin/${current_branch}"
+                if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                    mark_fix_history_push_succeeded "$current_branch" "${FIX_HISTORY_BACKUP_TAG:-}"
+                fi
             else
                 print_warning "Force-push failed; you may need to push manually with: git push --force-with-lease"
                 print_warning "This is normal if the remote has been updated since you started signing"
@@ -985,8 +998,12 @@ sign_mode() {
         if [[ "$NO_EDIT_MODE" == "true" || "$AUTO_FIX_REBASE" == "true" ]]; then
             # Auto-confirm: force-push and checkout original branch
             print_info "AUTO_FIX: Force-pushing $final_branch to origin/${ORIGINAL_BRANCH}"
-            git push origin "$final_branch:${ORIGINAL_BRANCH}" --force-with-lease 2>/dev/null \
-                || git push origin "$final_branch:${ORIGINAL_BRANCH}" --force
+            if git push origin "$final_branch:${ORIGINAL_BRANCH}" --force-with-lease 2>/dev/null ||
+                git push origin "$final_branch:${ORIGINAL_BRANCH}" --force; then
+                if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                    mark_fix_history_push_succeeded "$ORIGINAL_BRANCH" "${FIX_HISTORY_BACKUP_TAG:-}"
+                fi
+            fi
 
             print_info "AUTO_FIX: Checking out original branch ${ORIGINAL_BRANCH}"
             git checkout "${ORIGINAL_BRANCH}" 2>/dev/null || true
