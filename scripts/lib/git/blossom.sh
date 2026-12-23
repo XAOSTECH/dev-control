@@ -379,6 +379,9 @@ blossom_mode() {
     if [[ "$should_push" =~ ^[Yy] ]]; then
         if git push --force-with-lease; then
             print_success "Pushed"
+            if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                mark_fix_history_push_succeeded "$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)" "$backup_tag"
+            fi
         else
             print_error "Push failed; backup tag remains: ${backup_tag}"
             exit 1

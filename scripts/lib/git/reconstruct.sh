@@ -442,6 +442,9 @@ prompt_override_same_branch() {
         print_info "Force-pushing $src_branch to origin/$dest_branch"
         if git push origin +refs/heads/"$src_branch":refs/heads/"$dest_branch" --force-with-lease; then
             print_success "Successfully replaced origin/$dest_branch with $src_branch"
+            if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                mark_fix_history_push_succeeded "$dest_branch" "${tag:-}"
+            fi
 
             # If any worktrees have this branch checked out, either update them (if allowed) or warn the user and skip updating local refs to avoid "used by worktree" errors.
             local worktree_paths
@@ -684,6 +687,9 @@ reconstruct_history_without_commit() {
             git_reset_hard_preserving_submodules "$tmp_branch"
             if git push --force-with-lease origin "$ORIGINAL_BRANCH"; then
                 echo "SUCCESS: $ORIGINAL_BRANCH reset to $tmp_branch and pushed" | tee -a "$report_file"
+                if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
+                    mark_fix_history_push_succeeded "$ORIGINAL_BRANCH" "${TAG:-}"
+                fi
                 # Delete the tmp branch locally
                 git branch -D "$tmp_branch" 2>/dev/null || true
                 # Clean up any other leftover tmp/remove-* branches from previous failed attempts

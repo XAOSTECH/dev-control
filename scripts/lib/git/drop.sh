@@ -38,6 +38,28 @@ if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
     source "$module_dir/lib/git/message.sh"
 fi
 
+# Mark the point at which a destructive history rewrite has actually reached the remote.
+# The shared interrupt trap consults these globals; after this point, Ctrl-C must not
+# roll the repository back, because the pre-push state has already been superseded.
+mark_fix_history_push_succeeded() {
+    local branch="${1:-}"
+    local tag="${2:-}"
+    [[ -n "$branch" ]] || branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+
+    FIX_HISTORY_PUSH_SUCCEEDED=true
+    FIX_HISTORY_PUSH_BRANCH="$branch"
+    FIX_HISTORY_BACKUP_TAG="$tag"
+
+    print_info "Force-push completed - interrupts will not trigger automatic rollback"
+    if [[ -n "$tag" ]]; then
+        print_info "One-shot manual restore command:"
+        echo "  git fetch origin \"refs/tags/${tag}\" && git reset --hard \"refs/tags/${tag}\" && git push --force-with-lease origin \"${branch}\""
+    elif [[ -n "${FIX_HISTORY_PRE_PUSH_HEAD:-}" ]]; then
+        print_info "One-shot manual restore command:"
+        echo "  git reset --hard \"${FIX_HISTORY_PRE_PUSH_HEAD}\" && git push --force-with-lease origin \"${branch}\""
+    fi
+}
+
 # ============================================================================
 # PROMPT-AND-PUSH — shared post-rewrite push helper
 # ============================================================================
@@ -92,6 +114,7 @@ prompt_and_push_branch() {
                 git branch -f "$TMP_BRANCH" "$current_sha"
                 if git push --force-with-lease origin "$TMP_BRANCH"; then
                     print_success "Detached HEAD pushed as $TMP_BRANCH (force)"
+                    mark_fix_history_push_succeeded "$TMP_BRANCH" "$TAG"
                     return 0
                 else
                     print_error "Failed to push temporary branch $TMP_BRANCH to origin"
@@ -103,6 +126,7 @@ prompt_and_push_branch() {
                     git branch -f "$USER_BRANCH" "$current_sha"
                     if git push --force-with-lease origin "$USER_BRANCH"; then
                         print_success "$USER_BRANCH pushed to origin (force)"
+                        mark_fix_history_push_succeeded "$USER_BRANCH" "$TAG"
                         return 0
                     else
                         print_error "Failed to push $USER_BRANCH to origin"
@@ -120,6 +144,7 @@ prompt_and_push_branch() {
             git checkout "$branch" || git checkout -b "$branch"
             if git push --force origin "$branch"; then
                 print_success "$branch pushed to origin (force)"
+                mark_fix_history_push_succeeded "$branch" "$TAG"
                 return 0
             else
                 print_error "Failed to push $branch to origin"
