@@ -55,6 +55,9 @@ jobs:
             const title = pr.title || '';
             const authorAssociation = pr.author_association || '';
             const isDraft = pr.draft === true;
+            const isRepositoryDependency =
+              /bump\s+XAOSTECH\/dev-control\//i.test(title) ||
+              /^dependabot\/github_actions\/XAOSTECH\/dev-control\//i.test(headRef);
             
             // Validation logic (same as automerge guard)
             const isTrustedBotAuthor = (login) => /^(?:xaostech\[bot\]|xaostech-security\[bot\]|xaos-tech|copilot-swe-agent\[bot\]|github-agentic-autofix\[bot\]|github-actions\[bot\]|github-pages\[bot\]|github-pages-deploy-action\[bot\]|cloudflare-workers-and-pages\[bot\])$/i.test(login || '');
@@ -68,7 +71,9 @@ jobs:
             let shouldMerge = false;
             let reason = '';
             
-            if (isDraft) {
+            if (isRepositoryDependency) {
+              reason = `repository-owned dependency ignored: ${title}`;
+            } else if (isDraft) {
               reason = `draft PR ignored: ${author}`;
             } else if (isTrustedBotAuthor(author)) {
               shouldMerge = true;
