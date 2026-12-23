@@ -1003,6 +1003,33 @@ EOF
     assert_success
 
     for workflow in \
+        "$DC_DIR/.github/workflows/dependabot-automerge.yml" \
+        "$DC_DIR/workflows-templates/dependabot-automerge.yml"; do
+        run grep -F 'bump xaostech/dev-control/' "$workflow"
+        assert_success
+        run grep -F 'repository-owned Dependabot dependency' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/validate-pr.yml" \
+        "$DC_DIR/workflows-templates/validate-pr.yml"; do
+        run grep -F 'isRepositoryDependency' "$workflow"
+        assert_success
+        run grep -F 'repository-owned dependency ignored:' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
+        "$DC_DIR/.github/workflows/automerge.yml" \
+        "$DC_DIR/workflows-templates/automerge.yml"; do
+        run grep -F 'repository-owned dependency' "$workflow"
+        assert_success
+        run grep -F 'bump\s+XAOSTECH\/dev-control\/' "$workflow"
+        assert_success
+    done
+
+    for workflow in \
         "$DC_DIR/.github/workflows/codeql.yml" \
         "$DC_DIR/workflows-templates/codeql.yml"; do
         run grep -F 'is_self_dependency "$action"' "$workflow"

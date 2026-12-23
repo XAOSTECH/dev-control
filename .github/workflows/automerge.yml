@@ -190,6 +190,14 @@ jobs:
                 const pr = prRes.data;
                 const author = pr.user && pr.user.login;
                 const labels = (pr.labels || []).map(l => l.name);
+                const prTitle = pr.title || '';
+                const isRepositoryDependency =
+                  /bump\s+XAOSTECH\/dev-control\//i.test(prTitle) ||
+                  /^dependabot\/github_actions\/XAOSTECH\/dev-control\//i.test(pr.head && pr.head.ref || '');
+                if (isRepositoryDependency) {
+                  core.info(`PR #${prNum} skipped (repository-owned dependency: ${prTitle})`);
+                  continue;
+                }
                     const isDependabot = author === 'dependabot[bot]';
                 const isLabel = labels.includes('automerge');
                     const isTrustedAuthor = isDependabot;
@@ -726,6 +734,14 @@ jobs:
             )).data;
             const author = pr.user && pr.user.login;
             let mergeSha = pr.head.sha;
+            const isRepositoryDependency =
+              /bump\s+XAOSTECH\/dev-control\//i.test(pr.title || '') ||
+              /^dependabot\/github_actions\/XAOSTECH\/dev-control\//i.test(pr.head && pr.head.ref || '');
+            if (isRepositoryDependency) {
+              core.info(`Skipping PR #${prNumber}: repository-owned dependency`);
+              core.setOutput('merged_pr_numbers', '[]');
+              return;
+            }
             if (pr.draft || pr.state !== 'open') {
               core.info(`Skipping PR #${prNumber}: draft or not open`);
               core.setOutput('merged_pr_numbers', '[]');
@@ -994,6 +1010,13 @@ jobs:
               )).data;
               const author = pr.user && pr.user.login;
               let mergeSha = pr.head.sha;
+              const isRepositoryDependency =
+                /bump\s+XAOSTECH\/dev-control\//i.test(pr.title || '') ||
+                /^dependabot\/github_actions\/XAOSTECH\/dev-control\//i.test(pr.head && pr.head.ref || '');
+              if (isRepositoryDependency) {
+                core.info(`Skipping PR #${prNumber}: repository-owned dependency`);
+                continue;
+              }
               if (pr.draft || pr.state !== 'open') {
                 core.info(`Skipping PR #${prNumber}: draft or not open`);
                 continue;
