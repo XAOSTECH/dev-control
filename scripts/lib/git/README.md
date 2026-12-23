@@ -14,6 +14,7 @@ lib/git/
 ├── topology.sh   # Topology preservation and signing
 ├── harness.sh    # Test harness for safe operations
 ├── rewrite.sh    # Conflict resolution utilities
+├── replace.sh    # Repository-wide text replacement across history
 └── README.md     # This file
 ```
 
@@ -97,6 +98,16 @@ Conflict resolution utilities for automated history rewriting operations.
 
 - `auto_add_conflicted_files()` - Resolve conflicts automatically (ours/theirs)
 - `auto_resolve_all_conflicts()` - Repeatedly attempt auto-resolution until done
+
+### replace.sh
+Repository-wide text replacement across commit history in a single rebase pass. Scans the range once, then drives one `git rebase --rebase-merges --exec` whose hook re-applies the replacement to every replayed commit and amends it (author identity/date preserved). Conflicts are auto-resolved by accepting the incoming commit (theirs) and re-replacing the resolved tree, so one invocation finishes the whole history instead of an array of manual rebases. The file is both sourced and directly executable (`--pass`) so the rebase exec hook can call it as a subprocess.
+
+- `replace_transform_file()` - Literal (awk/ENVIRON) or regex (sed -E) substitution for one file
+- `replace_apply_worktree()` - Replace across the current worktree's tracked files (RH_* env config)
+- `replace_pass_cli()` - Per-commit rebase exec hook: re-replace and amend in place
+- `replace_scan_occurrences()` - Preliminary per-commit/file occurrence ledger
+- `replace_drive_rebase()` - Conflict loop: accept incoming (theirs), re-replace, continue
+- `replace_history_mode()` - Orchestrator (scan, backup, rebase, summary, push)
 
 ## Usage
 
