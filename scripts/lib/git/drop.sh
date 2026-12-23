@@ -39,8 +39,7 @@ if ! declare -F clean_commit_message_file >/dev/null 2>&1; then
 fi
 
 # Mark the point at which a destructive history rewrite has actually reached the remote.
-# The shared interrupt trap consults these globals; after this point, Ctrl-C must not
-# roll the repository back, because the pre-push state has already been superseded.
+# The shared interrupt trap consults these globals; after this point, Ctrl-C must not roll the repository back, because the pre-push state has already been superseded.
 mark_fix_history_push_succeeded() {
     local branch="${1:-}"
     local tag="${2:-}"
