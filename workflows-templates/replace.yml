@@ -18,6 +18,24 @@ on:
         description: 'Comma-separated paths to exclude (e.g., ".github, node_modules")'
         required: false
         type: string
+      scope:
+        description: 'Replacement scope: working-tree (open a PR) or history (rewrite every commit)'
+        required: false
+        default: 'working-tree'
+        type: choice
+        options:
+          - working-tree
+          - history
+      history_range:
+        description: 'History range to rewrite when scope=history (e.g. HEAD=all, HEAD=20)'
+        required: false
+        default: 'HEAD=all'
+        type: string
+      sign_history:
+        description: 'Re-sign rewritten commits when scope=history'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -68,6 +86,7 @@ jobs:
 
       - name: Perform text replacement
         id: replace
+        if: inputs.scope != 'history'
         run: |
           SEARCH_TEXT="${{ inputs.search_text }}"
           REPLACE_TEXT="${{ inputs.replace_text }}"
@@ -136,6 +155,53 @@ jobs:
             echo "ℹ️ **No occurrences found**" >> $GITHUB_STEP_SUMMARY
             echo "needs_pr=false" >> $GITHUB_OUTPUT
           fi
+
+      - name: Rewrite text across history
+        if: inputs.scope == 'history'
+        env:
+          SEARCH_TEXT: ${{ inputs.search_text }}
+          REPLACE_TEXT: ${{ inputs.replace_text }}
+          HISTORY_RANGE: ${{ inputs.history_range }}
+          SIGN_HISTORY: ${{ inputs.sign_history }}
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          SERVER_URL: ${{ github.server_url }}
+          TARGET_REF: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+
+          RANGE="${HISTORY_RANGE:-HEAD=all}"
+
+          # Use the in-repo script when present; otherwise fetch the dev-control
+          # script blob rather than re-implementing the rebase/replace logic here.
+          if [[ -x scripts/fix-history.sh ]]; then
+            FIX="scripts/fix-history.sh"
+          else
+            DC="${RUNNER_TEMP}/dev-control"
+            rm -rf "$DC"
+            git clone --depth 1 "${SERVER_URL}/XAOSTECH/dev-control" "$DC"
+            FIX="${DC}/scripts/fix-history.sh"
+          fi
+
+          SIGN_ARGS=()
+          [[ "${SIGN_HISTORY}" == "true" ]] && SIGN_ARGS+=(--sign)
+
+          {
+            echo "## 🔁 History Text Replacement"
+            echo ""
+            echo "🔍 **Search:** \`${SEARCH_TEXT}\`"
+            echo "🔄 **Replace:** \`${REPLACE_TEXT}\`"
+            echo "📜 **Range:** \`${RANGE}\`"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # REPLACE_NO_PUSH lets the script rewrite without its interactive push;
+          # the controlled force-push happens here.
+          REPLACE_NO_PUSH=true bash "$FIX" \
+            --replace "$SEARCH_TEXT" "$REPLACE_TEXT" \
+            --range "$RANGE" "${SIGN_ARGS[@]}" -y --no-cleanup
+
+          git push --force-with-lease origin "HEAD:${TARGET_REF}"
+          echo "✅ History rewritten and force-pushed to \`${TARGET_REF}\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup bot identity (if replacement needed)
         id: import_gpg
