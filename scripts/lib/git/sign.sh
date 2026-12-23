@@ -998,8 +998,8 @@ sign_mode() {
         if [[ "$NO_EDIT_MODE" == "true" || "$AUTO_FIX_REBASE" == "true" ]]; then
             # Auto-confirm: force-push and checkout original branch
             print_info "AUTO_FIX: Force-pushing $final_branch to origin/${ORIGINAL_BRANCH}"
-            if git push origin "$final_branch:${ORIGINAL_BRANCH}" --force-with-lease 2>/dev/null ||
-                git push origin "$final_branch:${ORIGINAL_BRANCH}" --force; then
+            if git push origin "$final_branch:${ORIGINAL_BRANCH}" --force-with-lease 2>/dev/null \
+                || git push origin "$final_branch:${ORIGINAL_BRANCH}" --force; then
                 if declare -F mark_fix_history_push_succeeded >/dev/null 2>&1; then
                     mark_fix_history_push_succeeded "$ORIGINAL_BRANCH" "${FIX_HISTORY_BACKUP_TAG:-}"
                 fi
