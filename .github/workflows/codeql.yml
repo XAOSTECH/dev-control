@@ -428,7 +428,6 @@ jobs:
                   action="${BASH_REMATCH[2]}"
                   ref="${BASH_REMATCH[3]}"
                   suffix="${BASH_REMATCH[4]:-}"
-                  is_self_dependency "$action" && continue
                   version=$(extract_action_version "$ref" "$suffix")
                   [[ -n "$version" ]] || continue
 

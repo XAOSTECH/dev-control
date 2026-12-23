@@ -1005,7 +1005,11 @@ EOF
     for workflow in \
         "$DC_DIR/.github/workflows/dependabot-automerge.yml" \
         "$DC_DIR/workflows-templates/dependabot-automerge.yml"; do
-        run grep -F 'bump xaostech/dev-control/' "$workflow"
+        run grep -F 'PR_REPOSITORY: ${{ github.repository }}' "$workflow"
+        assert_success
+        run grep -F 'bump ${repository}/' "$workflow"
+        assert_success
+        run grep -F '/github_actions/${repository}/' "$workflow"
         assert_success
         run grep -F 'repository-owned Dependabot dependency' "$workflow"
         assert_success
@@ -1016,6 +1020,12 @@ EOF
         "$DC_DIR/workflows-templates/validate-pr.yml"; do
         run grep -F 'isRepositoryDependency' "$workflow"
         assert_success
+        run grep -F 'const repositoryName = `${owner}/${repo}`.toLowerCase();' "$workflow"
+        assert_success
+        run grep -F 'bump ${repositoryName}/' "$workflow"
+        assert_success
+        run grep -F '/github_actions/${repositoryName}/' "$workflow"
+        assert_success
         run grep -F 'repository-owned dependency ignored:' "$workflow"
         assert_success
     done
@@ -1025,7 +1035,11 @@ EOF
         "$DC_DIR/workflows-templates/automerge.yml"; do
         run grep -F 'repository-owned dependency' "$workflow"
         assert_success
-        run grep -F 'bump\s+XAOSTECH\/dev-control\/' "$workflow"
+        run grep -F 'const repositoryName = `${owner}/${repo}`.toLowerCase();' "$workflow"
+        assert_success
+        run grep -F 'bump ${repositoryName}/' "$workflow"
+        assert_success
+        run grep -F '/github_actions/${repositoryName}/' "$workflow"
         assert_success
     done
 
@@ -1038,7 +1052,12 @@ EOF
         assert_success
         run grep -F '[[ "$action" == "$repository" || "$action" == "$repository/"* ]]' "$workflow"
         assert_success
+        run grep -F 'resolve_latest_tag "$repo"' "$workflow"
+        assert_success
     done
+
+    run bash -c "sed -n '/sync_pair()/,/sync_changed=false/p' '$DC_DIR/.github/workflows/codeql.yml' | grep -F 'is_self_dependency'"
+    assert_failure
 }
 
 @test "workflows-templates/ contains validate-pr.yml" {
