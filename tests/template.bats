@@ -956,6 +956,19 @@ EOF
     assert_output --partial "dependabot-automerge.yml"
 }
 
+@test "workflow identity actions are repository-local" {
+    run bash -c "grep -R -nF 'XAOSTECH/dev-control/.github/actions/identity' '$DC_DIR/.github/workflows' '$DC_DIR/workflows-templates'"
+    assert_failure
+
+    for workflow in "$DC_DIR"/.github/workflows/*.yml "$DC_DIR"/workflows-templates/*.yml; do
+        [[ -f "$workflow" ]] || continue
+        if grep -Fq 'Setup bot identity' "$workflow"; then
+            run grep -F 'uses: ./.github/actions/identity' "$workflow"
+            assert_success
+        fi
+    done
+}
+
 @test "Dependabot automerge uses the native GITHUB_TOKEN in pull_request context" {
     for workflow in \
         "$DC_DIR/.github/workflows/dependabot-automerge.yml" \
