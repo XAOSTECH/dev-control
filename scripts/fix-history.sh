@@ -59,6 +59,7 @@ source "$SCRIPT_DIR/lib/git/combine.sh"
 source "$SCRIPT_DIR/lib/git/batch-restore.sh"
 source "$SCRIPT_DIR/lib/git/reconcile.sh"
 source "$SCRIPT_DIR/lib/git/replace.sh"
+source "$SCRIPT_DIR/lib/git/displace.sh"
 
 # Configuration
 RANGE="HEAD=10"
@@ -131,6 +132,11 @@ REPLACE_REPLACE=""
 REPLACE_LITERAL=true # literal substring by default; --regex switches to sed -E
 # Tracks whether the user supplied an explicit --range so replace can default to the whole history when none was given.
 RANGE_EXPLICIT=false
+
+# Displace options: remove a file from every commit in history.
+DISPLACE_MODE=false
+DISPLACE_PATTERN=""
+DISPLACE_EXACT=false # true when DISPLACE_PATTERN is a repo-root-relative exact path (./…)
 
 # Reconstruction metadata (populated when fallback runs)
 LAST_RECONSTRUCT_BRANCH=""
@@ -353,6 +359,14 @@ Options:
                              is literal by default and --regex enables sed -E.
                              Example: --excise "secret-token"
                                       --excise 'v[0-9]+\.[0-9]+' --regex --range HEAD=20
+  --displace PATTERN       Remove a file matching PATTERN from every commit in
+                             the range. PATTERN is matched as a basename at any
+                             depth (e.g. secret.key). Prefix with ./ to match an
+                             exact repo-root-relative path (e.g. ./config/creds.json).
+                             Defaults to the entire history when no --range is given.
+                             Honours --range, --dry-run, --sign, -y and --no-cleanup.
+                             Example: --displace secret.key
+                                      --displace ./config/credentials.json --sign
 
   --harness-drop <commit>    Run a minimal harness that drops a commit in a temporary branch,
                              creates a backup bundle and performs post-checks (safe wrapper)
@@ -409,6 +423,7 @@ Examples:
   ./scripts/fix-history.sh --cc --range HEAD=20     # Clean duplicate text in commit messages only
   ./scripts/fix-history.sh --replace "old.example.com" "new.example.com"   # Replace text across all history
   ./scripts/fix-history.sh --excise "secret-token"                         # Remove text across all history
+  ./scripts/fix-history.sh --displace secret.key                           # Remove file from all history
   ./scripts/fix-history.sh --replace "foo" "bar" --range HEAD=20 --sign    # Replace in the last 20 commits and re-sign
   ./scripts/fix-history.sh --full-fix                # Dedup + GPG-sign last 20 commits
   ./scripts/fix-history.sh --full-fix 30 -y          # Same for 30 commits, no prompts (batch-safe)
@@ -605,6 +620,20 @@ parse_args() {
                 REPLACE_SEARCH="${2-}"
                 REPLACE_REPLACE=""
                 if [[ -n "${2:-}" && "${2:-}" != -* ]]; then shift 2; else shift; fi
+                ;;
+            --displace)
+                # Remove a file from every commit in the range.
+                # Basename match by default; ./ prefix selects exact repo-root-relative path.
+                DISPLACE_MODE=true
+                if [[ -z "${2:-}" || "${2:-}" == -* ]]; then
+                    print_error "--displace requires a file pattern or path"; exit 1
+                fi
+                DISPLACE_PATTERN="${2}"
+                if [[ "$DISPLACE_PATTERN" == ./* ]]; then
+                    DISPLACE_EXACT=true
+                    DISPLACE_PATTERN="${DISPLACE_PATTERN#./}"
+                fi
+                shift 2
                 ;;
             --regex)
                 # Modifier for --replace or --excise: treat the search as a sed -E regex.
@@ -1887,8 +1916,8 @@ main() {
     # Capture the branch tip before any rewrite starts. The shared push helper can use this as the manual one-shot rollback target if no backup tag exists.
     FIX_HISTORY_PRE_PUSH_HEAD=$(git rev-parse HEAD 2>/dev/null || true)
 
-    # Replace/excise mode defaults to the whole history when no explicit --range was given (the common "replace or remove a string everywhere" case), before RANGE is normalised below.
-    if [[ "$REPLACE_MODE" == "true" && "$RANGE_EXPLICIT" != "true" ]]; then
+    # Replace/excise and displace mode default to the whole history when no explicit --range was given (the common "replace or remove a string/file everywhere" case), before RANGE is normalised below.
+    if [[ ("$REPLACE_MODE" == "true" || "$DISPLACE_MODE" == "true") && "$RANGE_EXPLICIT" != "true" ]]; then
         RANGE="HEAD=all"
     fi
 
@@ -2185,6 +2214,23 @@ main() {
             exit 1
         fi
         replace_history_mode
+        exit $?
+    fi
+
+    # Handle displace mode (repository-wide file removal)
+    if [[ "$DISPLACE_MODE" == "true" ]]; then
+        if [[ "$BATCH_MODE" == "true" ]]; then
+            print_error "--displace is currently a single-repository operation"
+            exit 1
+        fi
+        if [[ "$DEDUP_MODE" == "true" || "$FULL_FIX_MODE" == "true" || "$COMBINE_MODE" == "true"
+            || "$REAUTHOR_MODE" == "true" || "$AMEND_MODE" == "true" || "$BLOSSOM_MODE" == "true"
+            || "$RESTORE_MODE" == "true" || "$RECONCILE_MODE" == "true" || "$CLEAN_COMMITS_MODE" == "true"
+            || ${#DROP_COMMITS[@]} -gt 0 ]]; then
+            print_error "--displace is standalone and cannot be combined with dedup, reauthor, combine, drop, amend, blossom, full-fix, clean-commits, reconcile or restore (--sign is allowed)"
+            exit 1
+        fi
+        displace_history_mode
         exit $?
     fi
 
