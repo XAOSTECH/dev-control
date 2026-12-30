@@ -30,7 +30,7 @@ CI_WAIT=false
 CI_LIMIT=3
 CI_FAILED_ONLY=false
 CI_JOBS=1
-CI_TIMEOUT=600   # seconds for --wait polling
+CI_TIMEOUT=600 # seconds for --wait polling
 ASSUME_YES=false
 DRY_RUN=false
 VERBOSE=false
@@ -41,7 +41,7 @@ BATCH_ALL=false
 # ============================================================================
 
 show_help() {
-    cat << 'EOF'
+    cat <<'EOF'
 Dev-Control CI Batch Operations
 
 USAGE:
@@ -97,35 +97,49 @@ EOF
 parse_args() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            -h|--help)
-                show_help; exit 0 ;;
-            -n|--dry-run)
-                DRY_RUN=true; shift ;;
-            -y|--yes)
-                ASSUME_YES=true; shift ;;
-            -v|--verbose)
-                VERBOSE=true; shift ;;
+            -h | --help)
+                show_help; exit 0
+                ;;
+            -n | --dry-run)
+                DRY_RUN=true; shift
+                ;;
+            -y | --yes)
+                ASSUME_YES=true; shift
+                ;;
+            -v | --verbose)
+                VERBOSE=true; shift
+                ;;
             --all)
-                BATCH_ALL=true; shift ;;
+                BATCH_ALL=true; shift
+                ;;
             --failed)
-                CI_FAILED_ONLY=true; shift ;;
+                CI_FAILED_ONLY=true; shift
+                ;;
             --wait)
-                CI_WAIT=true; shift ;;
+                CI_WAIT=true; shift
+                ;;
             --org)
-                CI_ORG="${2:?--org requires a value}"; shift 2 ;;
+                CI_ORG="${2:?--org requires a value}"; shift 2
+                ;;
             --repos)
-                CI_REPOS_RAW="${2:?--repos requires a value}"; shift 2 ;;
+                CI_REPOS_RAW="${2:?--repos requires a value}"; shift 2
+                ;;
             --branch)
-                CI_BRANCH="${2:?--branch requires a value}"; shift 2 ;;
+                CI_BRANCH="${2:?--branch requires a value}"; shift 2
+                ;;
             --limit)
-                CI_LIMIT="${2:?--limit requires a number}"; shift 2 ;;
+                CI_LIMIT="${2:?--limit requires a number}"; shift 2
+                ;;
             --timeout)
-                CI_TIMEOUT="${2:?--timeout requires seconds}"; shift 2 ;;
-            -j|--jobs)
-                CI_JOBS="${2:?--jobs requires a number}"; shift 2 ;;
+                CI_TIMEOUT="${2:?--timeout requires seconds}"; shift 2
+                ;;
+            -j | --jobs)
+                CI_JOBS="${2:?--jobs requires a number}"; shift 2
+                ;;
             --field)
-                CI_FIELDS+=("${2:?--field requires KEY=VALUE}"); shift 2 ;;
-            dispatch|status|workflows|runs|rerun|cancel)
+                CI_FIELDS+=("${2:?--field requires KEY=VALUE}"); shift 2
+                ;;
+            dispatch | status | workflows | runs | rerun | cancel)
                 CI_CMD="$1"
                 if [[ -n "${2:-}" && "${2:-}" != -* ]]; then
                     CI_WORKFLOW="$2"; shift 2
@@ -172,7 +186,7 @@ discover_repos() {
 
     if [[ -n "$CI_REPOS_RAW" ]]; then
         local owner=""
-        IFS=',' read -ra raw_list <<< "$CI_REPOS_RAW"
+        IFS=',' read -ra raw_list <<<"$CI_REPOS_RAW"
         for r in "${raw_list[@]}"; do
             r="${r// /}"
             if [[ "$r" != */* ]]; then
@@ -261,11 +275,14 @@ _wait_run() {
     conclusion=$(gh run view "$run_id" --repo "$repo" --json conclusion --jq '.conclusion' 2>/dev/null || echo "unknown")
     case "$conclusion" in
         success)
-            print_success "  ✓ $repo — run completed (${conclusion})" ;;
-        failure|cancelled|startup_failure)
-            print_error "  ✗ $repo — run ${conclusion}" ;;
+            print_success "  ✓ $repo — run completed (${conclusion})"
+            ;;
+        failure | cancelled | startup_failure)
+            print_error "  ✗ $repo — run ${conclusion}"
+            ;;
         *)
-            print_warning "  ⚠ $repo — run ${conclusion}" ;;
+            print_warning "  ⚠ $repo — run ${conclusion}"
+            ;;
     esac
 }
 
@@ -294,7 +311,7 @@ op_status() {
     echo -e "  ${CYAN}${repo}${NC}"
     while IFS= read -r line; do
         echo "    $line"
-    done <<< "$runs"
+    done <<<"$runs"
 }
 
 op_workflows() {
@@ -311,7 +328,7 @@ op_workflows() {
     echo -e "  ${CYAN}${repo}${NC}"
     while IFS= read -r line; do
         echo "    $line"
-    done <<< "$wfs"
+    done <<<"$wfs"
 }
 
 op_runs() {
@@ -332,7 +349,7 @@ op_runs() {
     echo -e "  ${CYAN}${repo}${NC}"
     while IFS= read -r line; do
         echo "    $line"
-    done <<< "$runs"
+    done <<<"$runs"
 }
 
 op_rerun() {
@@ -424,15 +441,15 @@ run_on_all() {
     local running=0
     declare -A job_map
     for repo in "${repos[@]}"; do
-        while (( running >= CI_JOBS )); do
+        while ((running >= CI_JOBS)); do
             local pid
             wait -n -p pid 2>/dev/null || true
             unset 'job_map[$pid]'
-            (( running-- ))
+            ((running--))
         done
         ("$op_fn" "$repo") &
         job_map[$!]="$repo"
-        (( running++ ))
+        ((running++))
     done
     wait
 }
@@ -470,17 +487,21 @@ main() {
 
     # Confirm for destructive operations
     local needs_confirm=false
-    case "$CI_CMD" in dispatch|rerun|cancel) needs_confirm=true ;; esac
+    case "$CI_CMD" in dispatch | rerun | cancel) needs_confirm=true ;; esac
     if [[ "$needs_confirm" == "true" && "$ASSUME_YES" != "true" && "$DRY_RUN" != "true" ]]; then
         read -rp "Proceed with ${CI_CMD} on ${#repos[@]} repo(s)? [y/N] " _conf
-        [[ "$_conf" =~ ^[Yy] ]] || { print_info "Aborted."; exit 0; }
+        [[ "$_conf" =~ ^[Yy] ]] || {
+            print_info "Aborted."; exit 0
+        }
         echo ""
     fi
 
     # Dispatch to operation
     case "$CI_CMD" in
         dispatch)
-            [[ -z "$CI_WORKFLOW" ]] && { print_error "--dispatch requires a workflow name"; exit 1; }
+            [[ -z "$CI_WORKFLOW" ]] && {
+                print_error "--dispatch requires a workflow name"; exit 1
+            }
             run_on_all op_dispatch "${repos[@]}"
             ;;
         status)
@@ -493,11 +514,15 @@ main() {
             run_on_all op_runs "${repos[@]}"
             ;;
         rerun)
-            [[ -z "$CI_WORKFLOW" ]] && { print_error "rerun requires a workflow name"; exit 1; }
+            [[ -z "$CI_WORKFLOW" ]] && {
+                print_error "rerun requires a workflow name"; exit 1
+            }
             run_on_all op_rerun "${repos[@]}"
             ;;
         cancel)
-            [[ -z "$CI_WORKFLOW" ]] && { print_error "cancel requires a workflow name"; exit 1; }
+            [[ -z "$CI_WORKFLOW" ]] && {
+                print_error "cancel requires a workflow name"; exit 1
+            }
             run_on_all op_cancel "${repos[@]}"
             ;;
         *)

@@ -113,7 +113,7 @@ displace_scan_occurrences() {
                 seen_file[$fpath]=1
                 DISPLACE_SCAN_FILES=$((DISPLACE_SCAN_FILES + 1))
             fi
-        done <<< "$matches"
+        done <<<"$matches"
     done < <(
         if [[ "${DISPLACE_ROOT:-false}" == "true" ]]; then
             git rev-list --reverse HEAD
@@ -167,7 +167,7 @@ displace_drive_rebase() {
                 else
                     git checkout --theirs -- "$file" 2>/dev/null && git add -- "$file" || true
                 fi
-            done <<< "$conflicts"
+            done <<<"$conflicts"
         fi
 
         if ! GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true git rebase --continue >/dev/null 2>&1; then
@@ -314,6 +314,8 @@ displace_history_mode() {
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     case "${1:-}" in
         --pass) displace_pass_cli ;;
-        *) echo "Usage: displace.sh --pass   (invoked by git rebase --exec)" >&2; exit 2 ;;
+        *)
+            echo "Usage: displace.sh --pass   (invoked by git rebase --exec)" >&2; exit 2
+            ;;
     esac
 fi
