@@ -125,6 +125,7 @@ RESTORE_AUTO=false
 
 # Replace options: repository-wide text replacement across commit history.
 REPLACE_MODE=false
+EXCISE_MODE=false
 REPLACE_SEARCH=""
 REPLACE_REPLACE=""
 REPLACE_LITERAL=true # literal substring by default; --regex switches to sed -E
@@ -346,6 +347,12 @@ Options:
                              -y and --no-cleanup.
                              Example: --replace "old.example.com" "new.example.com"
                                       --replace 'v[0-9]+\.[0-9]+' 'vX.Y' --regex --range HEAD=20
+  --excise SEARCH          Remove every literal or regex SEARCH match across
+                             the selected history. This is the same history-wide
+                             replacement engine with an empty replacement; SEARCH
+                             is literal by default and --regex enables sed -E.
+                             Example: --excise "secret-token"
+                                      --excise 'v[0-9]+\.[0-9]+' --regex --range HEAD=20
 
   --harness-drop <commit>    Run a minimal harness that drops a commit in a temporary branch,
                              creates a backup bundle and performs post-checks (safe wrapper)
@@ -401,6 +408,7 @@ Examples:
   ./scripts/fix-history.sh --range main..HEAD        # Fix commits between main and HEAD
   ./scripts/fix-history.sh --cc --range HEAD=20     # Clean duplicate text in commit messages only
   ./scripts/fix-history.sh --replace "old.example.com" "new.example.com"   # Replace text across all history
+  ./scripts/fix-history.sh --excise "secret-token"                         # Remove text across all history
   ./scripts/fix-history.sh --replace "foo" "bar" --range HEAD=20 --sign    # Replace in the last 20 commits and re-sign
   ./scripts/fix-history.sh --full-fix                # Dedup + GPG-sign last 20 commits
   ./scripts/fix-history.sh --full-fix 30 -y          # Same for 30 commits, no prompts (batch-safe)
@@ -585,12 +593,21 @@ parse_args() {
             --replace)
                 # Repository-wide replacement across history: --replace <search> <replace>
                 REPLACE_MODE=true
+                EXCISE_MODE=false
                 REPLACE_SEARCH="${2-}"
                 REPLACE_REPLACE="${3-}"
                 if [[ $# -ge 3 ]]; then shift 3; elif [[ $# -ge 2 ]]; then shift 2; else shift; fi
                 ;;
+            --excise)
+                # Repository-wide excision: the existing replacement engine with an empty replacement.
+                REPLACE_MODE=true
+                EXCISE_MODE=true
+                REPLACE_SEARCH="${2-}"
+                REPLACE_REPLACE=""
+                if [[ -n "${2:-}" && "${2:-}" != -* ]]; then shift 2; else shift; fi
+                ;;
             --regex)
-                # Modifier for --replace: treat the search as a sed -E regex.
+                # Modifier for --replace or --excise: treat the search as a sed -E regex.
                 REPLACE_LITERAL=false
                 shift
                 ;;
@@ -1870,7 +1887,7 @@ main() {
     # Capture the branch tip before any rewrite starts. The shared push helper can use this as the manual one-shot rollback target if no backup tag exists.
     FIX_HISTORY_PRE_PUSH_HEAD=$(git rev-parse HEAD 2>/dev/null || true)
 
-    # Replace mode defaults to the whole history when no explicit --range was given (the common "replace a string everywhere" case), before RANGE is normalised below.
+    # Replace/excise mode defaults to the whole history when no explicit --range was given (the common "replace or remove a string everywhere" case), before RANGE is normalised below.
     if [[ "$REPLACE_MODE" == "true" && "$RANGE_EXPLICIT" != "true" ]]; then
         RANGE="HEAD=all"
     fi
@@ -2157,14 +2174,14 @@ main() {
     # Handle replace mode (repository-wide text replacement across history)
     if [[ "$REPLACE_MODE" == "true" ]]; then
         if [[ "$BATCH_MODE" == "true" ]]; then
-            print_error "--replace is currently a single-repository operation"
+            print_error "--replace/--excise is currently a single-repository operation"
             exit 1
         fi
         if [[ "$DEDUP_MODE" == "true" || "$FULL_FIX_MODE" == "true" || "$COMBINE_MODE" == "true"
             || "$REAUTHOR_MODE" == "true" || "$AMEND_MODE" == "true" || "$BLOSSOM_MODE" == "true"
             || "$RESTORE_MODE" == "true" || "$RECONCILE_MODE" == "true" || "$CLEAN_COMMITS_MODE" == "true"
             || ${#DROP_COMMITS[@]} -gt 0 ]]; then
-            print_error "--replace is standalone and cannot be combined with dedup, reauthor, combine, drop, amend, blossom, full-fix, clean-commits, reconcile or restore (--sign is allowed)"
+            print_error "--replace/--excise is standalone and cannot be combined with dedup, reauthor, combine, drop, amend, blossom, full-fix, clean-commits, reconcile or restore (--sign is allowed)"
             exit 1
         fi
         replace_history_mode

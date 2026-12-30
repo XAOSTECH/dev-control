@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 #
-# Tests for repository-wide text replacement across history
-# (scripts/lib/git/replace.sh, driven through scripts/fix-history.sh --replace).
+# Tests for repository-wide text replacement and excision across history
+# (scripts/lib/git/replace.sh, driven through scripts/fix-history.sh --replace or --excise).
 #
 # Each test runs inside a throw-away git repository whose history repeatedly
 # edits a single shared file, so rewriting an early commit forces conflicts in
@@ -76,6 +76,43 @@ _all_commits() {
     assert_equal "$(git rev-list --count HEAD)" "$START_COUNT"
     run git status --porcelain
     assert_output ""
+}
+
+@test "literal excise removes the token across all history in one pass" {
+    REPLACE_NO_PUSH=true run bash "$FIX" --excise "old.example.com" --range HEAD=all -y --no-cleanup
+    assert_success
+
+    for c in $(_all_commits); do
+        run git grep -F -- "old.example.com" "$c"
+        assert_failure
+    done
+
+    run grep -F "old.example.com" notes.txt
+    assert_failure
+    run grep -F "old.example.com" config.ini
+    assert_failure
+
+    assert_equal "$(git rev-list --count HEAD)" "$START_COUNT"
+    run git status --porcelain
+    assert_output ""
+}
+
+@test "regex excise removes all matched substrings across history" {
+    printf 'version v1.4 shipped\nversion v12.30 shipped\n' >versions.txt
+    git add versions.txt
+    git commit --quiet -m "add versions"
+
+    REPLACE_NO_PUSH=true run bash "$FIX" --excise 'v[0-9]+\.[0-9]+' --regex --range HEAD=all -y --no-cleanup
+    assert_success
+
+    run grep -E "v[0-9]+\.[0-9]+" versions.txt
+    assert_failure
+}
+
+@test "excise requires a search string" {
+    REPLACE_NO_PUSH=true run bash "$FIX" --excise --range HEAD=all -y --no-cleanup
+    assert_failure
+    assert_output --partial "--excise requires a search string"
 }
 
 @test "conflicting successive edits are auto-resolved by accepting incoming" {

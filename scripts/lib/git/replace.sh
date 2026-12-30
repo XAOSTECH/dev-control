@@ -253,11 +253,19 @@ replace_drive_rebase() {
 # ============================================================================
 
 replace_history_mode() {
-    print_header "Replace: repository-wide text replacement across history"
+    if [[ "${EXCISE_MODE:-false}" == "true" ]]; then
+        print_header "Excise: remove repository-wide text matches across history"
+    else
+        print_header "Replace: repository-wide text replacement across history"
+    fi
     check_git_repo
 
     if [[ -z "${REPLACE_SEARCH:-}" ]]; then
-        print_error "--replace requires a search string"
+        if [[ "${EXCISE_MODE:-false}" == "true" ]]; then
+            print_error "--excise requires a search string"
+        else
+            print_error "--replace requires a search string"
+        fi
         exit 1
     fi
 
@@ -283,7 +291,11 @@ replace_history_mode() {
 
     echo ""
     echo -e "${BOLD}Search${NC}  (${literal_label}): ${CYAN}${REPLACE_SEARCH}${NC}"
-    echo -e "${BOLD}Replace${NC}          : ${CYAN}${REPLACE_REPLACE}${NC}"
+    if [[ "${EXCISE_MODE:-false}" == "true" ]]; then
+        echo -e "${BOLD}Replacement${NC}      : ${CYAN}<empty>${NC}"
+    else
+        echo -e "${BOLD}Replace${NC}          : ${CYAN}${REPLACE_REPLACE}${NC}"
+    fi
     if [[ "$REPLACE_ROOT" == "true" ]]; then
         echo -e "${BOLD}Range${NC}            : entire history (including root)"
     else
@@ -304,7 +316,7 @@ replace_history_mode() {
     if [[ "$DRY_RUN" == "true" ]]; then
         echo ""
         print_info "${YELLOW}${BOLD}DRY RUN${NC} – no commits will be rewritten"
-        echo -e "  Re-run without ${CYAN}--dry-run${NC} to apply the replacement in one rebase pass"
+        echo -e "  Re-run without ${CYAN}--dry-run${NC} to apply the change in one rebase pass"
         exit 0
     fi
 
@@ -369,7 +381,11 @@ replace_history_mode() {
         fi
     done < <(replace_commits_in_range)
 
-    print_success "Replaced across ${CYAN}${amended_commits}${NC} commit(s), ${CYAN}${amended_files}${NC} file(s) in one pass"
+    if [[ "${EXCISE_MODE:-false}" == "true" ]]; then
+        print_success "Excised across ${CYAN}${amended_commits}${NC} commit(s), ${CYAN}${amended_files}${NC} file(s) in one pass"
+    else
+        print_success "Replaced across ${CYAN}${amended_commits}${NC} commit(s), ${CYAN}${amended_files}${NC} file(s) in one pass"
+    fi
     if [[ "$leftover" -gt 0 ]]; then
         print_warning "${leftover} commit(s) still contain the search text (likely merge-only content); review manually"
     fi

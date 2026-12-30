@@ -107,7 +107,7 @@ Repository-wide text replacement across commit history in a single rebase pass. 
 - `replace_pass_cli()` - Per-commit rebase exec hook: re-replace and amend in place
 - `replace_scan_occurrences()` - Preliminary per-commit/file occurrence ledger
 - `replace_drive_rebase()` - Conflict loop: accept incoming (theirs), re-replace, continue
-- `replace_history_mode()` - Orchestrator (scan, backup, rebase, summary, push)
+- `replace_history_mode()` - Orchestrator (scan, backup, rebase, summary, push). `--excise` sets `REPLACE_REPLACE=''` so the same engine removes matches.
 
 ## Usage
 
