@@ -86,6 +86,7 @@ declare -A COMMAND_MAP=(
     ["recycle"]="recycle-test-repo.sh"
     ["cycle"]="recycle-test-repo.sh"
     ["test-repo"]="recycle-test-repo.sh"
+    ["ci"]="ci.sh"
 )
 
 # Command descriptions for help
@@ -100,6 +101,7 @@ declare -A COMMAND_DESC=(
     ["container"]="Setup devcontainer for project"
     ["aliases"]="Install bash aliases for Dev-Control"
     ["key"]="Manage GPG signing keys and bot repo secrets (dc-key)"
+    ["ci"]="Batch CI/CD operations (dispatch, status, rerun) across repos"
     ["menu"]="Open interactive menu (default)"
     ["recycle"]="Wipe and rebuild deterministic test-repo fixtures (dev-only)"
 )
