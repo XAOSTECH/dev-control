@@ -292,6 +292,13 @@ jobs:
           client-id: ${{ secrets.XB_CI }}
           private-key: ${{ secrets.XB_PK }}
 
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app_token.outputs.token }}
+          persist-credentials: true
+
       - name: Setup bot identity
         id: identity
         uses: ./.github/actions/identity

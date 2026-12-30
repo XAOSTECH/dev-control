@@ -969,6 +969,13 @@ EOF
     done
 }
 
+@test "automerge checks out repository before local identity action" {
+    for workflow in "$DC_DIR/.github/workflows/automerge.yml" "$DC_DIR/workflows-templates/automerge.yml"; do
+        run bash -c "awk '/Setup bot identity/{identity=NR} /Checkout repository/{checkout=NR} END{exit !(checkout && identity && checkout < identity)}' '$workflow'"
+        assert_success
+    done
+}
+
 @test "Dependabot automerge uses the native GITHUB_TOKEN in pull_request context" {
     for workflow in \
         "$DC_DIR/.github/workflows/dependabot-automerge.yml" \

@@ -313,6 +313,13 @@ jobs:
           client-id: ${{ secrets['{{BOT_CLIENT_ID_SECRET}}'] }}
           private-key: ${{ secrets['{{BOT_PRIVATE_KEY_SECRET}}'] }}
 
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ steps.app_token.outputs.token }}
+          persist-credentials: true
+
       - name: Setup bot identity
         id: identity
         uses: ./.github/actions/identity
