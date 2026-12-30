@@ -2342,6 +2342,8 @@ PY
         assert_failure
         run grep -F 'skip_codeql:' "$workflow"
         assert_success
+        run grep -F '\"initialize\"|'"'"'initialize'"'"'' "$workflow"
+        assert_success
     done
 
     for workflow in \
