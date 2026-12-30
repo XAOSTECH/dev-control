@@ -976,6 +976,11 @@ EOF
     done
 }
 
+@test "workflow-only install includes local identity action" {
+    run bash -c "sed -n '/^install_workflows_templates()/,/^}/p' '$DC_DIR/scripts/template-loading.sh' | grep -F 'install_actions_templates \"\$target_dir\"'"
+    assert_success
+}
+
 @test "Dependabot automerge uses the native GITHUB_TOKEN in pull_request context" {
     for workflow in \
         "$DC_DIR/.github/workflows/dependabot-automerge.yml" \

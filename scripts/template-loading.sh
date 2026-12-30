@@ -1326,6 +1326,8 @@ install_workflows_templates() {
     print_info "Installing workflow templates to .github/workflows/..."
     mkdir -p "$target_dir/.github/workflows"
 
+    install_actions_templates "$target_dir"
+
     for file in "$wf_dir"/*.yml; do
         if [[ -f "$file" ]]; then
             local filename=$(basename "$file")
